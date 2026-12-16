@@ -7,7 +7,7 @@
 > - 文档版本：V1.9-Review
 > - 修订日期：2026-12-16
 > - 修订性质：基于原上传合订本及审查意见的统一整改
-> - 当前状态：**V1.9-Review / Conditional Pass；允许契约原型和测试夹具，不批准 MVP-0 正式业务实现；MVP-0 通过后按本版准入要求进入 MVP-1 硬件只读观测；须通过第 15 章门禁并完成复审后方可标记 Accepted**
+> - 当前状态：**V1.9-Review / Conditional Pass；当前尚无 Gate 1 正式批准记录；正式开发、模块交付和最终发布分别按 §15.3 的 Gate 1、Gate 2、Gate 3 执行；MVP-0 最终验收通过后按本版准入要求进入 MVP-1 硬件只读观测**
 > - 产品决议 D01～D05：保持用户已确认状态，不擅自修改
 >
 > **重要：**本文档中的 `CONFIRMED` 仅用于用户已明确确认的决议；`PROPOSED` 为待评审建议；`VALIDATE` 为必须通过原型/测试验证的事项；`ACCEPTED` 只能在评审记录和验收证据齐备后使用。本文不会把尚未验证的性能数字或技术选型伪装成已冻结事实。
@@ -37,7 +37,7 @@
 - 任何 `PROPOSED` / `VALIDATE` 项不得在没有证据时改为 `ACCEPTED`。
 - 任何性能目标必须记录测试环境、负载、结果和测试证据。
 - 任何模块不得自行定义与本文件冲突的 ID、Task、Dataset、Artifact、Event 或 Error 结构。
-- 只有完成对应开发准入门禁，才可进入该模块正式实现。
+- 正式编码以 Gate 1 批准为前提；模块合并及进入下一依赖阶段须满足对应 Gate 2，最终发布须通过 Gate 3。
 - 本文件是唯一设计文档主线；代码仓库中的 JSON Schema、OpenAPI、自动化测试属于实现契约和验证资产，不构成第二份设计文档。
 
 ## 0.2 文档内部优先级
@@ -1383,7 +1383,7 @@ MVP-1 Hardware API 仅在 Hardware Read-only 准入通过后启用。创建 Hard
 
 导出必须使用 `POST`，不得通过 GET 产生持久化副作用。请求携带 Idempotency-Key，创建导出 Task 并返回 `202 Accepted` 与 `task_id`；Task 成功后创建新的 Export Artifact。`GET /api/v1/artifacts/{id}/content` 只负责下载已完成 Artifact，不创建或修改资源。
 
-MVP-0 正式实现前必须生成 OpenAPI 3.1 文档，并对全部端点执行 Schema 正反例、状态码、权限、分页、幂等、并发冲突和前后端类型一致性测试。
+API 模块在 Gate 2 验收前须生成所负责端点的 OpenAPI 3.1 定义，并执行适用的 Schema 正反例、状态码、权限、分页、幂等、并发冲突和前后端类型一致性测试；Gate 3 对全部 MVP-0 端点复核。
 
 Dataset 导出采用 CSV + sidecar JSON Manifest：
 - CSV 列顺序固定为 `sample_index,time_ns`，随后按 `layout_index` 为每个通道输出 `<channel_name>,<channel_name>__quality_code` 两列。
@@ -2716,9 +2716,41 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | P0-10 未决问题无机制 | 15.1 | Owner、日期、关闭证据齐备 |
 | P0-11 ID/资产归属 | 4 | ID、归属、引用、GC 策略批准 |
 
-## 15.3 开发准入门禁
+## 15.3 开发准入、模块验收与最终发布门禁
 
-**MVP-0 开发准入：**
+### Gate 1：MVP-0 正式开发准入
+
+- [ ] 产品负责人批准 §1 的 MVP-0 范围和 §2 的 P0 需求。
+- [ ] 架构评审确认 §3～4 的模块边界、依赖方向、数据所有权和唯一写入方。
+- [ ] DataSource、Stream、Dataset 的核心数据契约及影响首个切片的边界明确。
+- [ ] Dataset Minimal Profile 和 Binary v0 有可运行原型、固定测试向量及实际执行证据。
+- [ ] 异步、多速率输入的拒绝策略明确，并有 Q09 拒绝路径证据。
+- [ ] Task、Artifact、Event、Error 核心模型及状态或生命周期边界已有明确设计。
+- [ ] 本地 API 安全原则和物理控制禁用边界明确，包括默认仅本机访问、授权边界和 L3 禁用。
+- [ ] 工程目录、技术栈的开发适用范围和 CI 基础环境足以支撑开发。相关 ADR 仍按各自条件审批。
+
+分别记录产品范围批准、架构设计批准及工程验证证据。Gate 1 须有正式评审记录，列明批准人、日期、基线提交、证据和允许开始的范围；获批后方可正式编码。在此之前仅开展工程准备、契约原型和测试夹具。Gate 1 的批准不替代模块验收、技术决策批准或发布批准。
+
+Gate 1 获批后，TASK-001 是首个正式纵向切片：Simulator → DataSource → Batch Validator → Stream → Monitor / Recording → Dataset Writer → Dataset Replay。沿用既有契约与扩展边界。完整 AI、Workspace、Artifact 和 Task Center 在对应模块交付。
+
+### Gate 2：模块级开发验收
+
+模块在合并或进入下一依赖阶段前，须运行并通过适用的既有 Test ID，记录提交、环境、结果和评审结论。跨模块用例在其依赖可用后进行集成验收。尚未开发且当前模块不依赖的后续模块不构成开工条件。
+
+| 模块边界 | 对应验收内容 |
+|---|---|
+| Data Engine / Dataset | 批次校验与原子性、实际采集与写盘解耦、队列背压、Stream 与 Recording 生命周期、Finalize、重启恢复、回放 |
+| Monitor | 多订阅、降采样、显示隔离、浏览器断连、控制语义、质量状态和 Renderer 资源释放 |
+| Task / Agent / Analysis | Lease fencing、原子领取、取消、恢复、重试、权限、幂等、输入快照和分析固定向量 |
+| Artifact / Event | 不可变、派生写入权限、引用和内容完整性、原子提交与恢复、Transactional Outbox 和幂等消费 |
+| API / 安全 | OpenAPI、错误映射、分页、幂等、并发控制、Bootstrap / Session、授权、Origin / CSRF、SSE Ticket 与重连；启用 WebSocket 时验证 Stream Ticket |
+| Workspace / UI | Layout / Panel、恢复、降级、并发保存、Chat UI Command、Artifact Viewer 和 Task Center |
+
+### Gate 3：MVP-0 最终验收与发布
+
+保留下方完整 MVP-0 验收检查项、测试用例及架构门禁。最终评审复核 Gate 1 批准记录、适用 Gate 2 证据和完整端到端主路径与异常路径，涵盖安全自动化、目标机 Benchmark、持久化与重启恢复、AI / Task / Artifact、UI / Monitor，并保留 Windows 和 Ubuntu 自动化验证结果。技术决策、性能阈值及发布结论依各自条件审批；发布须有正式评审记录。
+
+**MVP-0 最终验收检查项：**
 - [ ] MVP-0 范围和 P0 需求批准。
 - [ ] Project / Asset ID 规则批准，主 ID Provider 有契约测试。
 - [ ] Dataset Minimal Profile Schema 机器可校验；Binary Chunk 原型读写/CRC/Hash/Finalize 测试通过。
@@ -2851,7 +2883,7 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 - [ ] MCP 工具调用与 UI 调用复用同一 Application Use Case；权限、审计和取消测试通过。
 - [ ] 硬件工具注册表中不存在任何物理写入、Flash 下载/擦除或电机控制工具。
 
-**架构边界与数据所有权测试（MVP-0 门禁）：**
+**架构边界与数据所有权测试（适用模块的 Gate 2 及整体 Gate 3 门禁）：**
 
 | Test ID | 覆盖范围 | 测试内容 | 通过条件 |
 |---|---|---|---|
