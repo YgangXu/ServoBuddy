@@ -120,9 +120,22 @@ class AnalysisTaskTests(unittest.TestCase):
         restarted = AnalysisJobs(self.workbench, self.project_id)
         self.addCleanup(restarted.close)
         task = restarted.get_task(accepted["task_id"])
-        self.assertEqual(task["status"], "failed")
-        self.assertEqual(task["error"]["code"], "TASK_INTERRUPTED")
+        # Analysis tasks use retry_if_idempotent: a crashed running attempt is
+        # re-queued instead of forging a complete Artifact.
+        self.assertEqual(task["status"], "queued")
+        self.assertEqual(task["error"]["code"], "TASK_LEASE_EXPIRED")
         self.assertEqual(task["result_refs"], [])
+        restarted.start()
+        finished = self.wait(accepted["task_id"]) if hasattr(self, "wait") else None
+        if finished is None:
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                finished = restarted.get_task(accepted["task_id"])
+                if finished["status"] in ("succeeded", "failed", "cancelled"):
+                    break
+                time.sleep(0.02)
+        self.assertEqual(finished["status"], "succeeded")
+        self.assertEqual(finished["result_refs"][0]["type"], "artifact")
 
     def test_sb_m0_art_001_and_005_complete_artifact_is_immutable(self):
         info = self.record()

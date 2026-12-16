@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from .analysis_job import JobError
 from .display import MAX_MESSAGE_BYTES
+from .errors import AppError
 from .monitor_application import MonitorApplication
 from .signal_analysis import AnalysisError
 
@@ -229,6 +230,13 @@ class Handler(BaseHTTPRequestHandler):
                 accepted = app.jobs.submit(body, self.headers.get("Idempotency-Key", ""))
                 self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
                 return
+            if path == f"{project}/reports":
+                accepted = app.jobs.submit_report(body, self.headers.get("Idempotency-Key", ""))
+                self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
+                return
+            if match := re.fullmatch(rf"/api/v1/tasks/({DATASET_ID})/cancel", path):
+                self.respond(202, app.jobs.cancel_task(match[1]))
+                return
             if path == f"{project}/workbench/runs":
                 self.respond(201, app.analysis.run(body))
                 return
@@ -259,7 +267,7 @@ class Handler(BaseHTTPRequestHandler):
             self.error(401, "INVALID_SESSION", "authentication", "Session missing or expired")
         except LookupError:
             self.error(404, "NOT_FOUND", "not_found", "Resource unavailable or expired")
-        except JobError as exc:
+        except (JobError, AppError) as exc:
             self.error(exc.status, exc.code, exc.category, str(exc))
         except AnalysisError as exc:
             self.error(409 if exc.code == "ANALYSIS_BUSY" else 422, exc.code,

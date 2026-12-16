@@ -132,10 +132,18 @@ version, task ID and correlation ID. Open a saved run or export its JSON
 with the referenced spectrum. Spectrum pages are limited to 512 bins.
 The browser displays bounded envelopes using the same waveform renderer as Monitor.
 
-Creating an analysis returns `202` with a Task. The worker reads the completed
-Dataset, keeps the Manifest Hash and sample interval from the queued snapshot,
-and commits a JSON Artifact only after success. Open the Artifact by ID to
-read that result again. A Task still running when the process starts is marked
-failed and does not gain a complete Artifact. SSE, the final DisplayFrame
-transport encoding, the full local API security suite, the target-machine
-benchmark and Workspace layout restore remain at their applicable gates.
+## TASK-004 Task Engine + Artifact & Report
+
+Creating an analysis returns `202` with a Task. The Task Engine owns Attempt /
+Lease fencing, cancel for queued work, and a Transactional Outbox for
+`task.succeeded` / `task.failed` / `artifact.created`. Workers claim through
+the engine; late leases cannot overwrite a newer attempt. Analysis reads the
+completed Dataset with the frozen Manifest Hash, then Artifact Service alone
+stages, hashes and atomically commits the result JSON.
+
+`POST /api/v1/projects/{id}/reports` creates an `artifact.create_report` Task.
+The report renderer copies measurement inputs and computed metrics from a
+complete analysis Artifact, keeps AI interpretation empty, and rejects hash
+mismatches. Open Artifacts by ID. SSE delivery of Outbox events, the final
+DisplayFrame transport encoding, the full local API security suite, the
+target-machine benchmark and Workspace layout restore remain at later gates.
