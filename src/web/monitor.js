@@ -1,4 +1,5 @@
 import {Waveform} from "/waveform.js";
+import {mountTaskCenter} from "/task-center.js";
 
 const $ = id => document.getElementById(id);
 const colors = ["#1765cc", "#c65a19", "#228778", "#8359c2", "#b33465", "#557521"];
@@ -273,6 +274,10 @@ async function boot() {
   text("service-status", "本地服务在线"); $("service-dot").classList.add("online");
   sessionReady = true;
   renderStatus();
+  mountTaskCenter({
+    getToken: () => token,
+    request: async (path, {method = "GET", input} = {}) => api(path, method, input),
+  });
   tick();
 }
 boot().catch(error => text("notice", error.message));

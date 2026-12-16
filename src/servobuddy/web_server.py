@@ -1,6 +1,7 @@
 """Loopback HTTP adapter for the Web Monitor."""
 
 import argparse
+import base64
 import json
 import re
 import secrets
@@ -12,6 +13,7 @@ from struct import pack
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+from . import outbox
 from .analysis_job import JobError
 from .display import MAX_MESSAGE_BYTES
 from .errors import AppError
@@ -25,8 +27,14 @@ STATIC = {"/": ("index.html", "text/html"), "/monitor.css": ("monitor.css", "tex
           "/waveform.js": ("waveform.js", "text/javascript"),
           "/analysis": ("analysis.html", "text/html"),
           "/analysis.js": ("analysis.js", "text/javascript"),
-          "/analysis.css": ("analysis.css", "text/css")}
+          "/analysis.css": ("analysis.css", "text/css"),
+          "/task-center.js": ("task-center.js", "text/javascript"),
+          "/task-center.css": ("task-center.css", "text/css")}
 DATASET_ID = r"[0-9a-f-]{36}"
+TICKET_TTL_SECONDS = 30
+MAX_SSE_STREAMS = 8
+SSE_IDLE_SECONDS = 15
+TASK_LIST_LIMIT = 50
 
 
 class Server(ThreadingHTTPServer):
@@ -45,6 +53,9 @@ class Server(ThreadingHTTPServer):
         self.tokens_lock = threading.Lock()
         self.bootstraps = {}
         self.sessions = {}
+        self.tickets = {}
+        self.sse_streams = 0
+        self.closing = False
 
     def bootstrap(self):
         with self.tokens_lock:
@@ -81,7 +92,44 @@ class Server(ThreadingHTTPServer):
             self.sessions[token] = (created, now)
         return token
 
+    def issue_ticket(self, session_token, project_id):
+        if project_id != self.app.project_id:
+            raise LookupError("Resource unavailable")
+        with self.tokens_lock:
+            now = time.monotonic()
+            self.tickets = {key: value for key, value in self.tickets.items() if value[2] > now}
+            if len(self.tickets) >= 128:
+                self.tickets.pop(next(iter(self.tickets)))
+            ticket = secrets.token_urlsafe(24)
+            self.tickets[ticket] = (session_token, project_id, now + TICKET_TTL_SECONDS)
+            expires_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + TICKET_TTL_SECONDS))
+            return {"ticket": ticket, "expires_at": expires_at, "project_id": project_id}
+
+    def consume_ticket(self, ticket, session_token, project_id):
+        with self.tokens_lock:
+            now = time.monotonic()
+            record = self.tickets.pop(ticket, None) if isinstance(ticket, str) else None
+            if record is None:
+                raise AppError(401, "SSE_TICKET_INVALID", "authentication", "SSE ticket missing or reused")
+            bound_session, bound_project, expiry = record
+            if expiry <= now:
+                raise AppError(401, "SSE_TICKET_EXPIRED", "authentication", "SSE ticket expired")
+            if bound_session != session_token or bound_project != project_id:
+                raise AppError(403, "SSE_TICKET_SCOPE", "authorization", "SSE ticket scope rejected")
+
+    def acquire_sse(self):
+        with self.tokens_lock:
+            if self.closing or self.sse_streams >= MAX_SSE_STREAMS:
+                raise AppError(503, "SSE_CAPACITY", "resource_exhausted", "Too many SSE streams")
+            self.sse_streams += 1
+
+    def release_sse(self):
+        with self.tokens_lock:
+            self.sse_streams = max(0, self.sse_streams - 1)
+
     def server_close(self):
+        self.closing = True
+        outbox.wake()
         super().server_close()
         if self.app is not None:
             self.app.close()
@@ -151,11 +199,14 @@ class Handler(BaseHTTPRequestHandler):
         if not get and path == "/api/v1/session/exchange":
             self.respond(200, {"token": server.exchange(self.body().get("bootstrap_token"))})
             return
-        server.authenticate(self.headers.get("Authorization", ""))
+        session = server.authenticate(self.headers.get("Authorization", ""))
         app = server.app
         project = f"/api/v1/projects/{app.project_id}"
         source = f"/api/v1/datasources/{app.source.id}"
         if get:
+            if path == "/api/v1/events/stream":
+                self.stream_events(session)
+                return
             if path == "/api/v1/projects":
                 result = [{"id": app.project_id, "name": "伺服实验项目"}]
             elif path == f"{project}/datasources":
@@ -174,6 +225,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise LookupError("Display buffer expired")
             elif path == f"{project}/datasets":
                 result = app.datasets()
+            elif path == "/api/v1/tasks":
+                result = self.list_tasks(route.query)
             elif path == "/api/v1/workbench/runs":
                 result = app.analysis.list_runs()
             elif match := re.fullmatch(rf"/api/v1/projects/({DATASET_ID})/analysis-runs", path):
@@ -234,6 +287,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise LookupError("Resource unavailable")
         else:
             body = self.body()
+            if path == "/api/v1/events/tickets":
+                project_id = body.get("project_id") or app.project_id
+                self.respond(200, server.issue_ticket(session, project_id))
+                return
             if path == f"{project}/analysis-runs":
                 accepted = app.jobs.submit(body, self.headers.get("Idempotency-Key", ""))
                 self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
@@ -265,8 +322,101 @@ class Handler(BaseHTTPRequestHandler):
             result = app.status()
         self.respond(200, result)
 
+    def list_tasks(self, query):
+        params = parse_qs(query)
+        try:
+            limit = int(params.get("limit", [str(TASK_LIST_LIMIT)])[0])
+        except ValueError as exc:
+            raise AppError(422, "REQUEST_REJECTED", "validation", "limit must be an integer") from exc
+        if limit < 1 or limit > TASK_LIST_LIMIT:
+            raise AppError(422, "REQUEST_REJECTED", "validation",
+                           f"limit must be between 1 and {TASK_LIST_LIMIT}")
+        cursor = params.get("cursor", [None])[0]
+        before_created = None
+        before_id = None
+        if cursor:
+            try:
+                decoded = json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())
+                before_created, before_id = decoded["created_at"], decoded["task_id"]
+            except Exception as exc:
+                raise AppError(422, "INVALID_CURSOR", "validation", "Task list cursor is invalid") from exc
+        rows = self.server.app.jobs.tasks.list_tasks(
+            limit=limit + 1, before_created_at=before_created, before_task_id=before_id,
+        )
+        page = rows[:limit]
+        next_cursor = None
+        if len(rows) > limit:
+            last = page[-1]
+            next_cursor = base64.urlsafe_b64encode(json.dumps({
+                "created_at": last["created_at"], "task_id": last["task_id"],
+            }, separators=(",", ":")).encode()).decode()
+        return {"items": page, "next_cursor": next_cursor}
+
+    def stream_events(self, session):
+        server = self.server
+        app = server.app
+        query = parse_qs(urlsplit(self.path).query)
+        project_id = query.get("project_id", [app.project_id])[0]
+        if project_id != app.project_id:
+            raise LookupError("Resource unavailable")
+        ticket = self.headers.get("X-Event-Ticket", "")
+        server.consume_ticket(ticket, session, project_id)
+        last_event = self.headers.get("Last-Event-ID") or query.get("last_event_id", [None])[0]
+        try:
+            after_seq = int(last_event) if last_event not in (None, "") else 0
+        except ValueError as exc:
+            raise AppError(422, "REQUEST_REJECTED", "validation", "Last-Event-ID must be an integer") from exc
+        if after_seq < 0:
+            raise AppError(422, "REQUEST_REJECTED", "validation", "Last-Event-ID must be non-negative")
+        oldest = app.jobs.tasks.oldest_event_seq()
+        if after_seq > 0 and oldest is not None and after_seq < oldest:
+            raise AppError(409, "EVENT_CURSOR_EXPIRED", "conflict",
+                           "SSE cursor is outside the retention window")
+        server.acquire_sse()
+        self.connection.settimeout(None)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(b": connected\n\n")
+            self.wfile.flush()
+            cursor = after_seq
+            last_ping = time.monotonic()
+            while not server.closing:
+                try:
+                    server.authenticate(self.headers.get("Authorization", ""))
+                except PermissionError:
+                    break
+                events = app.jobs.tasks.read_events(after_seq=cursor, limit=50)
+                for event in events:
+                    frame = (
+                        f"id: {event['seq']}\n"
+                        f"event: {event['event_type']}\n"
+                        f"data: {json.dumps(event, separators=(',', ':'), ensure_ascii=False)}\n\n"
+                    ).encode()
+                    self.wfile.write(frame)
+                    self.wfile.flush()
+                    cursor = event["seq"]
+                    last_ping = time.monotonic()
+                if time.monotonic() - last_ping >= SSE_IDLE_SECONDS:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                    last_ping = time.monotonic()
+                if not outbox.wait(0.25):
+                    continue
+        finally:
+            server.release_sse()
+
     def handle_api(self):
-        self.connection.settimeout(5)
+        streaming = urlsplit(self.path).path == "/api/v1/events/stream" and self.command == "GET"
+        if not streaming:
+            self.connection.settimeout(5)
         try:
             self.dispatch()
         except (BrokenPipeError, ConnectionResetError, TimeoutError):

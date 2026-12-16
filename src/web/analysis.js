@@ -1,4 +1,5 @@
 import {Waveform} from "/waveform.js";
+import {mountTaskCenter} from "/task-center.js";
 
 const $ = id => document.getElementById(id);
 const datasetPath = id => `/api/v1/datasets/${id}`;
@@ -7,6 +8,7 @@ const quality = ["有效", "缺失", "饱和", "解码错误", "时钟不确定"
 const STATUS_LABEL = {
   complete: "已完成", incomplete: "不完整", corrupt: "损坏", pending: "待定",
   recording: "录制中", succeeded: "已成功", failed: "失败", queued: "排队中", running: "执行中",
+  cancelling: "取消中", cancelled: "已取消", retry_wait: "等待重试",
 };
 const TOOL_LABEL = {statistics: "统计", fft: "FFT", compare: "对比", report: "报告"};
 let token, project, inspection, comparison, channel, result;
@@ -359,5 +361,6 @@ async function boot() {
   text("project-name", project.name);
   await refreshDatasets(); await refreshRuns();
   text("service-status", "本地服务在线"); $("service-dot").classList.add("online");
+  mountTaskCenter({getToken: () => token, request});
 }
 boot().catch(error => notice(error.message));

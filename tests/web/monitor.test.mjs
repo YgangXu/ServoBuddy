@@ -95,6 +95,10 @@ test("browser records, replays, inspects, analyzes and reopens a saved result", 
     await page.getByLabel("样本数量").fill("16");
     await page.getByRole("button", {name: "运行分析"}).click();
     await page.getByText("rms", {exact: true}).waitFor();
+    await page.getByRole("button", {name: "任务中心"}).click();
+    await page.getByRole("dialog", {name: "任务中心"}).waitFor();
+    await page.getByText("已成功", {exact: true}).first().waitFor();
+    await page.getByRole("button", {name: "关闭", exact: true}).click();
     await page.locator("#tool").selectOption("fft");
     await page.locator("#nfft").selectOption("32");
     await page.getByRole("button", {name: "运行分析"}).click();

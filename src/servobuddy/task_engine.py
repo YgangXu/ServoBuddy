@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from . import outbox
 from .dataset import utc_now
 from .errors import AppError
 
@@ -94,21 +95,30 @@ class TaskEngine:
             raise LookupError("Task unavailable")
         return self._task_dto(row)
 
-    def list_tasks(self, *, task_types: tuple[str, ...] | None = None, limit: int = 50) -> list:
+    def list_tasks(
+        self,
+        *,
+        task_types: tuple[str, ...] | None = None,
+        limit: int = 50,
+        before_created_at: str | None = None,
+        before_task_id: str | None = None,
+    ) -> list:
+        clauses = ["project_id=?"]
+        args: list = [self.project_id]
+        if task_types:
+            placeholders = ",".join("?" * len(task_types))
+            clauses.append(f"task_type IN ({placeholders})")
+            args.extend(task_types)
+        if before_created_at is not None and before_task_id is not None:
+            clauses.append("(created_at < ? OR (created_at = ? AND task_id < ?))")
+            args.extend([before_created_at, before_created_at, before_task_id])
+        args.append(limit)
+        query = (
+            f"SELECT * FROM tasks WHERE {' AND '.join(clauses)} "
+            "ORDER BY created_at DESC, task_id DESC LIMIT ?"
+        )
         with self._db() as connection:
-            if task_types:
-                placeholders = ",".join("?" * len(task_types))
-                rows = connection.execute(
-                    f"""SELECT * FROM tasks WHERE project_id=? AND task_type IN ({placeholders})
-                        ORDER BY created_at DESC, task_id DESC LIMIT ?""",
-                    (self.project_id, *task_types, limit),
-                ).fetchall()
-            else:
-                rows = connection.execute(
-                    """SELECT * FROM tasks WHERE project_id=?
-                       ORDER BY created_at DESC, task_id DESC LIMIT ?""",
-                    (self.project_id, limit),
-                ).fetchall()
+            rows = connection.execute(query, args).fetchall()
             copied = [dict(row) for row in rows]
         return [self._task_dto(row) for row in copied]
 
@@ -181,6 +191,17 @@ class TaskEngine:
                  utc_now(), utc_now(), expires, utc_now()),
             )
             claimed = dict(connection.execute("SELECT * FROM tasks WHERE task_id=?", (task_id,)).fetchone())
+            outbox.append(
+                connection,
+                event_type="task.started",
+                producer="task-engine",
+                project_id=self.project_id,
+                aggregate_type="task",
+                aggregate_id=task_id,
+                payload={"task_id": task_id, "task_type": claimed["task_type"],
+                         "attempt": attempt_number},
+                correlation_id=claimed["correlation_id"],
+            )
         return {
             "task": self._task_dto(claimed),
             "attempt_id": attempt_id,
@@ -241,13 +262,16 @@ class TaskEngine:
                    WHERE task_id=? AND attempt_number=? AND lease_token_hash=?""",
                 (utc_now(), artifact_id, task_id, attempt_number, lease_hash),
             )
-            connection.execute(
-                """INSERT INTO outbox (event_id, event_type, aggregate_type, aggregate_id, payload, created_at)
-                   VALUES (?, 'task.succeeded', 'task', ?, ?, ?)""",
-                (str(uuid4()), task_id,
-                 json.dumps({"task_id": task_id, "artifact_id": artifact_id,
-                             "result_refs": result_refs or []}),
-                 utc_now()),
+            outbox.append(
+                connection,
+                event_type="task.succeeded",
+                producer="task-engine",
+                project_id=self.project_id,
+                aggregate_type="task",
+                aggregate_id=task_id,
+                payload={"task_id": task_id, "task_type": row["task_type"],
+                         "artifact_id": artifact_id, "result_refs": result_refs or []},
+                correlation_id=row["correlation_id"],
             )
         return self.get_task(task_id)
 
@@ -302,12 +326,16 @@ class TaskEngine:
                 if updated.rowcount != 1:
                     raise AppError(409, "LEASE_REJECTED", "conflict",
                                    "Late or mismatched lease cannot fail the Task")
-                connection.execute(
-                    """INSERT INTO outbox (event_id, event_type, aggregate_type, aggregate_id, payload, created_at)
-                       VALUES (?, 'task.failed', 'task', ?, ?, ?)""",
-                    (str(uuid4()), task_id,
-                     json.dumps({"task_id": task_id, "error": {"code": code, "message": message}}),
-                     utc_now()),
+                outbox.append(
+                    connection,
+                    event_type="task.failed",
+                    producer="task-engine",
+                    project_id=self.project_id,
+                    aggregate_type="task",
+                    aggregate_id=task_id,
+                    payload={"task_id": task_id, "task_type": row["task_type"],
+                             "error": {"code": code, "category": "internal", "message": message}},
+                    correlation_id=row["correlation_id"],
                 )
             connection.execute(
                 """UPDATE attempts SET status='failed', finished_at=?, error=?
@@ -347,12 +375,16 @@ class TaskEngine:
                            WHERE task_id=? AND status IN ('running', 'cancelling')""",
                         (utc_now(), artifact["artifact_id"], row["task_id"]),
                     )
-                    connection.execute(
-                        """INSERT INTO outbox (event_id, event_type, aggregate_type, aggregate_id, payload, created_at)
-                           VALUES (?, 'task.succeeded', 'task', ?, ?, ?)""",
-                        (str(uuid4()), row["task_id"],
-                         json.dumps({"task_id": row["task_id"], "artifact_id": artifact["artifact_id"]}),
-                         utc_now()),
+                    outbox.append(
+                        connection,
+                        event_type="task.succeeded",
+                        producer="task-engine",
+                        project_id=self.project_id,
+                        aggregate_type="task",
+                        aggregate_id=row["task_id"],
+                        payload={"task_id": row["task_id"], "task_type": row["task_type"],
+                                 "artifact_id": artifact["artifact_id"], "result_refs": []},
+                        correlation_id=row["correlation_id"],
                     )
                     recovered += 1
                 else:
@@ -361,19 +393,21 @@ class TaskEngine:
 
     def pending_outbox(self, limit: int = 50) -> list:
         with self._db() as connection:
-            rows = connection.execute(
-                """SELECT * FROM outbox WHERE delivered_at IS NULL
-                   ORDER BY created_at ASC, event_id ASC LIMIT ?""",
-                (limit,),
-            ).fetchall()
-            return [dict(row) for row in rows]
+            return outbox.pending(connection, limit=limit)
 
     def mark_delivered(self, event_id: str) -> None:
         with self._db() as connection, connection:
-            connection.execute(
-                "UPDATE outbox SET delivered_at=? WHERE event_id=? AND delivered_at IS NULL",
-                (utc_now(), event_id),
+            outbox.mark_delivered(connection, event_id)
+
+    def read_events(self, *, after_seq: int = 0, limit: int = 50) -> list:
+        with self._db() as connection:
+            return outbox.read_after(
+                connection, project_id=self.project_id, after_seq=after_seq, limit=limit,
             )
+
+    def oldest_event_seq(self) -> int | None:
+        with self._db() as connection:
+            return outbox.oldest_seq(connection, project_id=self.project_id)
 
     def connection(self):
         return self._db()
@@ -412,12 +446,16 @@ class TaskEngine:
                WHERE task_id=? AND status IN ('running', 'cancelling')""",
             (utc_now(), reason, task_id),
         )
-        connection.execute(
-            """INSERT INTO outbox (event_id, event_type, aggregate_type, aggregate_id, payload, created_at)
-               VALUES (?, 'task.failed', 'task', ?, ?, ?)""",
-            (str(uuid4()), task_id,
-             json.dumps({"task_id": task_id, "error": {"code": "TASK_INTERRUPTED", "message": reason}}),
-             utc_now()),
+        outbox.append(
+            connection,
+            event_type="task.failed",
+            producer="task-engine",
+            project_id=self.project_id,
+            aggregate_type="task",
+            aggregate_id=task_id,
+            payload={"task_id": task_id, "task_type": row["task_type"],
+                     "error": {"code": "TASK_INTERRUPTED", "category": "internal", "message": reason}},
+            correlation_id=row["correlation_id"],
         )
         return 1
 
@@ -432,23 +470,23 @@ class TaskEngine:
     def _task_dto(self, row) -> dict:
         error = None
         if row["error_code"]:
-            error = {"code": row["error_code"], "message": row["error_message"]}
+            error = {
+                "code": row["error_code"], "message": row["error_message"],
+                "category": "internal", "correlation_id": row["correlation_id"],
+            }
         refs = []
         if row["artifact_id"]:
             refs.append({"type": "artifact", "id": row["artifact_id"], "version": 1, "content_hash": None})
-        current = 1 if row["status"] == "succeeded" else 0
         lease = None
-        if row["lease_token_hash"]:
-            lease = {
-                "lease_token_hash": row["lease_token_hash"],
-                "worker_id": row["lease_worker_id"],
-                "expires_at": row["lease_expires_at"],
-            }
+        if row["lease_worker_id"]:
+            lease = {"worker_id": row["lease_worker_id"], "expires_at": row["lease_expires_at"]}
+        cancellable = row["status"] in ("queued", "running", "retry_wait", "cancelling")
         return {
             "analysis_run_id": row["analysis_run_id"],
             "artifact_id": row["artifact_id"],
             "attempt": row["attempt"],
             "cancel_requested": bool(row["cancel_requested"]),
+            "cancellation_policy": "cooperative",
             "correlation_id": row["correlation_id"],
             "created_at": row["created_at"],
             "error": error,
@@ -457,13 +495,15 @@ class TaskEngine:
             "input_snapshot_hash": row["snapshot_hash"],
             "lease": lease,
             "max_attempts": row["max_attempts"],
-            "progress": {"current": current, "total": 1, "unit": "step"},
+            "priority": row["priority"] if "priority" in row.keys() else "normal",
+            "progress": None,
             "project_id": row["project_id"],
             "recovery_policy": row["recovery_policy"],
             "result_refs": refs,
             "schema_version": "1.0",
             "started_at": row["started_at"],
             "status": row["status"],
+            "supports_cancel": cancellable and not bool(row["cancel_requested"]),
             "task_id": row["task_id"],
             "task_type": row["task_type"],
         }
@@ -518,13 +558,7 @@ class TaskEngine:
                 )
                 connection.execute("DROP TABLE idempotency")
                 connection.execute("ALTER TABLE idempotency_v2 RENAME TO idempotency")
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS outbox (
-                       event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL,
-                       aggregate_type TEXT NOT NULL, aggregate_id TEXT NOT NULL,
-                       payload TEXT NOT NULL, created_at TEXT NOT NULL, delivered_at TEXT
-                   )"""
-            )
+            outbox.ensure_schema(connection)
             # Migrate older analysis_job schema if present without new columns.
             columns = {row[1] for row in connection.execute("PRAGMA table_info(tasks)").fetchall()}
             if "priority" not in columns:
