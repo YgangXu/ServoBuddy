@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="servobuddy-bootstrap" content="BOOTSTRAP_TOKEN">
+  <title>ServoBuddy Monitor</title>
+  <link rel="stylesheet" href="/monitor.css">
+  <script type="module" src="/monitor.js"></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="brand"><span class="mark" aria-hidden="true">&#8767;</span> ServoBuddy <span class="divider"></span><span class="app-section">Monitor</span></div>
+    <div class="service"><span id="service-dot" class="dot"></span><span id="service-status">Connecting to local service</span></div>
+  </header>
+  <main class="workspace">
+    <aside class="navigation" aria-label="Project and variables">
+      <div class="project"><small>PROJECT</small><strong id="project-name">Servo Lab</strong></div>
+      <section>
+        <h2>Data source</h2>
+        <div class="source"><span class="source-icon" aria-hidden="true">&#8767;</span><div><strong>Servo Simulator</strong><small id="source-status">Disconnected</small></div></div>
+        <button id="connect" class="full">Connect Simulator</button>
+      </section>
+      <section class="variable-section">
+        <h2>Variables</h2>
+        <label class="sr-only" for="search">Search variables</label>
+        <input id="search" type="search" placeholder="Search variables">
+        <div id="variables"></div>
+      </section>
+      <section>
+        <h2>Datasets</h2>
+        <div id="datasets" class="datasets">No completed recordings</div>
+      </section>
+    </aside>
+    <section class="center" aria-label="Waveform monitor">
+      <div class="scope-header">
+        <h1>Waveform Monitor</h1>
+        <div class="scope-actions"><button id="stream" class="primary" disabled>Start Stream</button><button id="pause">Pause display</button><button id="fit">Fit</button></div>
+      </div>
+      <div class="scope">
+        <div class="scope-top"><div id="legend" class="legend"></div><span id="mode" class="mode">LIVE</span></div>
+        <div class="plot" id="plot">
+          <canvas id="waveform" aria-label="Multichannel time-domain waveform" tabindex="0"></canvas>
+          <div class="empty" id="plot-empty"><span aria-hidden="true">&#8767;</span><strong>Waiting for samples</strong><small>Connect Simulator and start the Stream.</small></div>
+        </div>
+        <div class="scope-bottom"><span>Scroll to zoom &middot; Drag to pan &middot; Click for cursor</span><span id="window">Time &middot; ms</span></div>
+      </div>
+      <div id="replay-controls" class="replay" hidden>
+        <button id="live">Return to Live</button>
+        <button id="play">Pause Replay</button>
+        <label class="sr-only" for="seek">Replay position</label><input id="seek" type="range" min="0" max="0" value="0">
+        <label class="sr-only" for="speed">Replay speed</label><select id="speed"><option value=".25">0.25&times;</option><option value=".5">0.5&times;</option><option value="1" selected>1&times;</option><option value="2">2&times;</option><option value="4">4&times;</option></select>
+      </div>
+      <div class="notice" id="notice" aria-live="polite"></div>
+    </section>
+    <aside class="inspector" aria-label="Channel inspection and recording">
+      <section><h2>Acquisition</h2>
+        <dl>
+          <div><dt>Stream</dt><dd id="stream-state">Stopped</dd></div>
+          <div><dt>Sample rate</dt><dd id="rate">&mdash;</dd></div>
+          <div><dt>Display</dt><dd id="display-state">Waiting</dd></div>
+          <div><dt>Quality</dt><dd id="quality">&mdash;</dd></div>
+        </dl>
+      </section>
+      <section><h2>Recording</h2>
+        <dl><div><dt>Status</dt><dd id="record-status">Idle</dd></div></dl>
+        <button id="record" class="full recording-button" disabled><span class="record-dot"></span> Start recording</button>
+        <div id="record-result" class="supplement"></div>
+      </section>
+      <section><h2>Channels</h2><div id="channel-stats"></div></section>
+      <section><h2>Cursor</h2><div id="cursor" class="supplement">Click the waveform for an original sample.</div></section>
+    </aside>
+  </main>
+  <footer><span>ServoBuddy &middot; Local workspace</span><span id="frame-info">No display frame</span></footer>
+</body>
+</html>

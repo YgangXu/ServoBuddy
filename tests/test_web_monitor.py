@@ -1,0 +1,129 @@
+import json
+import re
+import tempfile
+import threading
+import time
+import unittest
+from http.client import HTTPConnection
+from struct import iter_unpack
+
+import dataset_prototype
+from servobuddy.display import DisplayHistory, display_frame, WINDOW
+from servobuddy.web_server import Server
+
+
+class DisplayFrameTests(unittest.TestCase):
+    def test_sb_m0_mon_001_multichannel_envelope_preserves_transients(self):
+        rows = [(i, i * 1000, ((999 if i == 37 else 0, 0), (-800 if i == 73 else 0, 0)))
+                for i in range(1024)]
+        meta, channels = display_frame("stream", 1, ("a", "b"), rows, "reference")
+        self.assertEqual((meta["first_sample_index"], meta["last_sample_index"]), (0, 1023))
+        self.assertEqual(meta["time_end_ns"], 1023000)
+        self.assertEqual(meta["decimation"]["display_points"], 128)
+        self.assertEqual(max(p["max"] for p in channels[0]["points"]), 999)
+        self.assertEqual(min(p["min"] for p in channels[1]["points"]), -800)
+
+    def test_sb_m0_mon_003_overflow_retains_latest_window(self):
+        history = DisplayHistory()
+        for offset in (0, WINDOW):
+            history.append([(index, index, ((1, 0),)) for index in range(offset, offset + WINDOW)])
+        sequence, samples = history.snapshot()
+        self.assertEqual((sequence, len(samples), samples[0][0]), (2, WINDOW, WINDOW))
+        self.assertEqual(history.coalesced_samples, WINDOW)
+
+
+class LocalHTTPMonitorTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.server = Server(0, directory)
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(self.close, thread)
+        self.token = None
+
+    def close(self, thread):
+        self.server.shutdown()
+        thread.join()
+        self.server.server_close()
+
+    def request(self, path, *, method="GET", body=None, headers=None):
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        request_headers = {"Origin": self.server.origin}
+        if self.token:
+            request_headers["Authorization"] = f"Bearer {self.token}"
+        if body is not None:
+            request_headers["Content-Type"] = "application/json"
+        request_headers.update(headers or {})
+        try:
+            connection.request(method, path, json.dumps(body) if body is not None else None,
+                               request_headers)
+            response = connection.getresponse()
+            payload = response.read()
+            return response.status, dict(response.getheaders()), payload
+        finally:
+            connection.close()
+
+    def json(self, path, method="GET", body=None, expected=200, headers=None):
+        status, _, payload = self.request(path, method=method, body=body, headers=headers)
+        self.assertEqual(status, expected, payload)
+        return json.loads(payload)
+
+    def login(self):
+        status, _, page = self.request("/")
+        self.assertEqual(status, 200)
+        token = re.search(rb'name="servobuddy-bootstrap" content="([^"]+)"', page)[1].decode()
+        result = self.json("/api/v1/session/exchange", "POST", {"bootstrap_token": token})
+        self.token = result["token"]
+        return token
+
+    def wait_for(self, operation, predicate):
+        end = time.monotonic() + 4
+        while time.monotonic() < end:
+            result = operation()
+            if predicate(result):
+                return result
+            time.sleep(.02)
+        self.fail("Monitor state did not advance")
+
+    def test_sb_m0_mon_002_recording_survives_disconnected_clients_and_replays(self):
+        self.login()
+        status = self.json("/api/v1/monitor/status")
+        source = f"/api/v1/datasources/{status['source_id']}"
+        datasets = f"/api/v1/projects/{status['project_id']}/datasets"
+        self.json(source + "/connect", "POST")
+        self.json(source + "/streams", "POST")
+        status = self.json(datasets, "POST")
+        dataset_id = status["dataset_id"]
+        frame = self.wait_for(lambda: self.json("/api/v1/monitor/frame"), bool)
+        # Release the client while the producer and writer keep running.
+        self.token = None
+        self.login()
+        self.wait_for(lambda: self.json("/api/v1/monitor/status"),
+                      lambda result: result["display"]["evicted_samples"] > 0)
+        self.wait_for(lambda: self.json("/api/v1/monitor/frame"),
+                      lambda result: result and result["last_sample_index"] > frame["last_sample_index"])
+        self.assertEqual(self.json("/api/v1/monitor/status")["dataset_id"], dataset_id)
+        self.assertEqual(len(self.json(f"/api/v1/monitor/buffers/{frame['values_ref']}")), 2)
+        dataset = f"/api/v1/datasets/{dataset_id}"
+        self.json(dataset + "/stop", "POST")
+        self.assertEqual(self.json("/api/v1/monitor/status")["stream"], "streaming")
+        meta = self.json(dataset)
+        first = meta["first"]
+        replay = self.json(f"{dataset}/display?first={first}&count=4")
+        self.assertEqual(replay["first_sample_index"], first)
+        status, headers, binary = self.request(f"{dataset}/samples?from_sample_index={first}&sample_count=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "application/vnd.servobuddy.samples-v0")
+        exact = self.json(f"{dataset}/cursor?index={first}")
+        self.assertEqual([list(pair) for pair in iter_unpack("<fB", binary)], exact[2])
+        self.assertEqual(self.json(f"{dataset}/display?first={first}&count=99999", expected=422)
+                         ["error"]["code"], "REQUEST_REJECTED")
+        self.json(f"/api/v1/streams/{frame['stream_id']}/stop", "POST")
+
+    def test_sb_m0_sec_001_and_002_local_session_and_origin(self):
+        self.json("/api/v1/monitor/status", expected=401)
+        bootstrap = self.login()
+        self.json("/api/v1/session/exchange", "POST", {"bootstrap_token": bootstrap}, expected=401)
+        self.json("/api/v1/monitor/status", expected=403, headers={"Host": "example.invalid"})
+        self.json("/api/v1/monitor/status", expected=403, headers={"Origin": "http://example.invalid"})
+        self.json("/api/v1/monitor/unknown", expected=404)

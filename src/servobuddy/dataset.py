@@ -12,7 +12,7 @@ import rfc8785
 from jsonschema import ValidationError
 
 from .dataset_contract import (
-    decode_chunk, encode_chunk, manifest_hash, validate_complete,
+    contained_file, decode_chunk, encode_chunk, manifest_hash, validate_complete,
 )
 
 
@@ -95,18 +95,55 @@ class DatasetStore:
             raise ValueError("Dataset cannot be replayed") from exc
         return directory, manifest
 
+    def list_datasets(self):
+        with closing(sqlite3.connect(self.database)) as connection:
+            rows = connection.execute(
+                "SELECT id, status, finalized_at FROM datasets ORDER BY rowid DESC LIMIT 100"
+            ).fetchall()
+        return [
+            {"dataset_id": dataset_id, "status": status, "finalized_at": finalized_at}
+            for dataset_id, status, finalized_at in rows
+        ]
+
     def replay(self, dataset_id):
+        return self.open_replay(dataset_id).samples()
+
+    def open_replay(self, dataset_id):
         directory, manifest = self._open_complete(dataset_id)
-        time_base = manifest["time_base"]
-        for entry in manifest["chunks"]:
-            _, first, count, width, _, samples = decode_chunk(
-                (directory / entry["relative_path"]).read_bytes(),
-            )
-            for offset in range(count):
-                index = first + offset
+        return DatasetReplay(directory, manifest)
+
+
+class DatasetReplay:
+    def __init__(self, directory, manifest):
+        self.directory = directory
+        self.manifest = manifest
+        self.first = manifest["chunks"][0]["first_sample_index"]
+        self.end = self.first + manifest["integrity"]["total_sample_count"]
+
+    def samples(self, first=None, count=None):
+        first = self.first if first is None else first
+        end = self.end if count is None else min(self.end, first + count)
+        time_base = self.manifest["time_base"]
+        for entry in self.manifest["chunks"]:
+            start = entry["first_sample_index"]
+            stop = start + entry["sample_count"]
+            if stop <= first:
+                continue
+            if start >= end:
+                break
+            path = contained_file(self.directory, entry["relative_path"])
+            with path.open("rb") as file:
+                chunk = file.read(entry["byte_size"] + 1)
+            _, actual_start, actual_count, width, crc, samples = decode_chunk(chunk)
+            if (actual_start, actual_count, crc, len(chunk)) != (
+                start, entry["sample_count"], entry["payload_crc32"], entry["byte_size"],
+            ):
+                raise ValueError("Replay chunk no longer matches its Manifest")
+            for index in range(max(first, start), min(end, stop)):
+                offset = (index - start) * width
                 yield (
                     index, time_base["t0_ns"] + index * time_base["period_ns"],
-                    tuple(samples[offset * width:(offset + 1) * width]),
+                    tuple(samples[offset:offset + width]),
                 )
 
 

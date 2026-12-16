@@ -10,7 +10,7 @@ The sole authoritative product and software-design document is intended to live 
 
 It must be copied verbatim from the latest user-approved source document. Do not create parallel PRD, SDD, DDD, ADR, or TDD documents.
 
-**Current baseline status:** V1.9-Review / Conditional Pass. Contract prototypes and test fixtures are allowed; MVP-0 formal business implementation is not yet authorized. See the master document's release gates before starting implementation.
+**Current baseline status:** V1.9-Review / Conditional Pass. Gate 1 approved the TASK-001 local Data Engine slice. The Web Monitor builds on that runnable slice. Module and release acceptance follow the master document's Gate 2 and Gate 3.
 
 ## Repository layout
 
@@ -27,7 +27,7 @@ It must be copied verbatim from the latest user-approved source document. Do not
 4. Never claim a requirement is complete without executable test evidence.
 5. Do not silently promote PROPOSED / VALIDATE items to accepted decisions.
 
-## TASK-000 local checks
+## Local checks
 
 Run these commands from the repository root using Python 3.14 in a virtual environment and Node.js:
 
@@ -41,7 +41,7 @@ python -m unittest discover -s tests -v
 The workflow runs the same commands on Windows and Linux. The test requirements are scoped to the offline Dataset prototype.
 
 - `src/servobuddy/` holds the service scaffold.
-- `src/web/` reserves the web application source location.
+- `src/web/` contains the Web Monitor.
 - `contracts/` holds the complete Dataset Manifest schema prototype.
 - `tests/fixtures/` holds deterministic fixtures derived from the master document.
 
@@ -66,3 +66,40 @@ python -m servobuddy --workspace .workspace/servobuddy
 The command prints Monitor frames before, during and after recording,
 then reopens the finalized Dataset and reports its replayed sample count.
 Use one process per workspace while running this local entry point.
+
+## Web Monitor
+
+Use the same Python 3.14 environment and pinned requirements as the local
+Simulator. From PowerShell:
+
+```powershell
+python -m pip install -r tests/requirements.txt
+$env:PYTHONPATH = 'src'
+python -m servobuddy.web_server --workspace .workspace/servobuddy --port 8765
+```
+
+On a POSIX shell, start with `PYTHONPATH=src python -m servobuddy.web_server --port 8765`.
+Open `http://127.0.0.1:8765/`, connect Simulator, and start the Stream.
+Record a Dataset, stop recording, and select Open beside the completed Dataset
+to replay it. Keep one server process per workspace. Closing or refreshing a
+page leaves Stream and Recording under server ownership.
+
+The application keeps a bounded raw display window and produces min/max
+envelopes for Live and Replay. The HTTP adapter returns the multi-channel
+metadata described in master section 8.10.1 and resolves its short-lived
+`values_ref` to per-channel summaries from section 8.6.2. These existing
+structures serve different layers in this implementation. The final
+DisplayFrame transport encoding remains open. Display polling is bounded;
+full SSE and the complete section 6.4 security suite remain separate work.
+
+Browser end-to-end test:
+
+```sh
+npm ci --prefix tests/web
+npx --prefix tests/web playwright install chromium
+npm --prefix tests/web test
+```
+
+CI executes the existing Dataset suite, the HTTP and DisplayFrame tests,
+and the browser flow on Windows and Ubuntu. Those checks do not constitute
+the target-machine throughput benchmark.

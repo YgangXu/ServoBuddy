@@ -1,0 +1,248 @@
+"""Loopback HTTP adapter for the Web Monitor."""
+
+import argparse
+import json
+import re
+import secrets
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from struct import pack
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+from .display import MAX_MESSAGE_BYTES
+from .monitor_application import MonitorApplication
+
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+STATIC = {"/": ("index.html", "text/html"), "/monitor.css": ("monitor.css", "text/css"),
+          "/monitor.js": ("monitor.js", "text/javascript"),
+          "/waveform.js": ("waveform.js", "text/javascript")}
+DATASET_ID = r"[0-9a-f-]{36}"
+
+
+class Server(ThreadingHTTPServer):
+    def __init__(self, port, workspace):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.app = MonitorApplication(workspace)
+        self.host_header = f"127.0.0.1:{self.server_port}"
+        self.origin = f"http://{self.host_header}"
+        self.tokens_lock = threading.Lock()
+        self.bootstraps = {}
+        self.sessions = {}
+
+    def bootstrap(self):
+        with self.tokens_lock:
+            now = time.monotonic()
+            self.bootstraps = {key: expiry for key, expiry in self.bootstraps.items() if expiry > now}
+            if len(self.bootstraps) >= 128:
+                self.bootstraps.pop(next(iter(self.bootstraps)))
+            token = secrets.token_urlsafe(32)
+            self.bootstraps[token] = now + 120
+            return token
+
+    def exchange(self, token):
+        with self.tokens_lock:
+            now = time.monotonic()
+            expiry = self.bootstraps.pop(token, 0) if isinstance(token, str) else 0
+            if expiry <= now:
+                raise PermissionError("Invalid bootstrap token")
+            self.sessions = {key: value for key, value in self.sessions.items()
+                             if now - value[0] < 28800 and now - value[1] < 1800}
+            if len(self.sessions) >= 128:
+                self.sessions.pop(next(iter(self.sessions)))
+            session = secrets.token_urlsafe(32)
+            self.sessions[session] = (now, now)
+            return session
+
+    def authenticate(self, authorization):
+        token = authorization.removeprefix("Bearer ") if authorization.startswith("Bearer ") else ""
+        with self.tokens_lock:
+            created, last = self.sessions.get(token, (0, 0))
+            now = time.monotonic()
+            if not created or now - created >= 28800 or now - last >= 1800:
+                self.sessions.pop(token, None)
+                raise PermissionError("Session missing or expired")
+            self.sessions[token] = (created, now)
+        return token
+
+    def server_close(self):
+        super().server_close()
+        self.app.close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        # Avoid logging request URLs or credentials.
+        pass
+
+    def respond(self, status, payload, content_type="application/json", headers=None):
+        body = json.dumps(payload, separators=(",", ":")).encode() if not isinstance(payload, bytes) else payload
+        if len(body) > MAX_MESSAGE_BYTES:
+            raise ValueError("Response exceeds display message limit")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def error(self, status, code, category, message):
+        self.respond(status, {"error": {"code": code, "category": category, "message": message,
+                                         "retryable": status in (409, 503),
+                                         "correlation_id": str(uuid4()), "details": {}}})
+
+    def body(self):
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 <= size <= 4096:
+            raise ValueError("Invalid request size")
+        if not size:
+            return {}
+        if self.headers.get_content_type() != "application/json":
+            raise ValueError("Expected JSON body")
+        result = json.loads(self.rfile.read(size))
+        if not isinstance(result, dict):
+            raise ValueError("Expected a JSON object")
+        return result
+
+    def dispatch(self):
+        server = self.server
+        route = urlsplit(self.path)
+        path = route.path
+        get = self.command == "GET"
+        origin = self.headers.get("Origin")
+        if self.headers.get("Host") != server.host_header or (
+            origin is not None and origin != server.origin
+        ) or (not get and origin != server.origin):
+            self.error(403, "LOCAL_ORIGIN_REQUIRED", "authorization", "Request origin rejected")
+            return
+        if get and path in STATIC:
+            name, mime = STATIC[path]
+            payload = (WEB / name).read_bytes()
+            if path == "/":
+                payload = payload.replace(b"BOOTSTRAP_TOKEN", server.bootstrap().encode())
+            self.respond(200, payload, f"{mime}; charset=utf-8")
+            return
+        if get and path in ("/api/v1/health", "/api/v1/ready"):
+            self.respond(200, {"status": "ok"})
+            return
+        if not get and path == "/api/v1/session/exchange":
+            self.respond(200, {"token": server.exchange(self.body().get("bootstrap_token"))})
+            return
+        server.authenticate(self.headers.get("Authorization", ""))
+        app = server.app
+        project = f"/api/v1/projects/{app.project_id}"
+        source = f"/api/v1/datasources/{app.source.id}"
+        if get:
+            if path == "/api/v1/projects":
+                result = [{"id": app.project_id, "name": "Servo Lab"}]
+            elif path == f"{project}/datasources":
+                result = [{"id": app.source.id, "name": "Servo Simulator", "connected": app.connected}]
+            elif path == f"{source}/variables":
+                result = app.variables()
+            elif path == "/api/v1/monitor/status":
+                result = app.status()
+            elif app.stream and path == f"/api/v1/streams/{app.stream.id}":
+                result = app.status()
+            elif path == "/api/v1/monitor/frame":
+                result = app.live_frame()
+            elif path.startswith("/api/v1/monitor/buffers/"):
+                result = app.frames.get(path.rsplit("/", 1)[-1])
+                if result is None:
+                    raise LookupError("Display buffer expired")
+            elif path == f"{project}/datasets":
+                result = app.datasets()
+            else:
+                query = parse_qs(route.query)
+                match = re.fullmatch(rf"/api/v1/datasets/({DATASET_ID})(/display|/cursor|/samples)?", path)
+                if match:
+                    dataset_id, action = match.groups()
+                    if action == "/display":
+                        result = app.replay_frame(dataset_id, int(query.get("first", ["-1"])[0]),
+                                                  int(query.get("count", ["0"])[0]))
+                    elif action == "/cursor":
+                        result = app.exact_replay(dataset_id, int(query.get("index", ["-1"])[0]))
+                    elif action == "/samples":
+                        first = int(query.get("from_sample_index", ["-1"])[0])
+                        count = int(query.get("sample_count", ["0"])[0])
+                        channels, time_base, rows = app.replay_samples(
+                            dataset_id, first, count, query.get("channel_ids", [""])[0],
+                        )
+                        payload = b"".join(pack("<fB", value, quality)
+                                           for _, _, row in rows for value, quality in row)
+                        self.respond(200, payload, "application/vnd.servobuddy.samples-v0", {
+                            "X-First-Sample-Index": str(first),
+                            "X-Sample-Count": str(len(rows)),
+                            "X-Channel-Ids": ",".join(channels),
+                            "X-Time-Base": json.dumps(time_base, separators=(",", ":")),
+                        })
+                        return
+                    else:
+                        result = app.replay_metadata(dataset_id)
+                elif path == "/api/v1/monitor/cursor":
+                    if query.get("stream_id", [""])[0] != app.status()["stream_id"]:
+                        raise LookupError("Stream changed")
+                    result = app.exact_live(int(query.get("index", ["-1"])[0]))
+                else:
+                    raise LookupError("Resource unavailable")
+        else:
+            self.body()
+            if path == f"{source}/connect":
+                app.connect()
+            elif path == f"{source}/disconnect":
+                app.disconnect()
+            elif path == f"{source}/streams":
+                app.start_stream()
+            elif match := re.fullmatch(rf"/api/v1/streams/({DATASET_ID})/stop", path):
+                app.stop_stream(match[1])
+            elif path == f"{project}/datasets":
+                app.start_recording()
+            elif match := re.fullmatch(rf"/api/v1/datasets/({DATASET_ID})/stop", path):
+                app.stop_recording(match[1])
+            else:
+                raise LookupError("Resource unavailable")
+            result = app.status()
+        self.respond(200, result)
+
+    def handle_api(self):
+        self.connection.settimeout(5)
+        try:
+            self.dispatch()
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            pass
+        except PermissionError:
+            self.error(401, "INVALID_SESSION", "authentication", "Session missing or expired")
+        except LookupError:
+            self.error(404, "NOT_FOUND", "not_found", "Resource unavailable or expired")
+        except ValueError as exc:
+            self.error(422, "REQUEST_REJECTED", "validation", str(exc))
+        except OSError:
+            self.error(503, "STORAGE_UNAVAILABLE", "internal", "Storage operation failed")
+
+    do_GET = handle_api
+    do_POST = handle_api
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workspace", default=".workspace/servobuddy")
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    with Server(args.port, args.workspace) as server:
+        print(f"ServoBuddy Monitor: {server.origin}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

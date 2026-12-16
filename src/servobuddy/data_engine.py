@@ -152,6 +152,7 @@ class Stream:
         self.state = "created"
         self.recording = None
         self.monitors = []
+        self.batch_monitors = []
 
     def start(self):
         if self.state != "created":
@@ -165,8 +166,14 @@ class Stream:
         self.monitors.append(monitor)
         return monitor
 
+    def subscribe_batches(self, capacity=8):
+        monitor = Monitor(capacity)
+        self.batch_monitors.append(monitor)
+        return monitor
+
     def unsubscribe(self, monitor):
-        self.monitors.remove(monitor)
+        subscribers = self.batch_monitors if monitor in self.batch_monitors else self.monitors
+        subscribers.remove(monitor)
         monitor.stopped = True
 
     def start_recording(self, store):
@@ -187,7 +194,7 @@ class Stream:
         finally:
             self.source.stop()
             self.state = "stopped"
-            for monitor in self.monitors:
+            for monitor in self.monitors + self.batch_monitors:
                 monitor.stopped = True
 
     def step(self, count):
@@ -211,6 +218,8 @@ class Stream:
         frame = (last, self.t0_ns + last * self.period_ns, batch.channels, batch.rows[-1])
         for monitor in self.monitors:
             monitor._offer(frame)
+        for monitor in self.batch_monitors:
+            monitor._offer(batch)
 
     def _validate(self, batch):
         channels = tuple(channel[0] for channel in self.source.channels)

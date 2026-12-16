@@ -1,4 +1,4 @@
-name: TASK-000 checks
+name: ServoBuddy checks
 on: [push, pull_request]
 
 permissions:
@@ -22,3 +22,9 @@ jobs:
       - run: node tests/fixtures/verify-manifest.mjs
       - run: python -m compileall -q -f src tests
       - run: python -m unittest discover -s tests -v
+      - run: npm ci --prefix tests/web
+      - if: runner.os == 'Linux'
+        run: npx --prefix tests/web playwright install --with-deps chromium
+      - if: runner.os == 'Windows'
+        run: npx --prefix tests/web playwright install chromium
+      - run: npm --prefix tests/web test
