@@ -201,6 +201,7 @@ class AnalysisJobs:
                 "status": task["status"], "tool": tool, "artifact_id": task["artifact_id"],
                 "task_type": task["task_type"], "created_at": task["created_at"],
                 "label": _run_label(task["created_at"]),
+                "dataset_ids": [ref["id"] for ref in task["input_refs"] if ref["type"] == "dataset"],
             })
         return listed
 

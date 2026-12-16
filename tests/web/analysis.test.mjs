@@ -100,6 +100,22 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await page.getByRole("button", {name: /^导入 .+ 已完成 · motor_test\.csv$/}).waitFor();
     await shot("01-import");
 
+    // Analysis range defaults to the whole channel; exactly one channel is marked selected
+    assert.equal(await page.getByLabel("样本数量").inputValue(), "1000");
+    await page.locator("#range-hint").getByText(/1000 \/ 1000 样本/).waitFor();
+    const selectedChannel = page.locator('#analysis-channels .selection[aria-current="true"]');
+    assert.equal(await selectedChannel.count(), 1);
+    await click(page.locator("#analysis-channels .selection").nth(1));
+    await page.locator("#waveform-title").getByText(/voltage/).waitFor();
+    assert.match(await selectedChannel.textContent(), /^voltage/);
+    await click(page.locator("#analysis-channels .selection").nth(0));
+    await page.locator("#waveform-title").getByText(/current/).waitFor();
+    await page.locator("#first").fill("100");
+    await page.locator("#first").press("Tab");
+    await page.locator("#range-hint").getByText(/900 \/ 1000 样本/).waitFor();
+    await click(page.getByRole("button", {name: "全部样本"}));
+    await page.locator("#range-hint").getByText(/1000 \/ 1000 样本/).waitFor();
+
     // A1 statistics with crest factor
     await page.getByLabel("样本数量").fill("1000");
     await page.locator("#tool").selectOption("statistics");
@@ -161,6 +177,15 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     const runsBefore = await page.locator("#runs .selection").count();
     await click(page.getByRole("button", {name: "重新运行"}));
     await page.waitForFunction(count => document.querySelectorAll("#runs .selection").length > count, runsBefore);
+
+    // Long lists: filters for record type and dataset search
+    assert.equal(await page.locator("#runs").getByText(/^导入 /).count(), 0);
+    await page.locator("#run-filter").selectOption("io");
+    await page.locator("#runs .selection").filter({hasText: /^导入 /}).first().waitFor();
+    await page.locator("#run-filter").selectOption("analysis");
+    await page.getByLabel("搜索数据集").fill("motor");
+    assert.equal(await page.locator("#dataset-list .selection").count(), 1);
+    await page.getByLabel("搜索数据集").fill("");
 
     // A5 workflow: derivative -> statistics, back on the imported dataset
     await click(page.getByRole("button", {name: /^导入 .+ 已完成/}));

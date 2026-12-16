@@ -97,7 +97,9 @@ class AnalysisTaskTests(unittest.TestCase):
         with self.assertRaises(JobError) as error:
             self.jobs.submit(self.request(info, count=8), "same-analysis-key")
         self.assertEqual((error.exception.status, error.exception.code), (409, "IDEMPOTENCY_KEY_REUSED"))
-        self.assertEqual(len(self.jobs.list_runs()), 1)
+        runs = self.jobs.list_runs()
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["dataset_ids"], [info["dataset_id"]])
 
     def test_snapshot_mismatch_fails_without_a_complete_artifact(self):
         info = self.record()

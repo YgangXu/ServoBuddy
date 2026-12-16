@@ -37,7 +37,12 @@
     <div class="project"><small>项目</small><strong id="project-name">伺服实验项目</strong></div>
     <details class="side-section" data-persist="datasets" open>
       <summary class="section-head"><h2>数据集</h2><button id="reload" type="button">刷新</button></summary>
+      <div class="list-tools">
+        <select id="dataset-filter" aria-label="数据集来源"><option value="">全部来源</option><option value="recording">录制</option><option value="import">导入</option><option value="derived">派生</option></select>
+        <input id="dataset-search" type="search" placeholder="搜索名称/文件" aria-label="搜索数据集">
+      </div>
       <div id="dataset-list" class="datasets">正在加载数据集</div>
+      <button id="dataset-more" type="button" class="list-more" hidden></button>
     </details>
     <details class="side-section" data-persist="channels" open>
       <summary><h2>通道</h2></summary><div id="analysis-channels" class="datasets">打开数据集后可查看通道。</div>
@@ -59,7 +64,13 @@
       </form>
     </details>
     <details class="side-section" data-persist="runs" open>
-      <summary><h2>已保存分析</h2></summary><div id="runs" class="datasets">暂无已保存分析</div>
+      <summary><h2>已保存分析</h2></summary>
+      <div class="list-tools">
+        <select id="run-filter" aria-label="记录类型"><option value="analysis">分析结果</option><option value="">全部记录</option><option value="io">导入/导出</option></select>
+        <label class="checkbox"><input id="run-current" type="checkbox" checked> 仅当前数据集</label>
+      </div>
+      <div id="runs" class="datasets">暂无已保存分析</div>
+      <button id="runs-more" type="button" class="list-more" hidden></button>
     </details>
   </aside>
   <section class="center analysis-center">
@@ -108,8 +119,15 @@
           <option value="correlation">自/互相关</option><option value="transient">阶跃/瞬态特征</option>
           <option value="transform">信号处理（生成派生信号）</option>
         </select></label>
-        <label>起始样本<input id="first" type="number" required min="0" step="1" value="0"></label>
-        <label>样本数量<input id="count" type="number" required min="1" max="32768" step="1" value="256"></label>
+        <fieldset class="range-box">
+          <legend>分析范围 <small>（波形中蓝色区域）</small></legend>
+          <div class="range-inputs">
+            <label>起始样本<input id="first" type="number" required min="0" step="1" value="0"></label>
+            <label>样本数量<input id="count" type="number" required min="1" max="32768" step="1" value="256"></label>
+          </div>
+          <div class="button-row"><button id="range-all" type="button">全部样本</button><button id="range-view" type="button">当前视图</button></div>
+          <small id="range-hint" class="analysis-muted">打开数据集后自动选择全部样本。</small>
+        </fieldset>
         <label>质量策略<select id="quality-policy"><option value="valid">仅 VALID</option><option value="valid_saturated">VALID + SATURATED</option></select></label>
         <div id="statistics-settings" class="conditional">
           <label>方差定义<select id="variance-mode"><option value="population">总体方差 / N</option><option value="sample">样本方差 / (N-1)</option></select></label>
