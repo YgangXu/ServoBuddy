@@ -6,7 +6,7 @@ import json
 from threading import Event, Thread
 from uuid import uuid4
 
-from .analysis_workbench import Selection
+from .analysis_workbench import Selection, normalize_analysis_request
 from .artifact_service import ArtifactService
 from .errors import AppError
 from .report import render_analysis_report
@@ -50,13 +50,16 @@ class AnalysisJobs:
             self._thread.join(timeout=5)
 
     def submit(self, request, idempotency_key):
-        tool, count, primary, secondary, options = self.workbench._snapshot(request)
-        snapshot = _freeze(tool, count, primary, secondary, options)
+        normalized = normalize_analysis_request(request)
+        tool, count, primary, secondary, options, quality_policy, resource_limits = (
+            self.workbench._snapshot(normalized)
+        )
+        snapshot = _freeze(tool, count, primary, secondary, options, quality_policy, resource_limits)
         analysis_run_id = str(uuid4())
         return self.tasks.create(
             task_type=_TOOL_TYPES[tool],
             snapshot=snapshot,
-            request=request,
+            request=normalized,
             idempotency_key=idempotency_key,
             analysis_run_id=analysis_run_id,
         )
@@ -250,15 +253,25 @@ class AnalysisJobs:
         return artifact["artifact_id"]
 
 
-def _freeze(tool, count, primary, secondary, options):
+def _freeze(tool, count, primary, secondary, options, quality_policy, resource_limits):
     sources = [_source(primary, count)]
     if secondary:
         sources.append(_source(secondary, count))
+    limits = {
+        "max_nfft": MAX_FFT,
+        "max_samples_per_selection": MAX_SAMPLES,
+        **(resource_limits or {}),
+    }
     return {
-        "algorithm_version": VERSION, "parameters": options,
-        "quality_policy": {"include": [0]},
-        "resource_limits": {"max_nfft": MAX_FFT, "max_samples_per_selection": MAX_SAMPLES},
-        "sources": sources, "tool": tool,
+        "algorithm_version": VERSION,
+        "parameters": options,
+        "quality_policy": quality_policy,
+        "resource_limits": limits,
+        "sources": sources,
+        "tool": tool,
+        "analysis_type": tool,
+        "schema_version": 2,
+        "parameter_schema_version": 1,
     }
 
 
