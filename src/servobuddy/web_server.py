@@ -31,7 +31,14 @@ DATASET_ID = r"[0-9a-f-]{36}"
 
 class Server(ThreadingHTTPServer):
     def __init__(self, port, workspace):
-        super().__init__(("127.0.0.1", port), Handler)
+        self.app = None
+        try:
+            super().__init__(("127.0.0.1", port), Handler)
+        except OSError as exc:
+            raise OSError(
+                f"Cannot bind 127.0.0.1:{port} ({exc}). "
+                "On Windows this is often an excluded/reserved port; try --port 18080."
+            ) from exc
         self.app = MonitorApplication(workspace)
         self.host_header = f"127.0.0.1:{self.server_port}"
         self.origin = f"http://{self.host_header}"
@@ -76,7 +83,8 @@ class Server(ThreadingHTTPServer):
 
     def server_close(self):
         super().server_close()
-        self.app.close()
+        if self.app is not None:
+            self.app.close()
 
 
 class Handler(BaseHTTPRequestHandler):
