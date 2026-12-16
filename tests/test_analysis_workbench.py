@@ -15,8 +15,12 @@ from servobuddy.signal_analysis import AnalysisError, WINDOWS, correlation, spec
 
 class AnalysisVectors(unittest.TestCase):
     def test_sb_m0_anl_002_known_statistics_and_quality(self):
-        result = statistics([(1, 0), (-1, 0), (3, 0), (-3, 0), (999, 2), (float("nan"), 0)])
+        result = statistics(
+            [(1, 0), (-1, 0), (3, 0), (-3, 0), (999, 2), (float("nan"), 0)],
+            variance_mode="population",
+        )
         self.assertEqual(result["mean"], 0)
+        self.assertEqual(result["median"], 0)
         self.assertEqual(result["variance"], 5)
         self.assertEqual(result["standard_deviation"], math.sqrt(5))
         self.assertEqual(result["rms"], math.sqrt(5))
@@ -25,7 +29,7 @@ class AnalysisVectors(unittest.TestCase):
         self.assertEqual((result["minimum"], result["maximum"]), (-3, 3))
         self.assertEqual((result["valid_samples"], result["excluded_samples"]), (4, 2))
         with self.assertRaisesRegex(AnalysisError, "no valid samples"):
-            statistics([(1, 1)])
+            statistics([(1, 1)], variance_mode="population")
 
     def test_sb_m0_anl_003_window_gain_psd_and_harmonics(self):
         size = 256
@@ -122,11 +126,13 @@ class AnalysisIntegrationTests(unittest.TestCase):
         info = self.record()
         source = self.source(info)
         with self.assertRaisesRegex(ValueError, "32768"):
-            self.workbench.run({"tool": "statistics", "count": 10000000, "input": source})
+            self.workbench.run({"tool": "statistics", "count": 10000000,
+                                "variance_mode": "population", "input": source})
         with self.assertRaisesRegex(ValueError, "exceeds"):
-            self.workbench.run({"tool": "statistics", "count": 33, "input": source})
+            self.workbench.run({"tool": "statistics", "count": 33,
+                                "variance_mode": "population", "input": source})
         with self.assertRaisesRegex(AnalysisError, "Hash changed"):
-            self.workbench.run({"tool": "statistics", "count": 16,
+            self.workbench.run({"tool": "statistics", "count": 16, "variance_mode": "population",
                                 "input": {**source, "manifest_hash": "0" * 64}})
         result = self.workbench.run({"tool": "fft", "count": 32, "input": source,
                                      "nfft": 1024, "window": "hann", "remove_dc": True})
@@ -154,9 +160,11 @@ class AnalysisIntegrationTests(unittest.TestCase):
         self.assertGreater(info["integrity"]["total_sample_count"], 32768)
         replay = self.store.open_replay(writer.dataset_id)
         self.assertEqual([row[0] for row in replay.samples(32767, 3)], [32767, 32768, 32769])
-        result = self.workbench.run({"tool": "statistics", "count": 32,
+        result = self.workbench.run({"tool": "statistics", "count": 32, "variance_mode": "population",
                                      "input": self.source(info, first=32760)})
         self.assertEqual(result["metrics"]["valid_samples"], 32)
+        self.assertEqual(result["signal_refs"][0]["from_sample_index"], 32760)
         self.assertEqual(result["previews"][0]["frame"]["last_sample_index"], 32791)
         with self.assertRaisesRegex(ValueError, "32768"):
-            self.workbench.run({"tool": "statistics", "count": 34816, "input": self.source(info)})
+            self.workbench.run({"tool": "statistics", "count": 34816, "variance_mode": "population",
+                                "input": self.source(info)})
