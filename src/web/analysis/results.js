@@ -231,15 +231,15 @@ export async function showResult(saved) {
   const derivedPreview = saved.tool === "transform" ? saved.previews[saved.previews.length - 1] : null;
   const processOp = {
     filter: "滤波", derivative: "微分", integral: "积分", detrend: "去趋势",
-  }[saved.parameters?.operation] || saved.parameters?.operation || "处理";
+  }[saved.parameters?.operation] || saved.parameters?.operation || "派生";
   // Row 1 = input/original; keep absolute time so it stays the stable reference.
   showWaveform(waveform, saved.previews[0], firstSource, COLORS[0], paired && !derivedPreview);
   if (derivedPreview && !paired) {
     text("waveform-title", `原始 · ${firstSource.channel_name} (${unitLabel(firstSource.unit)})`);
-    text("axes-note", "样本时间 · ms · 上排保持原始输入");
+    text("axes-note", "样本时间 · ms · 上排=原始（未改写）；勾选可叠加其它通道");
   } else {
     text("waveform-title", `时域 · ${firstSource.channel_name} (${unitLabel(firstSource.unit)})`);
-    text("axes-note", paired ? "相对样本时间 · ms" : "样本时间 · ms");
+    text("axes-note", paired ? "相对样本时间 · ms" : "样本时间 · ms · 勾选通道可叠加");
   }
   if (paired && saved.previews[1]) {
     const other = saved.sources[1];
@@ -251,8 +251,8 @@ export async function showResult(saved) {
   if (derivedPreview && !paired) {
     const derived = saved.metrics.derived;
     $("comparison-chart").hidden = false;
-    text("comparison-title", `处理结果 · ${processOp} · ${derived.channel_name} (${unitLabel(derived.unit)})`);
-    text("comparison-note", "左侧数据树已增加派生项；点「打开派生数据集」会把上排也切到派生");
+    text("comparison-title", `派生 · ${processOp} · ${derived.channel_name} (${unitLabel(derived.unit)})`);
+    text("comparison-note", "已新建派生数据集；也可在左侧勾选该通道叠到上排");
     state.primaryPeriod = firstSource.time_base.period_ns;
     showWaveform(compared, derivedPreview, {first: 0}, COLORS[2], false);
   }

@@ -202,11 +202,11 @@ async function showDerivedPair(derivedChannel) {
   compared.update(derivedFrame, [{color: colorFor(2), points: derivedPoints}]);
   $("comparison-chart").hidden = false;
   $("analysis-empty").hidden = true;
-  const op = derivation.operation || "处理";
+  const op = derivation.operation || "派生";
   text("waveform-title", `原始 · ${parentChannel.name} (${unitLabel(parentChannel.unit)})`);
   text("axes-note", "样本时间 · ms · 上排=来源，下排=当前派生");
-  text("comparison-title", `处理结果 · ${op} · ${derivedChannel.name} (${unitLabel(derivedChannel.unit)})`);
-  text("comparison-note", "正在查看派生数据集；分析将作用于该派生");
+  text("comparison-title", `派生 · ${op} · ${derivedChannel.name} (${unitLabel(derivedChannel.unit)})`);
+  text("comparison-note", "正在查看派生数据集；此时分析作用于该派生");
   $("first").min = state.inspection.first;
   $("first").max = state.inspection.end - 1;
   $("first").value = state.inspection.first;
@@ -302,9 +302,9 @@ async function analyze() {
 
 async function runWorkflow() {
   const tool = $("tool").value;
-  if (tool === "transform") throw new Error("工作流的最后一步需要选择分析工具（不能是信号处理）");
-  const steps = parseJson("workflow-steps", "处理步骤");
-  if (!Array.isArray(steps) || !steps.length) throw new Error("处理步骤必须是非空 JSON 数组");
+  if (tool === "transform") throw new Error("工作流的最后一步需要选择分析工具（不能以派生运算结尾）");
+  const steps = parseJson("workflow-steps", "派生步骤");
+  if (!Array.isArray(steps) || !steps.length) throw new Error("派生步骤必须是非空 JSON 数组");
   const analysis = toolParameters(tool);
   const body = {
     input: snapshot(state.inspection, state.channel.channel_id, Number($("first").value)),

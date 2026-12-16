@@ -75,7 +75,7 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     const click = async locator => { await locator.hover(); await locator.click(); };
     const run = async () => {
       const previous = await page.locator("#provenance").textContent();
-      await click(page.getByRole("button", {name: "运行分析"}));
+      await click(page.locator("#run-analysis"));
       await page.waitForFunction(text => document.querySelector("#provenance").textContent !== text
         && document.querySelector("#provenance").textContent.startsWith("结果"), previous);
       const failure = await page.locator("#analysis-notice").textContent();
@@ -161,12 +161,12 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await page.getByLabel("输出名称").fill("current_lp80");
     await run();
     await page.locator("#waveform-title").getByText(/^原始 ·/).waitFor();
-    await page.locator("#comparison-title").getByText(/处理结果 · 滤波 · current_lp80/).waitFor();
+    await page.locator("#comparison-title").getByText(/派生 · 滤波 · current_lp80/).waitFor();
     await page.getByRole("button", {name: /^派生 .+ 已完成 · filter$/}).waitFor();
     await click(page.getByRole("button", {name: "打开派生数据集"}));
     await page.locator("#dataset-subtitle").getByText(/^派生 /).waitFor();
     await page.locator("#comparison-chart").waitFor({state: "visible"});
-    await page.locator("#comparison-title").getByText(/处理结果|派生/).waitFor();
+    await page.locator("#comparison-title").getByText(/派生 ·/).waitFor();
     await shot("03-derived");
 
     // A2 STFT on the derived signal
@@ -206,8 +206,8 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await click(page.getByRole("button", {name: /^导入 .+ 已完成/}));
     await page.getByRole("tab", {name: "数据集信息"}).click();
     await page.getByText("已校验完成", {exact: true}).waitFor();
-    await click(page.getByText("工作流", {exact: true}));
-    await page.getByLabel("处理步骤 (JSON 数组)").fill(JSON.stringify([
+    await click(page.getByText("预处理工作流", {exact: true}));
+    await page.getByLabel("派生步骤 (JSON 数组)").fill(JSON.stringify([
       {operation: "detrend", parameters: {mode: "linear"}},
       {operation: "derivative", parameters: {order: 1}},
     ]));
