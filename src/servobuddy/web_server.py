@@ -12,7 +12,9 @@ from struct import pack
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+from .analysis_job import JobError
 from .display import MAX_MESSAGE_BYTES
+from .errors import AppError
 from .monitor_application import MonitorApplication
 from .signal_analysis import AnalysisError
 
@@ -29,7 +31,14 @@ DATASET_ID = r"[0-9a-f-]{36}"
 
 class Server(ThreadingHTTPServer):
     def __init__(self, port, workspace):
-        super().__init__(("127.0.0.1", port), Handler)
+        self.app = None
+        try:
+            super().__init__(("127.0.0.1", port), Handler)
+        except OSError as exc:
+            raise OSError(
+                f"Cannot bind 127.0.0.1:{port} ({exc}). "
+                "On Windows this is often an excluded/reserved port; try --port 18080."
+            ) from exc
         self.app = MonitorApplication(workspace)
         self.host_header = f"127.0.0.1:{self.server_port}"
         self.origin = f"http://{self.host_header}"
@@ -74,7 +83,8 @@ class Server(ThreadingHTTPServer):
 
     def server_close(self):
         super().server_close()
-        self.app.close()
+        if self.app is not None:
+            self.app.close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -82,9 +92,9 @@ class Handler(BaseHTTPRequestHandler):
         # Avoid logging request URLs or credentials.
         pass
 
-    def respond(self, status, payload, content_type="application/json", headers=None):
+    def respond(self, status, payload, content_type="application/json", headers=None, limit=MAX_MESSAGE_BYTES):
         body = json.dumps(payload, separators=(",", ":")).encode() if not isinstance(payload, bytes) else payload
-        if len(body) > MAX_MESSAGE_BYTES:
+        if len(body) > limit:
             raise ValueError("Response exceeds display message limit")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
@@ -147,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
         source = f"/api/v1/datasources/{app.source.id}"
         if get:
             if path == "/api/v1/projects":
-                result = [{"id": app.project_id, "name": "Servo Lab"}]
+                result = [{"id": app.project_id, "name": "伺服实验项目"}]
             elif path == f"{project}/datasources":
                 result = [{"id": app.source.id, "name": "Servo Simulator", "connected": app.connected}]
             elif path == f"{source}/variables":
@@ -166,6 +176,20 @@ class Handler(BaseHTTPRequestHandler):
                 result = app.datasets()
             elif path == "/api/v1/workbench/runs":
                 result = app.analysis.list_runs()
+            elif match := re.fullmatch(rf"/api/v1/projects/({DATASET_ID})/analysis-runs", path):
+                if match[1] != app.project_id:
+                    raise LookupError("Resource unavailable")
+                result = app.jobs.list_runs()
+            elif match := re.fullmatch(rf"/api/v1/tasks/({DATASET_ID})", path):
+                result = app.jobs.get_task(match[1])
+            elif match := re.fullmatch(rf"/api/v1/analysis-runs/({DATASET_ID})", path):
+                result = app.jobs.get_run(match[1])
+            elif match := re.fullmatch(rf"/api/v1/artifacts/({DATASET_ID})(/content)?", path):
+                if match[2]:
+                    payload, media = app.jobs.read_content(match[1])
+                    self.respond(200, payload, media, limit=100 * 1024 * 1024)
+                    return
+                result = app.jobs.get_artifact(match[1])
             elif match := re.fullmatch(rf"/api/v1/datasets/({DATASET_ID})/inspection", path):
                 result = app.analysis.inspect(match[1])
             elif match := re.fullmatch(rf"/api/v1/workbench/runs/({DATASET_ID})(/series)?", path):
@@ -210,6 +234,17 @@ class Handler(BaseHTTPRequestHandler):
                     raise LookupError("Resource unavailable")
         else:
             body = self.body()
+            if path == f"{project}/analysis-runs":
+                accepted = app.jobs.submit(body, self.headers.get("Idempotency-Key", ""))
+                self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
+                return
+            if path == f"{project}/reports":
+                accepted = app.jobs.submit_report(body, self.headers.get("Idempotency-Key", ""))
+                self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
+                return
+            if match := re.fullmatch(rf"/api/v1/tasks/({DATASET_ID})/cancel", path):
+                self.respond(202, app.jobs.cancel_task(match[1]))
+                return
             if path == f"{project}/workbench/runs":
                 self.respond(201, app.analysis.run(body))
                 return
@@ -240,6 +275,8 @@ class Handler(BaseHTTPRequestHandler):
             self.error(401, "INVALID_SESSION", "authentication", "Session missing or expired")
         except LookupError:
             self.error(404, "NOT_FOUND", "not_found", "Resource unavailable or expired")
+        except (JobError, AppError) as exc:
+            self.error(exc.status, exc.code, exc.category, str(exc))
         except AnalysisError as exc:
             self.error(409 if exc.code == "ANALYSIS_BUSY" else 422, exc.code,
                        "conflict" if exc.code == "ANALYSIS_BUSY" else "validation", str(exc))

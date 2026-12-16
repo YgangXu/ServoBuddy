@@ -16,9 +16,14 @@ async function api(path, method = "GET", body) {
   if (body) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {method, headers, body: body ? JSON.stringify(body) : undefined});
   const value = await response.json();
-  if (!response.ok) throw new Error(value.error?.message || "Request failed");
+  if (!response.ok) throw new Error(value.error?.message || "请求失败");
   return value;
 }
+
+const STREAM_LABEL = {streaming: "采集中", stopped: "已停止"};
+const RECORD_LABEL = {idle: "空闲", recording: "录制中", incomplete: "不完整"};
+const DATASET_LABEL = {complete: "已完成", incomplete: "不完整", corrupt: "损坏", pending: "待定", recording: "录制中"};
+const SOURCE_LABEL = {Simulator: "模拟器", Dataset: "数据集"};
 
 function text(id, value) { $(id).textContent = value; }
 function element(tag, value, className) {
@@ -38,8 +43,8 @@ function renderVariables() {
   const nodes = channels.filter(c => `${c.name} ${c.unit}`.toLowerCase().includes(filter)).map(c => {
     const row = element("div", undefined, "variable");
     const label = element("div");
-    label.append(element("strong", c.name), element("small", `${c.unit} · ${c.source}`));
-    const button = element("button", selected.has(c.id) ? "Remove" : "Add");
+    label.append(element("strong", c.name), element("small", `${c.unit} · ${SOURCE_LABEL[c.source] || c.source}`));
+    const button = element("button", selected.has(c.id) ? "移除" : "添加");
     button.setAttribute("aria-label", `${button.textContent} ${c.name}`);
     button.onclick = () => {
       if (selected.has(c.id)) selected.delete(c.id);
@@ -85,10 +90,10 @@ function draw(original) {
     const stats = existing || element("div", undefined, "stat-row");
     stats.id = `stat-${channel.id}`;
     stats.replaceChildren();
-    if (current) stats.append(element("span", `Now ${current[0].toFixed(2)}`));
+    if (current) stats.append(element("span", `当前 ${current[0].toFixed(2)}`));
     if (valid.length) {
-      stats.append(element("span", `Min ${Math.min(...valid.map(p => p.min)).toFixed(2)}`),
-                   element("span", `Max ${Math.max(...valid.map(p => p.max)).toFixed(2)}`));
+      stats.append(element("span", `最小 ${Math.min(...valid.map(p => p.min)).toFixed(2)}`),
+                   element("span", `最大 ${Math.max(...valid.map(p => p.max)).toFixed(2)}`));
     }
     if (!existing) {
       card.append(label, stats);
@@ -106,22 +111,22 @@ async function exactCursor(index) {
   try {
     const value = await api(exactPath(index));
     if (request !== cursorRequest || mode !== generation) return;
-    if (!value) { text("cursor", "No original sample in the active window"); return; }
+    if (!value) { text("cursor", "当前窗口内没有原始样本"); return; }
     text("cursor", `#${value[0]} · ${(value[1] / 1e6).toFixed(3)} ms · ${value[2].map(([v, q], i) =>
       `${channels[i]?.name} ${v.toFixed(3)} ${channels[i]?.unit} (Q${q})`).join(" · ")}`);
   } catch (error) { if (request === cursorRequest) text("cursor", error.message); }
 }
 
 function renderStatus() {
-  text("source-status", server.connected ? "Connected" : "Disconnected");
-  text("connect", server.connected ? "Disconnect" : "Connect Simulator");
-  text("stream", server.stream === "streaming" ? "Stop Stream" : "Start Stream");
-  text("stream-state", server.stream);
+  text("source-status", server.connected ? "已连接" : "未连接");
+  text("connect", server.connected ? "断开连接" : "连接模拟器");
+  text("stream", server.stream === "streaming" ? "停止数据流" : "开始数据流");
+  text("stream-state", STREAM_LABEL[server.stream] || server.stream);
   text("rate", `${replay?.rate_hz || server.rate_hz} Hz`);
-  text("display-state", replay ? (playing ? "Playing" : "Paused") : (paused ? "Paused" : frame ? "Live" : "Waiting"));
-  text("record-status", server.recording);
+  text("display-state", replay ? (playing ? "回放中" : "已暂停") : (paused ? "已暂停" : frame ? "实时" : "等待中"));
+  text("record-status", RECORD_LABEL[server.recording] || server.recording);
   $("record").replaceChildren(element("span", undefined, "record-dot"),
-    document.createTextNode(server.dataset_id ? "Stop recording" : "Start recording"));
+    document.createTextNode(server.dataset_id ? "停止录制" : "开始录制"));
   $("connect").disabled = commandBusy;
   $("stream").disabled = commandBusy || !server.connected;
   $("record").disabled = commandBusy || server.stream !== "streaming";
@@ -133,14 +138,14 @@ async function refreshDatasets() {
   $("datasets").replaceChildren(...rows.map(row => {
     const line = element("div", undefined, "dataset");
     const label = element("div", row.dataset_id.slice(0, 8));
-    label.append(element("small", row.status));
-    const open = element("button", "Open");
+    label.append(element("small", DATASET_LABEL[row.status] || row.status));
+    const open = element("button", "打开");
     open.disabled = row.status !== "complete";
     open.onclick = () => command(() => openReplay(row.dataset_id));
     line.append(label, open);
     return line;
   }));
-  if (!rows.length) text("datasets", "No recordings");
+  if (!rows.length) text("datasets", "暂无录制");
 }
 
 async function openReplay(id) {
@@ -151,8 +156,8 @@ async function openReplay(id) {
   selected = new Map(channels.map(c => [c.id, true]));
   $("seek").min = replay.first; $("seek").max = replay.end - 1; $("seek").value = cursor;
   $("replay-controls").hidden = false;
-  text("play", "Pause Replay");
-  text("mode", "REPLAY"); $("mode").classList.add("replaying");
+  text("play", "暂停回放");
+  text("mode", "回放"); $("mode").classList.add("replaying");
   clearFrame();
 }
 
@@ -162,13 +167,13 @@ async function liveMode() {
   channels = await api(`${source()}/variables`);
   selected = new Map(channels.map(c => [c.id, true]));
   $("replay-controls").hidden = true;
-  text("pause", "Pause display");
-  text("mode", "LIVE"); $("mode").classList.remove("replaying");
+  text("pause", "暂停显示");
+  text("mode", "实时"); $("mode").classList.remove("replaying");
   clearFrame();
 }
 function clearFrame() {
   frame = null; series = []; waveform.cursor = null; waveform.fit();
-  text("cursor", "Click the waveform for an original sample.");
+  text("cursor", "点击波形可读取原始样本。");
   renderVariables(); draw();
 }
 
@@ -194,7 +199,7 @@ async function tick() {
         const now = performance.now();
         cursor = Math.min(replay.end - 1, cursor + (now - lastClock) * replay.rate_hz / 1000 * Number($("speed").value));
         lastClock = now;
-        if (cursor >= replay.end - 1) { playing = false; text("play", "Play Replay"); }
+        if (cursor >= replay.end - 1) { playing = false; text("play", "开始回放"); }
         $("seek").value = Math.floor(cursor);
       }
       const first = replay ? Math.max(replay.first, Math.floor(cursor) - 511) : null;
@@ -208,11 +213,11 @@ async function tick() {
           const original = await api(exactPath(metadata.last_sample_index));
           if (request === generation && (replay || !paused)) {
             draw(original);
-            text("frame-info", `Samples ${frame.first_sample_index}–${frame.last_sample_index} · ${frame.decimation.display_points} points/channel`);
+            text("frame-info", `样本 ${frame.first_sample_index}–${frame.last_sample_index} · 每通道 ${frame.decimation.display_points} 点`);
             const q = frame.quality_summary;
             text("quality", q.missing_count || q.saturated_count || q.clock_uncertain_count
-              ? `Missing ${q.missing_count} · Sat ${q.saturated_count} · Clock ${q.clock_uncertain_count}`
-              : "No flagged samples");
+              ? `缺失 ${q.missing_count} · 饱和 ${q.saturated_count} · 时钟 ${q.clock_uncertain_count}`
+              : "无标记样本");
           }
         }
       }
@@ -232,7 +237,7 @@ $("connect").onclick = () => command(async () => {
 });
 $("stream").onclick = () => command(async () => {
   if (server.stream === "streaming" && server.dataset_id &&
-      !window.confirm("Stop Stream and finalize the active recording?")) return;
+      !window.confirm("停止数据流并完成当前录制？")) return;
   server = server.stream === "streaming"
     ? await api(`/api/v1/streams/${server.stream_id}/stop`, "POST")
     : await api(`${source()}/streams`, "POST");
@@ -241,15 +246,15 @@ $("stream").onclick = () => command(async () => {
 $("record").onclick = () => command(async () => {
   const id = server.dataset_id;
   server = await api(id ? `${endpoint(id)}/stop` : `${project()}/datasets`, "POST");
-  text("record-result", id ? `Dataset ${id.slice(0, 8)} complete` : `Recording ${server.dataset_id.slice(0, 8)}`);
+  text("record-result", id ? `数据集 ${id.slice(0, 8)} 已完成` : `正在录制 ${server.dataset_id.slice(0, 8)}`);
   await refreshDatasets();
 });
 $("fit").onclick = () => waveform.fit();
-$("pause").onclick = () => { paused = !paused; generation++; text("pause", paused ? "Resume display" : "Pause display"); renderStatus(); };
+$("pause").onclick = () => { paused = !paused; generation++; text("pause", paused ? "恢复显示" : "暂停显示"); renderStatus(); };
 $("live").onclick = () => command(liveMode);
 $("play").onclick = () => {
   if (!playing && cursor >= replay.end - 1) cursor = replay.first;
-  playing = !playing; lastClock = performance.now(); text("play", playing ? "Pause Replay" : "Play Replay");
+  playing = !playing; lastClock = performance.now(); text("play", playing ? "暂停回放" : "开始回放");
 };
 $("seek").oninput = () => { generation++; cursorRequest++; cursor = Number($("seek").value); lastClock = performance.now(); };
 addEventListener("pagehide", () => { ended = true; clearTimeout(timer); waveform.close(); });
@@ -265,7 +270,7 @@ async function boot() {
   text("project-name", projects[0].name);
   await liveMode();
   await refreshDatasets();
-  text("service-status", "Local service online"); $("service-dot").classList.add("online");
+  text("service-status", "本地服务在线"); $("service-dot").classList.add("online");
   sessionReady = true;
   renderStatus();
   tick();

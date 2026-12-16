@@ -3,7 +3,12 @@ import {Waveform} from "/waveform.js";
 const $ = id => document.getElementById(id);
 const datasetPath = id => `/api/v1/datasets/${id}`;
 const colors = ["#1765cc", "#c65a19"];
-const quality = ["Valid", "Missing", "Saturated", "Decode error", "Clock uncertain"];
+const quality = ["有效", "缺失", "饱和", "解码错误", "时钟不确定"];
+const STATUS_LABEL = {
+  complete: "已完成", incomplete: "不完整", corrupt: "损坏", pending: "待定",
+  recording: "录制中", succeeded: "已成功", failed: "失败", queued: "排队中", running: "执行中",
+};
+const TOOL_LABEL = {statistics: "统计", fft: "FFT", compare: "对比", report: "报告"};
 let token, project, inspection, comparison, channel, result;
 let datasets = [], rowStart = 0, busy = false, generation = 0, rowRequest = 0, fftBins = [];
 let spacing = 1, primaryPeriod = 1;
@@ -34,16 +39,16 @@ function node(tag, text, className) {
 }
 const text = (id, value) => { $(id).textContent = value; };
 const notice = message => text("analysis-notice", message);
-const number = value => value === null ? "Undefined" : Number(value).toPrecision(6);
+const number = value => value === null ? "未定义" : Number(value).toPrecision(6);
 
-async function request(path, {method = "GET", input, binary = false} = {}) {
-  const headers = {};
+async function request(path, {method = "GET", input, binary = false, headers: extra} = {}) {
+  const headers = {...extra};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (input) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {method, headers, body: input ? JSON.stringify(input) : undefined});
   if (!response.ok) {
     const problem = await response.json();
-    throw new Error(problem.error?.message || "Request failed");
+    throw new Error(problem.error?.message || "请求失败");
   }
   return binary ? response.arrayBuffer() : response.json();
 }
@@ -70,44 +75,55 @@ async function refreshDatasets() {
 }
 function renderDatasets() {
   $("dataset-list").replaceChildren(...datasets.map(item => selection(
-    `Dataset ${item.dataset_id.slice(0, 8)}`, item.status,
+    `数据集 ${item.dataset_id.slice(0, 8)}`, STATUS_LABEL[item.status] || item.status,
     () => command(() => openDataset(item.dataset_id)), inspection?.dataset_id === item.dataset_id,
     item.status !== "complete",
   )));
-  if (!datasets.length) text("dataset-list", "No recordings. Record a Dataset in Monitor.");
+  if (!datasets.length) text("dataset-list", "暂无录制。请先在监视器中录制数据集。");
   const previous = $("compare-dataset").value;
   $("compare-dataset").replaceChildren(...datasets.filter(item => item.status === "complete").map(item => {
-    const option = node("option", `Dataset ${item.dataset_id.slice(0, 8)}`);
+    const option = node("option", `数据集 ${item.dataset_id.slice(0, 8)}`);
     option.value = item.dataset_id;
     return option;
   }));
   if (previous) $("compare-dataset").value = previous;
 }
 async function refreshRuns() {
-  const rows = await request("/api/v1/workbench/runs");
+  const rows = await request(`/api/v1/projects/${project.id}/analysis-runs`);
   $("runs").replaceChildren(...rows.map(row => selection(
-    `${row.tool.toUpperCase()} ${row.id.slice(0, 8)}`, row.status,
+    `${TOOL_LABEL[row.tool] || row.tool.toUpperCase()} ${row.analysis_run_id.slice(0, 8)}`,
+    STATUS_LABEL[row.status] || row.status,
     () => command(async () => {
-      const saved = await request(`/api/v1/workbench/runs/${row.id}`);
+      const saved = await request(`/api/v1/artifacts/${row.artifact_id}/content`);
       if (inspection?.dataset_id !== saved.sources[0].dataset_id) {
         await openDataset(saved.sources[0].dataset_id, saved.sources[0].channel_id);
       }
       await showResult(saved);
-    }), result?.analysis_result_id === row.id, row.status !== "succeeded",
+    }), result?.analysis_result_id === row.analysis_run_id, row.status !== "succeeded",
   )));
-  if (!rows.length) text("runs", "No saved analyses");
+  if (!rows.length) text("runs", "暂无已保存分析");
+}
+
+async function waitForTask(taskId) {
+  const deadline = performance.now() + 15000;
+  while (performance.now() < deadline) {
+    const task = await request(`/api/v1/tasks/${taskId}`);
+    if (task.status === "succeeded" || task.status === "failed" || task.status === "cancelled") return task;
+    await new Promise(resolve => setTimeout(resolve, 40));
+  }
+  throw new Error("分析任务未在时限内完成");
 }
 
 function showInspection() {
   const item = inspection, qualityCounts = item.integrity;
   const detail = [
-    ["Integrity", "Verified complete"], ["Sample rate", `${item.rate_hz} Hz`],
-    ["Samples", qualityCounts.total_sample_count], ["Duration", `${(item.duration_ns / 1e9).toFixed(3)} s`],
-    ["First / last sample", `${item.first} / ${item.end - 1}`],
-    ["Time range", `${(item.start_time_ns / 1e6).toFixed(3)} to ${(item.end_time_ns / 1e6).toFixed(3)} ms`],
-    ["Created UTC", item.created_at], ["Finalized UTC", item.finalized_at],
-    ["Clock", item.time_base.clock_domain], ["Missing source samples", qualityCounts.dropped_sample_count],
-    ["Synchronization", item.synchronization], ["Source", `${item.source.type} ${item.source.source_version}`],
+    ["完整性", "已校验完成"], ["采样率", `${item.rate_hz} Hz`],
+    ["样本数", qualityCounts.total_sample_count], ["时长", `${(item.duration_ns / 1e9).toFixed(3)} s`],
+    ["首/末样本", `${item.first} / ${item.end - 1}`],
+    ["时间范围", `${(item.start_time_ns / 1e6).toFixed(3)} 至 ${(item.end_time_ns / 1e6).toFixed(3)} ms`],
+    ["创建时间 UTC", item.created_at], ["完成时间 UTC", item.finalized_at],
+    ["时钟", item.time_base.clock_domain], ["源侧缺失样本", qualityCounts.dropped_sample_count],
+    ["同步", item.synchronization], ["来源", `${item.source.type} ${item.source.source_version}`],
   ];
   $("dataset-details").replaceChildren(...detail.map(([label, value]) => {
     const cell = node("div", undefined, "detail");
@@ -115,10 +131,10 @@ function showInspection() {
     return cell;
   }));
   $("dataset-details").hidden = false;
-  text("dataset-subtitle", `Dataset ${item.dataset_id.slice(0, 8)} · ${item.channels.length} channels`);
+  text("dataset-subtitle", `数据集 ${item.dataset_id.slice(0, 8)} · ${item.channels.length} 个通道`);
   $("analysis-channels").replaceChildren(...item.channels.map(c => selection(
-    c.name, `${c.unit || "Unknown unit"} · ${c.dtype} · ${c.sample_count} samples · ` +
-      `${c.missing_count} missing / ${c.saturated_count} saturated / ${c.decode_error_count} decode errors / ${c.clock_uncertain_count} uncertain`,
+    c.name, `${c.unit || "单位未知"} · ${c.dtype} · ${c.sample_count} 样本 · ` +
+      `缺失 ${c.missing_count} / 饱和 ${c.saturated_count} / 解码错误 ${c.decode_error_count} / 时钟不确定 ${c.clock_uncertain_count}`,
     () => command(() => showChannel(c)), channel?.channel_id === c.channel_id,
   )));
 }
@@ -142,7 +158,7 @@ async function updateComparison() {
   if (!id) return;
   comparison = id === inspection?.dataset_id ? inspection : await request(`${datasetPath(id)}/inspection`);
   $("compare-channel").replaceChildren(...comparison.channels.map(item => {
-    const option = node("option", `${item.name} (${item.unit || "unknown unit"})`);
+    const option = node("option", `${item.name} (${item.unit || "单位未知"})`);
     option.value = item.channel_id; return option;
   }));
   const sameName = comparison.channels.find(item => item.name === channel?.name);
@@ -188,7 +204,7 @@ async function showChannel(nextChannel) {
   waveform.update(frame, frames.filter(item => item.channel_id === channel.channel_id)
     .map(item => ({...item, color: colors[0]})));
   $("analysis-empty").hidden = true;
-  text("waveform-title", `Time domain · ${channel.name} (${channel.unit || "unknown unit"})`);
+  text("waveform-title", `时域 · ${channel.name} (${channel.unit || "单位未知"})`);
 }
 
 function clearResult() {
@@ -196,7 +212,7 @@ function clearResult() {
   $("metrics").replaceChildren();
   $("spectral").hidden = true; $("comparison-chart").hidden = true;
   $("export").disabled = true;
-  text("provenance", "No analysis selected.");
+  text("provenance", "尚未选择分析。");
   text("analysis-warning", "");
 }
 
@@ -214,7 +230,12 @@ async function analyze() {
   } else if (tool === "compare") {
     input.comparison = snapshot(comparison, $("compare-channel").value, Number($("compare-first").value));
   }
-  const saved = await request(`/api/v1/projects/${project.id}/workbench/runs`, {method: "POST", input});
+  const accepted = await request(`/api/v1/projects/${project.id}/analysis-runs`, {
+    method: "POST", input, headers: {"Idempotency-Key": crypto.randomUUID()},
+  });
+  const task = await waitForTask(accepted.task_id);
+  if (task.status !== "succeeded") throw new Error(task.error?.message || "分析失败");
+  const saved = await request(`/api/v1/artifacts/${task.artifact_id}/content`);
   await showResult(saved);
   await refreshRuns();
 }
@@ -264,11 +285,11 @@ async function showResult(saved) {
   await loadRows(firstSource.first);
   $("comparison-chart").hidden = saved.tool !== "compare";
   showWaveform(waveform, saved.previews[0], firstSource, colors[0], saved.tool === "compare");
-  text("waveform-title", `Time domain · ${firstSource.channel_name} (${firstSource.unit || "unknown unit"})`);
-  text("axes-note", saved.tool === "compare" ? "Relative sample time · ms" : "Sample time · ms");
+  text("waveform-title", `时域 · ${firstSource.channel_name} (${firstSource.unit || "单位未知"})`);
+  text("axes-note", saved.tool === "compare" ? "相对样本时间 · ms" : "样本时间 · ms");
   if (saved.tool === "compare") {
     const other = saved.sources[1];
-    text("comparison-title", `${other.channel_name} · Dataset ${other.dataset_id.slice(0, 8)} (${other.unit || "unknown unit"})`);
+    text("comparison-title", `${other.channel_name} · 数据集 ${other.dataset_id.slice(0, 8)} (${other.unit || "单位未知"})`);
     showWaveform(compared, saved.previews[1], other, colors[1], true);
   }
   $("analysis-empty").hidden = true;
@@ -282,14 +303,14 @@ async function showResult(saved) {
   const harmonics = saved.metrics.harmonics?.map(item => `H${item.order}: ${number(item.frequency_hz)} Hz`) || [];
   text("analysis-warning", [...saved.warnings, ...saved.limitations, ...harmonics].join(" "));
   $("provenance").replaceChildren(
-    node("p", `Result ${saved.analysis_result_id} · ${saved.algorithm_version}`),
-    ...saved.sources.map(item => node("p", `Dataset ${item.dataset_id} · ${item.channel_name} · samples ${item.first}–${item.first + item.count - 1} · SHA-256 ${item.manifest_hash}`)),
+    node("p", `结果 ${saved.analysis_result_id} · ${saved.algorithm_version}`),
+    ...saved.sources.map(item => node("p", `数据集 ${item.dataset_id} · ${item.channel_name} · 样本 ${item.first}–${item.first + item.count - 1} · SHA-256 ${item.manifest_hash}`)),
   );
-  if (saved.series_ref) {
-    fftBins = await readSeries(saved);
+  if (saved.bins || saved.series_ref) {
+    fftBins = saved.bins || await readSeries(saved);
     spacing = saved.metrics.frequency_resolution_hz;
-    text("amplitude-unit", firstSource.unit || "Unit unspecified");
-    text("psd-unit", firstSource.unit ? `${firstSource.unit}²/Hz` : "Unit unspecified");
+    text("amplitude-unit", firstSource.unit || "单位未指定");
+    text("psd-unit", firstSource.unit ? `${firstSource.unit}²/Hz` : "单位未指定");
     $("spectral").hidden = false;
     showSpectrum(amplitude, fftBins, 1, colors[0]);
     showSpectrum(psd, fftBins, 2, colors[1]);
@@ -315,9 +336,9 @@ $("close-dataset").onclick = () => {
   for (const id of ["dataset-details", "raw-panel"]) $(id).hidden = true;
   $("close-dataset").disabled = true; $("run-analysis").disabled = true;
   $("analysis-empty").hidden = false;
-  text("dataset-subtitle", "Select a completed recording");
-  text("waveform-title", "Time domain");
-  text("analysis-channels", "Open a dataset to inspect its channels.");
+  text("dataset-subtitle", "请选择已完成的录制");
+  text("waveform-title", "时域");
+  text("analysis-channels", "打开数据集后可查看通道。");
   renderDatasets();
 };
 $("export").onclick = () => {
@@ -337,6 +358,6 @@ async function boot() {
   [project] = await request("/api/v1/projects");
   text("project-name", project.name);
   await refreshDatasets(); await refreshRuns();
-  text("service-status", "Local service online"); $("service-dot").classList.add("online");
+  text("service-status", "本地服务在线"); $("service-dot").classList.add("online");
 }
 boot().catch(error => notice(error.message));

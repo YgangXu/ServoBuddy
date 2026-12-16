@@ -1,84 +1,84 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="servobuddy-bootstrap" content="BOOTSTRAP_TOKEN">
-  <title>ServoBuddy Analysis Workbench</title>
+  <title>ServoBuddy 分析工作台</title>
   <link rel="stylesheet" href="/monitor.css">
   <link rel="stylesheet" href="/analysis.css">
   <script type="module" src="/analysis.js"></script>
 </head>
 <body>
 <header class="appbar">
-  <div class="brand"><span class="mark" aria-hidden="true">&#8767;</span> ServoBuddy <span class="divider"></span><nav class="workbench-nav" aria-label="Workspace"><a href="/">Monitor</a><a href="/analysis" aria-current="page">Analysis</a></nav></div>
-  <div class="service"><span id="service-dot" class="dot"></span><span id="service-status">Connecting to local service</span></div>
+  <div class="brand"><span class="mark" aria-hidden="true">&#8767;</span> ServoBuddy <span class="divider"></span><nav class="workbench-nav" aria-label="工作区"><a href="/">监视器</a><a href="/analysis" aria-current="page">分析</a></nav></div>
+  <div class="service"><span id="service-dot" class="dot"></span><span id="service-status">正在连接本地服务</span></div>
 </header>
 <main class="workspace analysis-workspace">
-  <aside class="navigation" aria-label="Datasets and channels">
-    <div class="project"><small>PROJECT</small><strong id="project-name">Servo Lab</strong></div>
+  <aside class="navigation" aria-label="数据集与通道">
+    <div class="project"><small>项目</small><strong id="project-name">伺服实验项目</strong></div>
     <section class="side-section">
-      <div class="section-head"><h2>Datasets</h2><button id="reload" type="button">Refresh</button></div>
-      <div id="dataset-list" class="datasets">Loading datasets</div>
+      <div class="section-head"><h2>数据集</h2><button id="reload" type="button">刷新</button></div>
+      <div id="dataset-list" class="datasets">正在加载数据集</div>
     </section>
     <section class="side-section">
-      <h2>Channels</h2><div id="analysis-channels" class="datasets">Open a dataset to inspect its channels.</div>
+      <h2>通道</h2><div id="analysis-channels" class="datasets">打开数据集后可查看通道。</div>
     </section>
     <section class="side-section">
-      <h2>Saved analyses</h2><div id="runs" class="datasets">No saved analyses</div>
+      <h2>已保存分析</h2><div id="runs" class="datasets">暂无已保存分析</div>
     </section>
   </aside>
   <section class="center analysis-center">
-    <div class="scope-header"><div><h1>Dataset Inspector</h1><div id="dataset-subtitle" class="analysis-muted">Select a completed recording</div></div><div class="scope-actions"><button id="close-dataset" disabled>Close Dataset</button><button id="export" disabled>Export JSON</button></div></div>
+    <div class="scope-header"><div><h1>数据集检查</h1><div id="dataset-subtitle" class="analysis-muted">请选择已完成的录制</div></div><div class="scope-actions"><button id="close-dataset" disabled>关闭数据集</button><button id="export" disabled>导出 JSON</button></div></div>
     <div id="dataset-details" class="dataset-details" hidden></div>
-    <section class="scope analysis-graph" aria-label="Analysis waveforms">
-      <div class="scope-top"><strong id="waveform-title">Time domain</strong><span class="mode" id="view-badge">DATASET</span></div>
+    <section class="scope analysis-graph" aria-label="分析波形">
+      <div class="scope-top"><strong id="waveform-title">时域</strong><span class="mode" id="view-badge">数据集</span></div>
       <div class="plot" id="analysis-plot">
-        <canvas id="analysis-waveform" tabindex="0" aria-label="Analysis waveform"></canvas>
-        <div id="analysis-empty" class="empty"><strong>No dataset open</strong><small>Choose a completed recording from the sidebar.</small></div>
+        <canvas id="analysis-waveform" tabindex="0" aria-label="分析波形"></canvas>
+        <div id="analysis-empty" class="empty"><strong>尚未打开数据集</strong><small>请从左侧选择已完成的录制。</small></div>
       </div>
-      <div class="scope-bottom"><span id="axes-note">Sample time &middot; ms</span><button id="analysis-fit" type="button">Fit</button></div>
+      <div class="scope-bottom"><span id="axes-note">样本时间 · ms</span><button id="analysis-fit" type="button">适应窗口</button></div>
     </section>
     <section id="comparison-chart" class="scope analysis-graph comparison-chart" hidden>
-      <div class="scope-top"><strong id="comparison-title">Comparison</strong><span>Relative sample time</span></div>
-      <div class="plot"><canvas id="comparison-waveform" aria-label="Comparison waveform" tabindex="0"></canvas></div>
+      <div class="scope-top"><strong id="comparison-title">对比</strong><span>相对样本时间</span></div>
+      <div class="plot"><canvas id="comparison-waveform" aria-label="对比波形" tabindex="0"></canvas></div>
     </section>
     <section id="spectral" class="spectral" hidden>
-      <div class="scope analysis-graph"><div class="scope-top"><strong>Amplitude spectrum</strong><span id="amplitude-unit"></span></div>
-      <div class="plot"><canvas id="amplitude-chart" aria-label="Amplitude spectrum" tabindex="0"></canvas></div></div>
-      <div class="scope analysis-graph"><div class="scope-top"><strong>Power spectral density</strong><span id="psd-unit"></span></div>
-      <div class="plot"><canvas id="psd-chart" aria-label="Power spectral density" tabindex="0"></canvas></div></div>
+      <div class="scope analysis-graph"><div class="scope-top"><strong>幅度谱</strong><span id="amplitude-unit"></span></div>
+      <div class="plot"><canvas id="amplitude-chart" aria-label="幅度谱" tabindex="0"></canvas></div></div>
+      <div class="scope analysis-graph"><div class="scope-top"><strong>功率谱密度</strong><span id="psd-unit"></span></div>
+      <div class="plot"><canvas id="psd-chart" aria-label="功率谱密度" tabindex="0"></canvas></div></div>
     </section>
     <section id="raw-panel" class="scope raw-panel" hidden>
-      <div class="scope-top"><strong>Original samples</strong><div class="scope-actions"><button id="previous-rows">Previous</button><button id="next-rows">Next</button></div></div>
-      <div class="sample-table"><table><thead><tr><th>Sample</th><th>Time (ms)</th><th>Value</th><th>Quality</th></tr></thead><tbody id="sample-rows"></tbody></table></div>
+      <div class="scope-top"><strong>原始样本</strong><div class="scope-actions"><button id="previous-rows">上一页</button><button id="next-rows">下一页</button></div></div>
+      <div class="sample-table"><table><thead><tr><th>样本</th><th>时间 (ms)</th><th>数值</th><th>质量</th></tr></thead><tbody id="sample-rows"></tbody></table></div>
     </section>
     <p id="analysis-notice" class="notice" aria-live="polite"></p>
   </section>
-  <aside class="inspector" aria-label="Analysis parameters and results">
+  <aside class="inspector" aria-label="分析参数与结果">
     <section>
-      <h2>Analysis settings</h2>
+      <h2>分析设置</h2>
       <form id="analysis-form">
-        <label>Tool<select id="tool"><option value="statistics">Time-domain statistics</option><option value="fft">FFT and PSD</option><option value="compare">Compare and correlate</option></select></label>
-        <label>First sample<input id="first" type="number" required min="0" step="1" value="0"></label>
-        <label>Sample count<input id="count" type="number" required min="1" max="32768" step="1" value="256"></label>
+        <label>工具<select id="tool"><option value="statistics">时域统计</option><option value="fft">FFT 与功率谱</option><option value="compare">对比与相关</option></select></label>
+        <label>起始样本<input id="first" type="number" required min="0" step="1" value="0"></label>
+        <label>样本数量<input id="count" type="number" required min="1" max="32768" step="1" value="256"></label>
         <div id="fft-settings" class="conditional" hidden>
-          <label>Window<select id="window-function"><option value="hann">Hann</option><option value="hamming">Hamming</option><option value="rectangular">Rectangular</option></select></label>
+          <label>窗函数<select id="window-function"><option value="hann">Hann</option><option value="hamming">Hamming</option><option value="rectangular">矩形窗</option></select></label>
           <label>NFFT<select id="nfft"><option>16</option><option>32</option><option>64</option><option>128</option><option selected>256</option><option>512</option><option>1024</option><option>2048</option><option>4096</option><option>8192</option></select></label>
-          <label class="checkbox"><input id="remove-dc" type="checkbox" checked> Remove DC</label>
+          <label class="checkbox"><input id="remove-dc" type="checkbox" checked> 去除直流</label>
         </div>
         <div id="compare-settings" class="conditional" hidden>
-          <label>Compare Dataset<select id="compare-dataset"></select></label>
-          <label>Compare channel<select id="compare-channel"></select></label>
-          <label>Compare first sample<input id="compare-first" type="number" min="0" step="1" value="0"></label>
+          <label>对比数据集<select id="compare-dataset"></select></label>
+          <label>对比通道<select id="compare-channel"></select></label>
+          <label>对比起始样本<input id="compare-first" type="number" min="0" step="1" value="0"></label>
         </div>
-        <button id="run-analysis" type="submit" class="primary full" disabled>Run analysis</button>
+        <button id="run-analysis" type="submit" class="primary full" disabled>运行分析</button>
       </form>
     </section>
-    <section><h2>Result summary</h2><dl id="metrics"></dl><div id="analysis-warning" class="supplement" aria-live="polite"></div></section>
-    <section><h2>Provenance</h2><div id="provenance" class="supplement">No analysis selected.</div></section>
+    <section><h2>结果摘要</h2><dl id="metrics"></dl><div id="analysis-warning" class="supplement" aria-live="polite"></div></section>
+    <section><h2>来源追溯</h2><div id="provenance" class="supplement">尚未选择分析。</div></section>
   </aside>
 </main>
-<footer><span>ServoBuddy &middot; Local workspace</span><span>Dataset analysis</span></footer>
+<footer><span>ServoBuddy · 本地工作区</span><span>数据集分析</span></footer>
 </body>
 </html>

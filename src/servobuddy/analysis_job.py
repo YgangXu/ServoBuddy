@@ -1,0 +1,279 @@
+"""TASK-004 application facade: Task Engine workers for analysis and reports."""
+
+from __future__ import annotations
+
+import json
+from threading import Event, Thread
+from uuid import uuid4
+
+from .analysis_workbench import Selection
+from .artifact_service import ArtifactService
+from .errors import AppError
+from .report import render_analysis_report
+from .signal_analysis import MAX_FFT, MAX_SAMPLES, VERSION, AnalysisError
+from .task_engine import TaskEngine
+
+# Compatibility alias used by existing tests and HTTP layer.
+JobError = AppError
+
+_TOOL_TYPES = {
+    "statistics": "analysis.statistics",
+    "fft": "analysis.fft",
+    "compare": "analysis.compare",
+}
+_ARTIFACT_TYPES = {"statistics": "table", "fft": "spectrum", "compare": "table"}
+WORKER_ID = "local-analysis-worker-1"
+
+
+class AnalysisJobs:
+    def __init__(self, workbench, project_id):
+        self.workbench = workbench
+        self.project_id = project_id
+        self.workspace = workbench.store.workspace
+        self.database = workbench.database
+        self.tasks = TaskEngine(self.database, project_id)
+        self.artifacts = ArtifactService(self.workspace, project_id, self.database)
+        self._stop = Event()
+        self._thread = None
+        self.tasks.recover_startup(self.artifacts.find_complete_for_task)
+
+    def start(self):
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = Thread(target=self._loop, name="task-engine-worker", daemon=True)
+        self._thread.start()
+
+    def close(self):
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=5)
+
+    def submit(self, request, idempotency_key):
+        tool, count, primary, secondary, options = self.workbench._snapshot(request)
+        snapshot = _freeze(tool, count, primary, secondary, options)
+        analysis_run_id = str(uuid4())
+        return self.tasks.create(
+            task_type=_TOOL_TYPES[tool],
+            snapshot=snapshot,
+            request=request,
+            idempotency_key=idempotency_key,
+            analysis_run_id=analysis_run_id,
+        )
+
+    def submit_report(self, request, idempotency_key):
+        if not isinstance(request, dict):
+            raise AppError(422, "REQUEST_REJECTED", "validation", "Report request must be an object")
+        title = request.get("title")
+        artifact_id = request.get("analysis_artifact_id")
+        content_hash = request.get("analysis_content_hash")
+        if not isinstance(title, str) or not 1 <= len(title) <= 200:
+            raise AppError(422, "REQUEST_REJECTED", "validation", "Report title is required")
+        artifact = self.artifacts.get(artifact_id)
+        if artifact["lifecycle_status"] != "complete":
+            raise AppError(422, "REPORT_INPUT_INVALID", "validation", "Analysis Artifact must be complete")
+        if not isinstance(content_hash, str) or content_hash != artifact["content_hash"]:
+            raise AppError(422, "REPORT_INPUT_INVALID", "validation", "Analysis Artifact hash mismatch")
+        if artifact["artifact_type"] not in ("table", "spectrum"):
+            raise AppError(422, "REPORT_INPUT_INVALID", "validation", "Report requires an analysis Artifact")
+        snapshot = {
+            "title": title,
+            "analysis_artifact_id": artifact_id,
+            "analysis_content_hash": content_hash,
+            "analysis_run_id": artifact.get("analysis_run_id"),
+            "template_version": "servobuddy-report/1",
+        }
+        return self.tasks.create(
+            task_type="artifact.create_report",
+            snapshot=snapshot,
+            request=request,
+            idempotency_key=idempotency_key,
+            recovery_policy="retry_if_idempotent",
+        )
+
+    def get_task(self, task_id):
+        task = self.tasks.get_task(task_id)
+        if task["artifact_id"]:
+            artifact = self.artifacts.get(task["artifact_id"])
+            task["result_refs"] = [{
+                "type": "artifact", "id": artifact["artifact_id"], "version": 1,
+                "content_hash": artifact["content_hash"],
+            }]
+        return task
+
+    def cancel_task(self, task_id):
+        return self.tasks.cancel(task_id)
+
+    def get_run(self, analysis_run_id):
+        with self.tasks.connection() as connection:
+            found = connection.execute(
+                """SELECT * FROM tasks WHERE analysis_run_id=? AND project_id=?""",
+                (analysis_run_id, self.project_id),
+            ).fetchone()
+            row = dict(found) if found else None
+        if row is None:
+            raise LookupError("Analysis run unavailable")
+        task = self.get_task(row["task_id"])
+        return {
+            "analysis_run_id": analysis_run_id, "task_id": task["task_id"],
+            "status": task["status"], "snapshot": json.loads(row["snapshot"]),
+            "snapshot_hash": task["input_snapshot_hash"], "artifact_id": task["artifact_id"],
+            "correlation_id": task["correlation_id"],
+        }
+
+    def list_runs(self):
+        listed = []
+        for task in self.tasks.list_tasks(task_types=(
+            "analysis.statistics", "analysis.fft", "analysis.compare", "artifact.create_report",
+        )):
+            tool = task["task_type"].rsplit(".", 1)[-1]
+            if task["task_type"] == "artifact.create_report":
+                tool = "report"
+            listed.append({
+                "analysis_run_id": task["analysis_run_id"], "task_id": task["task_id"],
+                "status": task["status"], "tool": tool, "artifact_id": task["artifact_id"],
+                "task_type": task["task_type"],
+            })
+        return listed
+
+    def get_artifact(self, artifact_id):
+        return self.artifacts.get(artifact_id)
+
+    def read_content(self, artifact_id):
+        return self.artifacts.read_content(artifact_id)
+
+    def pending_events(self):
+        return self.tasks.pending_outbox()
+
+    def _db(self):
+        return self.tasks.connection()
+
+    def _commit_files(self, artifact_id, content, source_refs, generator):
+        # Test hook for immutability checks against an already published Artifact.
+        self.artifacts.replace_blocked(artifact_id)
+        self.artifacts._write_files(artifact_id, content, "application/json", source_refs, generator)
+
+    def _loop(self):
+        while not self._stop.is_set():
+            if not self._run_once():
+                self._stop.wait(0.02)
+
+    def _run_once(self):
+        claimed = self.tasks.claim(WORKER_ID)
+        if claimed is None:
+            return False
+        task = claimed["task"]
+        attempt = claimed["attempt_number"]
+        token = claimed["lease_token"]
+        request = claimed["request"]
+        try:
+            self.tasks.heartbeat(task["task_id"], attempt, token)
+            if task["task_type"] == "artifact.create_report":
+                artifact_id = self._run_report(task, request)
+            else:
+                artifact_id = self._run_analysis(task, request)
+            self.tasks.complete(
+                task["task_id"], attempt, token, artifact_id=artifact_id,
+                result_refs=[{"type": "artifact", "id": artifact_id}],
+            )
+        except AppError as exc:
+            retryable = exc.category in ("resource_exhausted", "timeout", "internal")
+            self.tasks.fail(
+                task["task_id"], attempt, token, code=exc.code, message=str(exc), retryable=retryable,
+            )
+        except AnalysisError as exc:
+            self.tasks.fail(task["task_id"], attempt, token, code=exc.code, message=str(exc))
+        except ValueError as exc:
+            self.tasks.fail(
+                task["task_id"], attempt, token, code="TASK_INPUT_INVALID", message=str(exc),
+            )
+        except Exception:
+            self.tasks.fail(
+                task["task_id"], attempt, token, code="ANALYSIS_FAILED", message="Analysis failed",
+                retryable=True,
+            )
+        return True
+
+    def _run_analysis(self, task, request):
+        summary = self.workbench.run(
+            request,
+            result_id=task["analysis_run_id"],
+            task_id=task["task_id"],
+            correlation_id=task["correlation_id"],
+        )
+        payload = dict(summary)
+        if summary.get("series_count"):
+            payload["bins"] = _collect_bins(self.workbench, task["analysis_run_id"], summary["series_count"])
+        content = json.dumps(payload, allow_nan=False, sort_keys=True).encode()
+        tool = summary["tool"]
+        source_refs = [{
+            "type": "dataset", "id": source["dataset_id"], "version": None,
+            "content_hash": source["manifest_hash"],
+        } for source in summary["sources"]]
+        artifact = self.artifacts.commit(
+            content=content,
+            artifact_type=_ARTIFACT_TYPES[tool],
+            title=f"{tool} {task['analysis_run_id']}",
+            media_type="application/json",
+            source_refs=source_refs,
+            generator={"name": tool, "version": VERSION, "parameters": summary["parameters"]},
+            task_id=task["task_id"],
+            analysis_run_id=task["analysis_run_id"],
+        )
+        return artifact["artifact_id"]
+
+    def _run_report(self, task, request):
+        analysis_artifact_id = request["analysis_artifact_id"]
+        expected_hash = request["analysis_content_hash"]
+        meta = self.artifacts.get(analysis_artifact_id)
+        if meta["content_hash"] != expected_hash:
+            raise AppError(422, "REPORT_INPUT_INVALID", "validation", "Analysis Artifact hash mismatch")
+        content, _ = self.artifacts.read_content(analysis_artifact_id)
+        analysis = json.loads(content)
+        report = render_analysis_report(
+            title=request["title"], analysis=analysis, analysis_artifact=meta,
+        )
+        artifact = self.artifacts.commit(
+            content=report,
+            artifact_type="report",
+            title=request["title"],
+            media_type="application/json",
+            source_refs=[{
+                "type": "artifact", "id": analysis_artifact_id, "version": 1,
+                "content_hash": expected_hash,
+            }],
+            generator={"name": "artifact.create_report", "version": "servobuddy-report/1",
+                       "parameters": {"title": request["title"]}},
+            task_id=task["task_id"],
+            analysis_run_id=task.get("analysis_run_id"),
+        )
+        return artifact["artifact_id"]
+
+
+def _freeze(tool, count, primary, secondary, options):
+    sources = [_source(primary, count)]
+    if secondary:
+        sources.append(_source(secondary, count))
+    return {
+        "algorithm_version": VERSION, "parameters": options,
+        "quality_policy": {"include": [0]},
+        "resource_limits": {"max_nfft": MAX_FFT, "max_samples_per_selection": MAX_SAMPLES},
+        "sources": sources, "tool": tool,
+    }
+
+
+def _source(selection: Selection, count):
+    return {
+        "channel_id": selection.channel_id, "count": count, "dataset_id": selection.dataset_id,
+        "first": selection.first, "manifest_hash": selection.manifest_hash,
+    }
+
+
+def _collect_bins(workbench, analysis_run_id, count):
+    bins = []
+    offset = 0
+    while offset < count:
+        page = workbench.get_series(analysis_run_id, offset, min(512, count - offset))
+        bins.extend(page["bins"])
+        offset += 512
+    return bins

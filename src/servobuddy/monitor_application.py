@@ -4,6 +4,7 @@ from queue import Empty
 from threading import Event, Lock, Thread
 from uuid import NAMESPACE_URL, uuid5
 
+from .analysis_job import AnalysisJobs
 from .analysis_workbench import AnalysisWorkbench
 from .data_engine import Simulator, Stream
 from .dataset import DatasetStore
@@ -16,6 +17,8 @@ class MonitorApplication:
         self.store.recover()
         self.analysis = AnalysisWorkbench(self.store)
         self.project_id = str(uuid5(NAMESPACE_URL, str(self.store.workspace)))
+        self.jobs = AnalysisJobs(self.analysis, self.project_id)
+        self.jobs.start()
         self.source = Simulator()
         self.connected = False
         self.stream = None
@@ -62,7 +65,7 @@ class MonitorApplication:
     def start_stream(self):
         with self.commands, self.producer_lock:
             if not self.connected:
-                raise ValueError("Connect Simulator first")
+                raise ValueError("请先连接模拟器")
             if self.stream and self.stream.state == "streaming":
                 return
             stream = Stream(self.source, self.project_id)
@@ -92,7 +95,7 @@ class MonitorApplication:
     def start_recording(self):
         with self.commands, self.producer_lock:
             if not self.stream:
-                raise ValueError("Start Stream first")
+                raise ValueError("请先开始数据流")
             self.stream.start_recording(self.store)
             return self.stream.recording.writer.dataset_id
 
@@ -176,7 +179,7 @@ class MonitorApplication:
     def replay_frame(self, dataset_id, first, count):
         replay = self._replay(dataset_id)
         if not 1 <= count <= WINDOW or not replay.first <= first < replay.end:
-            raise ValueError("Replay window outside supported bounds")
+            raise ValueError("回放窗口超出支持范围")
         samples = tuple(replay.samples(first, count))
         channels = tuple(channel["channel_id"] for channel in replay.manifest["channels"])
         return self.frames.frame(replay.manifest["experiment_run_id"], first, channels, samples)
@@ -184,11 +187,11 @@ class MonitorApplication:
     def replay_samples(self, dataset_id, first, count, channel_ids):
         replay = self._replay(dataset_id)
         if not 1 <= count <= WINDOW or not replay.first <= first < replay.end:
-            raise ValueError("Replay window outside supported bounds")
+            raise ValueError("回放窗口超出支持范围")
         available = [channel["channel_id"] for channel in replay.manifest["channels"]]
         channels = channel_ids.split(",") if channel_ids else available
         if len(set(channels)) != len(channels) or any(channel not in available for channel in channels):
-            raise ValueError("Unknown or repeated channel")
+            raise ValueError("未知或重复的通道")
         positions = [available.index(channel) for channel in channels]
         rows = [(index, time, tuple(row[position] for position in positions))
                 for index, time, row in replay.samples(first, count)]
@@ -203,5 +206,6 @@ class MonitorApplication:
         self.display_ready.set()
         self.sampling.join()
         self.display.join()
+        self.jobs.close()
         with self.commands:
             self._stop_stream()
