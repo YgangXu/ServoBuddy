@@ -1,0 +1,320 @@
+"""A0 import tests: SB-M0-IMP-001..008 (CSV/TXT/XLSX first knife)."""
+
+from __future__ import annotations
+
+import io
+import json
+import struct
+import tempfile
+import time
+import unittest
+import zipfile
+from pathlib import Path
+from uuid import uuid4
+from xml.etree.ElementTree import Element, SubElement, tostring
+
+from servobuddy.analysis_job import AnalysisJobs
+from servobuddy.analysis_workbench import AnalysisWorkbench
+from servobuddy.data_engine import Simulator, Stream
+from servobuddy.dataset import DatasetStore
+from servobuddy.dataset_export import export_csv_sidecar, mapping_from_sidecar
+from servobuddy.errors import AppError
+from servobuddy.import_adapters import probe_csv_txt, probe_xlsx
+from servobuddy.import_normalize import evaluate_timebase, parse_cell
+
+
+def _xlsx_bytes(rows, sheet_name="Sheet1"):
+    """Build a minimal XLSX with shared strings / inline numbers (cached values)."""
+    shared = []
+    sheet_rows = Element("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}sheetData")
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    for r_index, row in enumerate(rows, start=1):
+        row_el = SubElement(sheet_rows, f"{{{ns}}}row", {"r": str(r_index)})
+        for c_index, value in enumerate(row):
+            col = chr(ord("A") + c_index)
+            ref = f"{col}{r_index}"
+            cell = SubElement(row_el, f"{{{ns}}}c", {"r": ref})
+            v = SubElement(cell, f"{{{ns}}}v")
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                v.text = str(value)
+            else:
+                cell.set("t", "s")
+                v.text = str(len(shared))
+                shared.append(str(value))
+    workbook = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="{sheet_name}" sheetId="1" r:id="rId1"/></sheets>
+</workbook>"""
+    rels = """<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1"
+    Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
+    Target="xl/workbook.xml"/>
+</Relationships>"""
+    wb_rels = """<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1"
+    Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
+    Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2"
+    Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"
+    Target="sharedStrings.xml"/>
+</Relationships>"""
+    sst = Element(f"{{{ns}}}sst", {"count": str(len(shared)), "uniqueCount": str(len(shared))})
+    for text in shared:
+        si = SubElement(sst, f"{{{ns}}}si")
+        t = SubElement(si, f"{{{ns}}}t")
+        t.text = text
+    sheet_xml = Element(f"{{{ns}}}worksheet")
+    sheet_xml.append(sheet_rows)
+    content_types = """<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml"
+    ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml"
+    ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/sharedStrings.xml"
+    ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
+</Types>"""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("[Content_Types].xml", content_types)
+        archive.writestr("_rels/.rels", rels)
+        archive.writestr("xl/workbook.xml", workbook)
+        archive.writestr("xl/_rels/workbook.xml.rels", wb_rels)
+        archive.writestr("xl/worksheets/sheet1.xml", tostring(sheet_xml, encoding="unicode"))
+        archive.writestr("xl/sharedStrings.xml", tostring(sst, encoding="unicode"))
+    return buffer.getvalue()
+
+
+class A0ImportTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.store = DatasetStore(root)
+        self.workbench = AnalysisWorkbench(self.store)
+        self.project_id = str(uuid4())
+        self.jobs = AnalysisJobs(self.workbench, self.project_id)
+        self.addCleanup(self.jobs.close)
+        self.imports = self.jobs.imports
+
+    def wait(self, task_id):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            task = self.jobs.get_task(task_id)
+            if task["status"] in ("succeeded", "failed", "cancelled"):
+                return task
+            time.sleep(0.02)
+        self.fail(f"task did not finish: {self.jobs.get_task(task_id)}")
+
+    def mapping_uniform(self, *, time_unit="s"):
+        return {
+            "header_row": 0,
+            "data_start_row": 1,
+            "time_column": 0,
+            "time_unit": time_unit,
+            "time_mode": "relative",
+            "channels": [
+                {"column": 1, "name": "current", "unit": "A", "source_unit": "A"},
+                {"column": 2, "name": "voltage", "unit": "V", "source_unit": "V"},
+            ],
+        }
+
+    def test_sb_m0_imp_001_probe_csv_txt_xlsx_and_reject_mat(self):
+        csv_raw = b"t,current,voltage\n0,1.0,2.0\n0.001,1.1,2.1\n"
+        probe = probe_csv_txt(csv_raw, filename="demo.csv")
+        self.assertEqual(probe["adapter_name"], "csv_txt")
+        self.assertEqual(probe["delimiter"], ",")
+        self.assertTrue(probe["has_header_suggestion"])
+
+        xlsx_raw = _xlsx_bytes([
+            ["t", "current", "voltage"],
+            [0, 1.0, 2.0],
+            [0.001, 1.1, 2.1],
+        ])
+        xprobe = probe_xlsx(xlsx_raw, filename="demo.xlsx")
+        self.assertEqual(xprobe["adapter_name"], "xlsx")
+        self.assertEqual(xprobe["sheets"][0]["name"], "Sheet1")
+
+        source = self.imports.register_source(filename="legacy.mat", content=b"MATLAB")
+        with self.assertRaises(AppError) as raised:
+            self.imports.probe(source["source_id"])
+        self.assertEqual(raised.exception.code, "IMPORT_FORMAT_UNSUPPORTED")
+
+    def test_sb_m0_imp_002_table_mapping_header_and_comments(self):
+        raw = b"# note\n# another\nt,iq\n0,1\n0.001,2\n\n0.002,3\n"
+        source = self.imports.register_source(filename="notes.csv", content=raw)
+        probed = self.imports.probe(source["source_id"])
+        mapping = {
+            "header_row": 0,
+            "data_start_row": 1,
+            "delimiter": ",",
+            "time_column": 0,
+            "time_unit": "s",
+            "time_mode": "relative",
+            "channels": [{"column": 1, "name": "iq", "unit": "A"}],
+        }
+        preview = self.imports.preview(source["source_id"], mapping)
+        self.assertEqual(preview["preview_rows"][0], ["0", "1"])
+        self.assertEqual(len(preview["preview_rows"]), 3)
+        self.assertEqual(probed["probe"]["adapter_name"], "csv_txt")
+
+    def test_sb_m0_imp_003_timebase_uniform_and_nonuniform(self):
+        uniform = evaluate_timebase([0, 1_000_000, 2_000_000, 3_000_000])
+        self.assertTrue(uniform["uniform"])
+        self.assertEqual(uniform["period_ns"], 1_000_000)
+
+        nonuniform = evaluate_timebase([0, 1_000_000, 3_000_000])
+        self.assertFalse(nonuniform["uniform"])
+        self.assertEqual(nonuniform["kind"], "non_uniform")
+
+        invalid = evaluate_timebase([0, 2, 1])
+        self.assertEqual(invalid["kind"], "invalid")
+
+    def test_sb_m0_imp_004_unit_and_missing_nan_inf(self):
+        self.assertEqual(parse_cell("")[1], 1)
+        self.assertEqual(parse_cell("NaN")[1], 1)
+        self.assertEqual(parse_cell("not-a-number")[1], 3)
+        self.assertEqual(parse_cell("Inf")[1], 3)
+        value, quality, warning = parse_cell("1.5")
+        self.assertEqual(quality, 0)
+        self.assertEqual(value, struct.unpack("<f", struct.pack("<f", 1.5))[0])
+
+        raw = b"t,current\n0,1\n0.001,\n0.002,bad\n0.003,Inf\n"
+        source = self.imports.register_source(filename="quality.csv", content=raw)
+        mapping = {
+            "header_row": 0, "data_start_row": 1, "time_column": 0, "time_unit": "s",
+            "time_mode": "relative",
+            "channels": [{"column": 1, "name": "current", "unit": "A"}],
+        }
+        report = self.imports.validate(source["source_id"], mapping)
+        self.assertTrue(report["ok_for_dataset"])
+        counts = report["quality_counts"]["current"]
+        self.assertEqual(counts["MISSING"], 1)
+        self.assertEqual(counts["DECODE_ERROR"], 2)
+        self.assertEqual(counts["VALID"], 1)
+
+    def test_sb_m0_imp_005_provenance_repeatability(self):
+        raw = b"t,current,voltage\n0,1.0,2.0\n0.001,1.5,2.5\n0.002,2.0,3.0\n"
+        source = self.imports.register_source(filename="run.csv", content=raw)
+        mapping = self.mapping_uniform()
+        self.jobs.start()
+        first = self.imports.commit(source["source_id"], mapping, "import-key-aaaa")
+        finished = self.wait(first["task_id"])
+        self.assertEqual(finished["status"], "succeeded")
+        content, _ = self.jobs.read_content(finished["artifact_id"])
+        result = json.loads(content)
+        self.assertEqual(result["status"], "complete")
+        dataset_id = result["dataset_id"]
+        manifest = json.loads((self.store.workspace / dataset_id / "manifest.json").read_bytes())
+        self.assertEqual(manifest["source"]["type"], "import")
+        self.assertEqual(manifest["source"]["provenance"]["content_sha256"], source["content_sha256"])
+        self.assertEqual(manifest["source"]["provenance"]["adapter_name"], "csv_txt")
+        self.assertIn("mapping_snapshot", manifest["source"]["provenance"])
+
+        replay = self.imports.commit(source["source_id"], mapping, "import-key-aaaa")
+        self.assertEqual(replay["task_id"], first["task_id"])
+
+    def test_sb_m0_imp_006_nonuniform_keeps_asset_not_dataset(self):
+        raw = b"t,current\n0,1\n0.001,2\n0.003,3\n"
+        source = self.imports.register_source(filename="jitter.csv", content=raw)
+        mapping = {
+            "header_row": 0, "data_start_row": 1, "time_column": 0, "time_unit": "s",
+            "time_mode": "relative",
+            "channels": [{"column": 1, "name": "current", "unit": "A"}],
+        }
+        report = self.imports.validate(source["source_id"], mapping)
+        self.assertFalse(report["ok_for_dataset"])
+        self.assertEqual(report["import_asset"]["status"], "profile_incompatible")
+        self.jobs.start()
+        accepted = self.imports.commit(source["source_id"], mapping, "import-key-bbbb")
+        finished = self.wait(accepted["task_id"])
+        self.assertEqual(finished["status"], "succeeded")
+        content, _ = self.jobs.read_content(finished["artifact_id"])
+        result = json.loads(content)
+        self.assertEqual(result["status"], "asset_only")
+        self.assertIsNone(result["dataset_id"])
+        self.assertTrue((self.store.workspace / "imports" / source["source_id"] / "asset" /
+                         "import_report.json").exists())
+
+    def test_sb_m0_imp_007_zip_slip_and_limits(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("../evil.txt", "nope")
+            archive.writestr("xl/workbook.xml", "<workbook/>")
+        with self.assertRaises(ValueError):
+            probe_xlsx(buffer.getvalue(), filename="evil.xlsx")
+
+    def test_sb_m0_imp_008_atomic_import_no_partial_complete(self):
+        raw = b"t,current\n0,1\n0.001,2\n"
+        source = self.imports.register_source(filename="short.csv", content=raw)
+        mapping = {
+            "header_row": 0, "data_start_row": 1, "time_column": 0, "time_unit": "s",
+            "time_mode": "relative",
+            "channels": [{"column": 1, "name": "current", "unit": "A"}],
+        }
+        # Force execute path success and ensure only complete datasets are listed.
+        self.jobs.start()
+        accepted = self.imports.commit(source["source_id"], mapping, "import-key-cccc")
+        finished = self.wait(accepted["task_id"])
+        self.assertEqual(finished["status"], "succeeded")
+        listed = {item["dataset_id"]: item["status"] for item in self.store.list_datasets()}
+        content, _ = self.jobs.read_content(finished["artifact_id"])
+        dataset_id = json.loads(content)["dataset_id"]
+        self.assertEqual(listed[dataset_id], "complete")
+        pending = list(self.store.workspace.glob("*.pending"))
+        self.assertEqual(pending, [])
+
+    def test_product_csv_roundtrip(self):
+        stream = Stream(Simulator(), self.project_id)
+        stream.start()
+        stream.start_recording(self.store)
+        stream.step(16)
+        dataset_id = stream.stop_recording()
+        stream.stop()
+
+        csv_bytes, sidecar_bytes, _ = export_csv_sidecar(self.store, dataset_id)
+        sidecar = json.loads(sidecar_bytes)
+        mapping = mapping_from_sidecar(sidecar)
+        source = self.imports.register_source(filename="export.csv", content=csv_bytes)
+        self.jobs.start()
+        accepted = self.imports.commit(source["source_id"], mapping, "import-key-dddd")
+        finished = self.wait(accepted["task_id"])
+        self.assertEqual(finished["status"], "succeeded")
+        content, _ = self.jobs.read_content(finished["artifact_id"])
+        imported_id = json.loads(content)["dataset_id"]
+        original = list(self.store.open_replay(dataset_id).samples())
+        imported = list(self.store.open_replay(imported_id).samples())
+        self.assertEqual(len(original), len(imported))
+        for (_, _, left), (_, _, right) in zip(original, imported):
+            self.assertEqual(left, right)
+
+    def test_xlsx_import_commit(self):
+        raw = _xlsx_bytes([
+            ["t", "current"],
+            [0.0, 1.0],
+            [0.001, 1.5],
+            [0.002, 2.0],
+        ])
+        source = self.imports.register_source(filename="sheet.xlsx", content=raw)
+        mapping = {
+            "sheet": "Sheet1",
+            "header_row": 0,
+            "data_start_row": 1,
+            "time_column": 0,
+            "time_unit": "s",
+            "time_mode": "relative",
+            "channels": [{"column": 1, "name": "current", "unit": "A"}],
+        }
+        self.jobs.start()
+        accepted = self.imports.commit(source["source_id"], mapping, "import-key-eeee")
+        finished = self.wait(accepted["task_id"])
+        self.assertEqual(finished["status"], "succeeded")
+        content, _ = self.jobs.read_content(finished["artifact_id"])
+        self.assertEqual(json.loads(content)["status"], "complete")
+
+
+if __name__ == "__main__":
+    unittest.main()

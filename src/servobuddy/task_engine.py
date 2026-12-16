@@ -19,6 +19,7 @@ _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 _KEY = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 WORKER_TYPES = frozenset({
     "analysis.statistics", "analysis.fft", "analysis.compare", "artifact.create_report",
+    "dataset.import", "dataset.export",
 })
 LEASE_TTL_SECONDS = 15
 MAX_ATTEMPTS = 3
@@ -570,6 +571,17 @@ def _input_refs(snapshot: dict) -> list:
         refs.append({
             "type": "artifact", "id": snapshot["analysis_artifact_id"],
             "version": 1, "content_hash": snapshot.get("analysis_content_hash"),
+        })
+    if snapshot.get("source_id") and snapshot.get("content_sha256"):
+        refs.append({
+            "type": "import_source", "id": snapshot["source_id"], "version": None,
+            "content_hash": snapshot["content_sha256"],
+        })
+    if snapshot.get("dataset_id") and snapshot.get("format") == "csv_sidecar":
+        # Export input: dataset identity is known; hash filled at execution time.
+        refs.append({
+            "type": "dataset", "id": snapshot["dataset_id"], "version": None,
+            "content_hash": snapshot.get("manifest_hash"),
         })
     return refs
 
