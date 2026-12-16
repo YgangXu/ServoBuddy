@@ -120,9 +120,22 @@ class DatasetStore:
                 "SELECT id, status, finalized_at FROM datasets ORDER BY rowid DESC LIMIT 100"
             ).fetchall()
         return [
-            {"dataset_id": dataset_id, "status": status, "finalized_at": finalized_at}
+            {"dataset_id": dataset_id, "status": status, "finalized_at": finalized_at,
+             **(self._source_summary(dataset_id) if status == "complete" else {})}
             for dataset_id, status, finalized_at in rows
         ]
+
+    def _source_summary(self, dataset_id):
+        try:
+            source = json.loads((self.workspace / dataset_id / "manifest.json").read_text("utf-8"))["source"]
+        except (OSError, ValueError, KeyError):
+            return {}
+        summary = {"source_type": source.get("type")}
+        if source.get("type") == "derived":
+            summary["operation"] = source["derivation"]["operation"]
+        elif source.get("type") == "import":
+            summary["original_filename"] = source["provenance"].get("original_filename")
+        return summary
 
     def replay(self, dataset_id):
         return self.open_replay(dataset_id).samples()
