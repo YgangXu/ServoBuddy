@@ -6,13 +6,31 @@
   <meta name="servobuddy-bootstrap" content="BOOTSTRAP_TOKEN">
   <title>ServoBuddy 监视器</title>
   <link rel="stylesheet" href="/monitor.css">
+  <link rel="stylesheet" href="/task-center.css">
   <script type="module" src="/monitor.js"></script>
 </head>
 <body>
   <header class="appbar">
     <div class="brand"><span class="mark" aria-hidden="true">&#8767;</span> ServoBuddy <span class="divider"></span><nav class="workbench-nav" aria-label="工作区"><a href="/" aria-current="page">监视器</a><a href="/analysis">分析</a></nav></div>
-    <div class="service"><span id="service-dot" class="dot"></span><span id="service-status">正在连接本地服务</span></div>
+    <div class="service">
+      <div class="task-entry">
+        <button id="task-center-toggle" type="button" aria-expanded="false" aria-controls="task-drawer">任务中心</button>
+        <span id="task-badge" class="task-badge" hidden>0</span>
+      </div>
+      <span id="service-dot" class="dot"></span><span id="service-status">正在连接本地服务</span>
+    </div>
   </header>
+  <div id="task-drawer" class="task-drawer" data-open="false">
+    <div id="task-drawer-backdrop" class="task-drawer-backdrop"></div>
+    <aside class="task-panel" role="dialog" aria-labelledby="task-panel-title">
+      <div class="task-panel-head">
+        <h2 id="task-panel-title">任务中心</h2>
+        <button id="task-drawer-close" type="button">关闭</button>
+      </div>
+      <div id="task-list" class="task-panel-body"></div>
+      <p id="task-notice" class="notice" aria-live="polite"></p>
+    </aside>
+  </div>
   <main class="workspace">
     <aside class="navigation" aria-label="项目与变量">
       <div class="project"><small>项目</small><strong id="project-name">伺服实验项目</strong></div>

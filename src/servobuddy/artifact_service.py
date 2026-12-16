@@ -11,6 +11,7 @@ from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
+from . import outbox
 from .dataset import sync_directory, utc_now, write_synced
 from .errors import AppError
 
@@ -137,13 +138,17 @@ class ArtifactService:
              json.dumps(record["generator"]), record["created_at"], record["completed_at"]),
         )
         if emit_outbox:
-            connection.execute(
-                """INSERT INTO outbox (event_id, event_type, aggregate_type, aggregate_id, payload, created_at)
-                   VALUES (?, 'artifact.created', 'artifact', ?, ?, ?)""",
-                (str(uuid4()), record["artifact_id"],
-                 json.dumps({"artifact_id": record["artifact_id"], "task_id": record["task_id"],
-                             "content_hash": record["content_hash"]}),
-                 utc_now()),
+            outbox.append(
+                connection,
+                event_type="artifact.created",
+                producer="artifact-service",
+                project_id=self.project_id,
+                aggregate_type="artifact",
+                aggregate_id=record["artifact_id"],
+                payload={
+                    "artifact_id": record["artifact_id"], "task_id": record["task_id"],
+                    "content_hash": record["content_hash"], "artifact_type": record["artifact_type"],
+                },
             )
 
     def _row(self, artifact_id, connection=None):
@@ -181,13 +186,7 @@ class ArtifactService:
                        created_at TEXT NOT NULL, completed_at TEXT
                    )"""
             )
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS outbox (
-                       event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL,
-                       aggregate_type TEXT NOT NULL, aggregate_id TEXT NOT NULL,
-                       payload TEXT NOT NULL, created_at TEXT NOT NULL, delivered_at TEXT
-                   )"""
-            )
+            outbox.ensure_schema(connection)
 
     def _db(self):
         connection = sqlite3.connect(self.database, timeout=5)

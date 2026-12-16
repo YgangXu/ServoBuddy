@@ -97,7 +97,7 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await click(page.getByRole("button", {name: "提交导入"}));
     await page.getByText(/导入完成/).waitFor();
     await page.getByText("已校验完成", {exact: true}).waitFor();
-    await page.getByRole("button", {name: /^导入 [a-f0-9]+ 已完成 · motor_test\.csv$/}).waitFor();
+    await page.getByRole("button", {name: /^导入 .+ 已完成 · motor_test\.csv$/}).waitFor();
     await shot("01-import");
 
     // A1 statistics with crest factor
@@ -137,7 +137,7 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await page.getByText(/派生 · current_lp80/).waitFor();
     await click(page.getByRole("button", {name: "打开派生数据集"}));
     await page.locator("#dataset-subtitle").getByText(/^派生 /).waitFor();
-    await page.getByRole("button", {name: /^派生 [a-f0-9]+ 已完成 · filter$/}).waitFor();
+    await page.getByRole("button", {name: /^派生 .+ 已完成 · filter$/}).waitFor();
     await shot("03-derived");
 
     // A2 STFT on the derived signal
@@ -163,7 +163,7 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await page.waitForFunction(count => document.querySelectorAll("#runs .selection").length > count, runsBefore);
 
     // A5 workflow: derivative -> statistics, back on the imported dataset
-    await click(page.getByRole("button", {name: /^导入 [a-f0-9]+ 已完成/}));
+    await click(page.getByRole("button", {name: /^导入 .+ 已完成/}));
     await page.getByText("已校验完成", {exact: true}).waitFor();
     await click(page.getByText("工作流", {exact: true}));
     await page.getByLabel("处理步骤 (JSON 数组)").fill(JSON.stringify([

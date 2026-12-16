@@ -13,10 +13,16 @@ from .errors import AppError
 from .import_service import ImportService
 from .report import render_analysis_report
 from .signal_analysis import MAX_FFT, MAX_SAMPLES, VERSION, AnalysisError
+from .dataset import _dataset_label
 from .task_engine import TaskEngine
 
 # Compatibility alias used by existing tests and HTTP layer.
 JobError = AppError
+
+
+def _run_label(created_at):
+    return _dataset_label(created_at)
+
 
 _TOOL_TYPES = {tool: f"analysis.{tool}" for tool in TOOLS}
 _ARTIFACT_TYPES = {
@@ -193,7 +199,8 @@ class AnalysisJobs:
             listed.append({
                 "analysis_run_id": task["analysis_run_id"], "task_id": task["task_id"],
                 "status": task["status"], "tool": tool, "artifact_id": task["artifact_id"],
-                "task_type": task["task_type"],
+                "task_type": task["task_type"], "created_at": task["created_at"],
+                "label": _run_label(task["created_at"]),
             })
         return listed
 
@@ -297,7 +304,7 @@ class AnalysisJobs:
         artifact = self.artifacts.commit(
             content=content,
             artifact_type=_ARTIFACT_TYPES["workflow" if workflow else tool],
-            title=f"{'workflow→' if workflow else ''}{tool} {task['analysis_run_id']}",
+            title=f"{'workflow→' if workflow else ''}{tool} {_run_label(task['created_at'])}",
             media_type="application/json",
             source_refs=source_refs,
             generator={"name": tool, "version": VERSION, "parameters": summary["parameters"]},

@@ -1,4 +1,5 @@
 import {Waveform} from "/waveform.js";
+import {mountTaskCenter} from "/task-center.js";
 
 const $ = id => document.getElementById(id);
 const datasetPath = id => `/api/v1/datasets/${id}`;
@@ -7,7 +8,7 @@ const quality = ["有效", "缺失", "饱和", "解码错误", "时钟不确定"
 const STATUS_LABEL = {
   complete: "已完成", incomplete: "不完整", corrupt: "损坏", pending: "待定",
   recording: "录制中", succeeded: "已成功", failed: "失败", queued: "排队中", running: "执行中",
-  cancelled: "已取消", cancelling: "取消中",
+  cancelling: "取消中", cancelled: "已取消", retry_wait: "等待重试",
 };
 const TOOL_LABEL = {
   statistics: "统计", fft: "FFT", stft: "STFT", compare: "对比", correlation: "相关",
@@ -111,7 +112,7 @@ function selection(title, detail, action, active = false, disabled = false) {
 }
 
 function datasetTitle(item) {
-  const short = item.dataset_id.slice(0, 8);
+  const short = item.label || item.dataset_id.slice(0, 8);
   if (item.source_type === "derived") return `派生 ${short}`;
   if (item.source_type === "import") return `导入 ${short}`;
   return `数据集 ${short}`;
@@ -145,7 +146,7 @@ function renderDatasets() {
 async function refreshRuns() {
   const rows = await request(`/api/v1/projects/${project.id}/analysis-runs`);
   $("runs").replaceChildren(...rows.map(row => selection(
-    `${TOOL_LABEL[row.tool] || row.tool.toUpperCase()} ${(row.analysis_run_id || row.task_id).slice(0, 8)}`,
+    `${TOOL_LABEL[row.tool] || row.tool.toUpperCase()} ${row.label || (row.analysis_run_id || row.task_id).slice(0, 8)}`,
     STATUS_LABEL[row.status] || row.status,
     () => command(() => openRun(row)),
     result?.analysis_result_id === row.analysis_run_id, row.status !== "succeeded" || !row.artifact_id,
@@ -211,7 +212,7 @@ function showInspection() {
     return cell;
   }));
   $("dataset-details").hidden = false;
-  text("dataset-subtitle", `${datasetTitle({dataset_id: item.dataset_id, source_type: source.type})} · ${item.channels.length} 个通道`);
+  text("dataset-subtitle", `${datasetTitle({dataset_id: item.dataset_id, label: item.label, source_type: source.type})} · ${item.channels.length} 个通道`);
   $("analysis-channels").replaceChildren(...item.channels.map(c => selection(
     c.name, `${c.unit || "单位未知"} · ${c.dtype} · ${c.sample_count} 样本 · ` +
       `缺失 ${c.missing_count} / 饱和 ${c.saturated_count} / 解码错误 ${c.decode_error_count} / 时钟不确定 ${c.clock_uncertain_count}`,
@@ -549,7 +550,7 @@ async function showResult(saved) {
   if (paired && saved.previews[1]) {
     const other = saved.sources[1];
     $("comparison-chart").hidden = false;
-    text("comparison-title", `${other.channel_name} · 数据集 ${other.dataset_id.slice(0, 8)} (${other.unit || "单位未知"})`);
+    text("comparison-title", `${other.channel_name} · ${datasetTitle(datasets.find(item => item.dataset_id === other.dataset_id) || other)} (${other.unit || "单位未知"})`);
     text("comparison-note", saved.parameters?.alignment === "time" ? "绝对时间对齐" : "相对样本时间");
     showWaveform(compared, saved.previews[1], other, colors[1], true);
   }
@@ -813,5 +814,6 @@ async function boot() {
   text("project-name", project.name);
   await refreshDatasets(); await refreshRuns();
   text("service-status", "本地服务在线"); $("service-dot").classList.add("online");
+  mountTaskCenter({getToken: () => token, request});
 }
 boot().catch(error => notice(error.message));

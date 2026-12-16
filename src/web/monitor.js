@@ -1,4 +1,5 @@
 import {Waveform} from "/waveform.js";
+import {mountTaskCenter} from "/task-center.js";
 
 const $ = id => document.getElementById(id);
 const colors = ["#1765cc", "#c65a19", "#228778", "#8359c2", "#b33465", "#557521"];
@@ -137,7 +138,7 @@ async function refreshDatasets() {
   const rows = await api(`${project()}/datasets`);
   $("datasets").replaceChildren(...rows.map(row => {
     const line = element("div", undefined, "dataset");
-    const label = element("div", row.dataset_id.slice(0, 8));
+    const label = element("div", row.label || row.created_at || row.dataset_id.slice(0, 8));
     label.append(element("small", DATASET_LABEL[row.status] || row.status));
     const open = element("button", "打开");
     open.disabled = row.status !== "complete";
@@ -245,8 +246,12 @@ $("stream").onclick = () => command(async () => {
 });
 $("record").onclick = () => command(async () => {
   const id = server.dataset_id;
+  const previousLabel = server.dataset_label;
   server = await api(id ? `${endpoint(id)}/stop` : `${project()}/datasets`, "POST");
-  text("record-result", id ? `数据集 ${id.slice(0, 8)} 已完成` : `正在录制 ${server.dataset_id.slice(0, 8)}`);
+  const label = id
+    ? (previousLabel || id.slice(0, 8))
+    : (server.dataset_label || server.dataset_id.slice(0, 8));
+  text("record-result", id ? `数据集 ${label} 已完成` : `正在录制 ${label}`);
   await refreshDatasets();
 });
 $("fit").onclick = () => waveform.fit();
@@ -273,6 +278,10 @@ async function boot() {
   text("service-status", "本地服务在线"); $("service-dot").classList.add("online");
   sessionReady = true;
   renderStatus();
+  mountTaskCenter({
+    getToken: () => token,
+    request: async (path, {method = "GET", input} = {}) => api(path, method, input),
+  });
   tick();
 }
 boot().catch(error => text("notice", error.message));

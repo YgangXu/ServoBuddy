@@ -90,7 +90,7 @@ metadata described in master section 8.10.1 and resolves its short-lived
 `values_ref` to per-channel summaries from section 8.6.2. These existing
 structures serve different layers in this implementation. The final
 DisplayFrame transport encoding remains open. Display polling is bounded;
-full SSE and the complete section 6.4 security suite remain separate work.
+the complete section 6.4 security suite remains separate work.
 
 Browser end-to-end test:
 
@@ -144,6 +144,17 @@ stages, hashes and atomically commits the result JSON.
 `POST /api/v1/projects/{id}/reports` creates an `artifact.create_report` Task.
 The report renderer copies measurement inputs and computed metrics from a
 complete analysis Artifact, keeps AI interpretation empty, and rejects hash
-mismatches. Open Artifacts by ID. SSE delivery of Outbox events, the final
-DisplayFrame transport encoding, the full local API security suite, the
-target-machine benchmark and Workspace layout restore remain at later gates.
+mismatches. Open Artifacts by ID.
+
+## TASK-005 SSE + Task Center
+
+`POST /api/v1/events/tickets` issues a one-time short-lived SSE Ticket bound to
+the Session and Project. `GET /api/v1/events/stream` accepts the Ticket via
+`X-Event-Ticket` (never in the URL), replays Outbox events from `Last-Event-ID`,
+and returns `EVENT_CURSOR_EXPIRED` when the cursor is outside retention.
+`GET /api/v1/tasks` lists Tasks with cursor pagination. The Monitor and Analysis
+headers open a Task Center drawer that refreshes from Task API after SSE hints;
+cancel submits a request and waits for the authoritative Task status.
+
+The final DisplayFrame transport encoding, the full local API security suite,
+the target-machine benchmark and Workspace layout restore remain at later gates.
