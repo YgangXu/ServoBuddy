@@ -162,9 +162,9 @@ class Handler(BaseHTTPRequestHandler):
                                          "retryable": status in (409, 503),
                                          "correlation_id": str(uuid4()), "details": {}}})
 
-    def body(self):
+    def body(self, *, max_bytes=4096):
         size = int(self.headers.get("Content-Length", "0"))
-        if not 0 <= size <= 4096:
+        if not 0 <= size <= max_bytes:
             raise ValueError("Invalid request size")
         if not size:
             return {}
@@ -286,7 +286,9 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     raise LookupError("Resource unavailable")
         else:
-            body = self.body()
+            import_source_path = f"{project}/imports/sources"
+            large = path in (import_source_path,)
+            body = self.body(max_bytes=2_500_000 if large else 16384)
             if path == "/api/v1/events/tickets":
                 project_id = body.get("project_id") or app.project_id
                 self.respond(200, server.issue_ticket(session, project_id))
@@ -295,8 +297,74 @@ class Handler(BaseHTTPRequestHandler):
                 accepted = app.jobs.submit(body, self.headers.get("Idempotency-Key", ""))
                 self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
                 return
+            if path == f"{project}/analysis-workflows":
+                accepted = app.jobs.submit_workflow(body, self.headers.get("Idempotency-Key", ""))
+                self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
+                return
+            if match := re.fullmatch(rf"/api/v1/analysis-runs/({DATASET_ID})/rerun", path):
+                accepted = app.jobs.rerun(match[1], self.headers.get("Idempotency-Key", ""))
+                self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
+                return
             if path == f"{project}/reports":
                 accepted = app.jobs.submit_report(body, self.headers.get("Idempotency-Key", ""))
+                self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
+                return
+            if path == import_source_path:
+                import base64
+                filename = body.get("filename")
+                encoded = body.get("content_base64")
+                if not isinstance(filename, str) or not isinstance(encoded, str):
+                    raise ValueError("filename and content_base64 are required")
+                try:
+                    content = base64.b64decode(encoded, validate=True)
+                except Exception as exc:
+                    raise ValueError("content_base64 is invalid") from exc
+                self.respond(201, app.jobs.imports.register_source(filename=filename, content=content))
+                return
+            if match := re.fullmatch(
+                rf"/api/v1/projects/({DATASET_ID})/imports/sources/({DATASET_ID})/probe", path,
+            ):
+                if match[1] != app.project_id:
+                    raise LookupError("Resource unavailable")
+                self.respond(200, app.jobs.imports.probe(match[2]))
+                return
+            if match := re.fullmatch(
+                rf"/api/v1/projects/({DATASET_ID})/imports/sources/({DATASET_ID})/preview", path,
+            ):
+                if match[1] != app.project_id:
+                    raise LookupError("Resource unavailable")
+                self.respond(200, app.jobs.imports.preview(match[2], body.get("mapping")))
+                return
+            if match := re.fullmatch(
+                rf"/api/v1/projects/({DATASET_ID})/imports/sources/({DATASET_ID})/map", path,
+            ):
+                if match[1] != app.project_id:
+                    raise LookupError("Resource unavailable")
+                self.respond(200, app.jobs.imports.map(match[2], body.get("mapping") or body))
+                return
+            if match := re.fullmatch(
+                rf"/api/v1/projects/({DATASET_ID})/imports/sources/({DATASET_ID})/validate", path,
+            ):
+                if match[1] != app.project_id:
+                    raise LookupError("Resource unavailable")
+                self.respond(200, app.jobs.imports.validate(match[2], body.get("mapping") or body))
+                return
+            if match := re.fullmatch(
+                rf"/api/v1/projects/({DATASET_ID})/imports/sources/({DATASET_ID})/commit", path,
+            ):
+                if match[1] != app.project_id:
+                    raise LookupError("Resource unavailable")
+                accepted = app.jobs.submit_import(
+                    {"source_id": match[2], "mapping": body.get("mapping") or body},
+                    self.headers.get("Idempotency-Key", ""),
+                )
+                self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
+                return
+            if match := re.fullmatch(rf"/api/v1/datasets/({DATASET_ID})/exports", path):
+                accepted = app.jobs.submit_export(
+                    {"dataset_id": match[1]},
+                    self.headers.get("Idempotency-Key", ""),
+                )
                 self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
                 return
             if match := re.fullmatch(rf"/api/v1/tasks/({DATASET_ID})/cancel", path):

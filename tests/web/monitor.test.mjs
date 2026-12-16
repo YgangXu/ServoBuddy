@@ -84,7 +84,7 @@ test("browser records, replays, inspects, analyzes and reopens a saved result", 
     await page.locator("#speed").selectOption(".5");
     await page.locator("#seek").fill(await page.locator("#seek").getAttribute("min"));
     await page.getByRole("button", {name: "返回实时"}).click();
-    await page.locator("#mode", {hasText: "实时"}).waitFor();
+    await page.locator("#mode").getByText("实时", {exact: true}).waitFor();
     await page.getByRole("button", {name: "停止数据流", exact: true}).click();
     await page.getByRole("button", {name: "开始数据流", exact: true}).waitFor();
 

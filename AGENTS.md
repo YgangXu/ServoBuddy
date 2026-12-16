@@ -4,7 +4,7 @@
 
 - The sole authoritative product and software-design baseline is `docs/ServoBuddy_PRD_SDD_Master.md`.
 - Do not create parallel PRD, SDD, DDD, ADR, or TDD documents. Update the corresponding section in the master document only when an approved design change is required.
-- The master document is V1.9-Review / Conditional Pass. Follow §15.3 Gate 1 for formal development, Gate 2 for module acceptance, and Gate 3 for final release.
+- The master document is V1.11-Review / Conditional Pass. Follow §15.3 Gate 1 for formal development, Gate 2 for module acceptance, and Gate 3 for final release.
 - Start formal MVP-0 implementation only after recorded Gate 1 approval of the product scope, architecture and core contracts, supported by the required prototype and engineering evidence. Before approval, work is limited to contract prototypes, test fixtures, infrastructure scaffolding, and explicitly authorized preparation.
 - Before merging a module or advancing its dependents, execute and pass its applicable Gate 2 tests. Schedule cross-module integration tests when their dependencies are available.
 - Gate 3 retains all original MVP-0 acceptance requirements and requires a recorded release review. Gate 1 approval does not confer module acceptance, ADR acceptance, or release approval.

@@ -6,9 +6,11 @@ import json
 from threading import Event, Thread
 from uuid import uuid4
 
-from .analysis_workbench import Selection
+from .analysis_workbench import TOOLS, Selection, normalize_analysis_request
 from .artifact_service import ArtifactService
+from .dataset_export import export_csv_sidecar
 from .errors import AppError
+from .import_service import ImportService
 from .report import render_analysis_report
 from .signal_analysis import MAX_FFT, MAX_SAMPLES, VERSION, AnalysisError
 from .dataset import _dataset_label
@@ -21,12 +23,13 @@ JobError = AppError
 def _run_label(created_at):
     return _dataset_label(created_at)
 
-_TOOL_TYPES = {
-    "statistics": "analysis.statistics",
-    "fft": "analysis.fft",
-    "compare": "analysis.compare",
+
+_TOOL_TYPES = {tool: f"analysis.{tool}" for tool in TOOLS}
+_ARTIFACT_TYPES = {
+    "statistics": "table", "fft": "spectrum", "stft": "spectrum", "compare": "table",
+    "correlation": "table", "transient": "table", "transform": "table", "workflow": "table",
 }
-_ARTIFACT_TYPES = {"statistics": "table", "fft": "spectrum", "compare": "table"}
+ANALYSIS_TASK_TYPES = (*_TOOL_TYPES.values(), "analysis.workflow")
 WORKER_ID = "local-analysis-worker-1"
 
 
@@ -38,6 +41,7 @@ class AnalysisJobs:
         self.database = workbench.database
         self.tasks = TaskEngine(self.database, project_id)
         self.artifacts = ArtifactService(self.workspace, project_id, self.database)
+        self.imports = ImportService(workbench.store, project_id, self.tasks)
         self._stop = Event()
         self._thread = None
         self.tasks.recover_startup(self.artifacts.find_complete_for_task)
@@ -55,16 +59,48 @@ class AnalysisJobs:
             self._thread.join(timeout=5)
 
     def submit(self, request, idempotency_key):
-        tool, count, primary, secondary, options = self.workbench._snapshot(request)
-        snapshot = _freeze(tool, count, primary, secondary, options)
+        normalized = normalize_analysis_request(request)
+        tool, count, primary, secondary, options, quality_policy, resource_limits = (
+            self.workbench._snapshot(normalized)
+        )
+        snapshot = _freeze(tool, count, primary, secondary, options, quality_policy, resource_limits)
         analysis_run_id = str(uuid4())
         return self.tasks.create(
             task_type=_TOOL_TYPES[tool],
             snapshot=snapshot,
-            request=request,
+            request=normalized,
             idempotency_key=idempotency_key,
             analysis_run_id=analysis_run_id,
         )
+
+    def submit_workflow(self, request, idempotency_key):
+        plan = self.workbench.workflow_snapshot(request)
+        selection = Selection.parse(plan["input"])
+        snapshot = {
+            "tool": "workflow", "analysis_type": "workflow", "workflow": plan,
+            "sources": [_source(selection, plan["count"])], "schema_version": 2,
+        }
+        return self.tasks.create(
+            task_type="analysis.workflow",
+            snapshot=snapshot,
+            request=request,
+            idempotency_key=idempotency_key,
+            analysis_run_id=str(uuid4()),
+        )
+
+    def rerun(self, analysis_run_id, idempotency_key):
+        """Submit a new run from a previous run's frozen request; the old result is untouched."""
+        with self.tasks.connection() as connection:
+            row = connection.execute(
+                "SELECT task_type, request_json FROM tasks WHERE analysis_run_id=? AND project_id=?",
+                (analysis_run_id, self.project_id),
+            ).fetchone()
+        if row is None or row["task_type"] not in ANALYSIS_TASK_TYPES:
+            raise LookupError("Analysis run unavailable")
+        request = json.loads(row["request_json"])
+        if row["task_type"] == "analysis.workflow":
+            return self.submit_workflow(request, idempotency_key)
+        return self.submit(request, idempotency_key)
 
     def submit_report(self, request, idempotency_key):
         if not isinstance(request, dict):
@@ -126,10 +162,36 @@ class AnalysisJobs:
             "correlation_id": task["correlation_id"],
         }
 
+    def submit_import(self, request, idempotency_key):
+        if not isinstance(request, dict):
+            raise AppError(422, "REQUEST_REJECTED", "validation", "Import request must be an object")
+        source_id = request.get("source_id")
+        mapping = request.get("mapping")
+        if not isinstance(source_id, str) or not isinstance(mapping, dict):
+            raise AppError(422, "REQUEST_REJECTED", "validation", "source_id and mapping are required")
+        return self.imports.commit(source_id, mapping, idempotency_key)
+
+    def submit_export(self, request, idempotency_key):
+        if not isinstance(request, dict):
+            raise AppError(422, "REQUEST_REJECTED", "validation", "Export request must be an object")
+        dataset_id = request.get("dataset_id")
+        if not isinstance(dataset_id, str):
+            raise AppError(422, "REQUEST_REJECTED", "validation", "dataset_id is required")
+        # Ensure dataset exists and is complete before queueing.
+        self.workbench.store.open_replay(dataset_id)
+        snapshot = {"dataset_id": dataset_id, "format": "csv_sidecar"}
+        return self.tasks.create(
+            task_type="dataset.export",
+            snapshot=snapshot,
+            request=request,
+            idempotency_key=idempotency_key,
+            recovery_policy="retry_if_idempotent",
+        )
+
     def list_runs(self):
         listed = []
         for task in self.tasks.list_tasks(task_types=(
-            "analysis.statistics", "analysis.fft", "analysis.compare", "artifact.create_report",
+            *ANALYSIS_TASK_TYPES, "artifact.create_report", "dataset.import", "dataset.export",
         )):
             tool = task["task_type"].rsplit(".", 1)[-1]
             if task["task_type"] == "artifact.create_report":
@@ -176,6 +238,12 @@ class AnalysisJobs:
             self.tasks.heartbeat(task["task_id"], attempt, token)
             if task["task_type"] == "artifact.create_report":
                 artifact_id = self._run_report(task, request)
+            elif task["task_type"] == "dataset.import":
+                artifact_id = self._run_import(task, claimed["snapshot"])
+            elif task["task_type"] == "dataset.export":
+                artifact_id = self._run_export(task, claimed["snapshot"])
+            elif task["task_type"] == "analysis.workflow":
+                artifact_id = self._run_analysis(task, request, workflow=True)
             else:
                 artifact_id = self._run_analysis(task, request)
             self.tasks.complete(
@@ -200,8 +268,9 @@ class AnalysisJobs:
             )
         return True
 
-    def _run_analysis(self, task, request):
-        summary = self.workbench.run(
+    def _run_analysis(self, task, request, workflow=False):
+        execute = self.workbench.run_workflow if workflow else self.workbench.run
+        summary = execute(
             request,
             result_id=task["analysis_run_id"],
             task_id=task["task_id"],
@@ -216,10 +285,26 @@ class AnalysisJobs:
             "type": "dataset", "id": source["dataset_id"], "version": None,
             "content_hash": source["manifest_hash"],
         } for source in summary["sources"]]
+        derived = summary["metrics"].get("derived")
+        if derived:
+            source_refs.append({"type": "dataset", "id": derived["dataset_id"], "version": None,
+                                "content_hash": derived["manifest_hash"]})
+        if workflow:
+            origin = summary["workflow"]["request"]["input"]
+            source_refs.insert(0, {"type": "dataset", "id": origin["dataset_id"], "version": None,
+                                   "content_hash": origin["manifest_hash"]})
+            source_refs.extend(
+                {"type": "dataset", "id": node["output"]["dataset_id"], "version": None,
+                 "content_hash": node["output"]["manifest_hash"]}
+                for node in summary["workflow"]["nodes"] if "output" in node)
+        unique = {}
+        for ref in source_refs:
+            unique.setdefault(ref["id"], ref)
+        source_refs = list(unique.values())
         artifact = self.artifacts.commit(
             content=content,
-            artifact_type=_ARTIFACT_TYPES[tool],
-            title=f"{tool} {_run_label(task['created_at'])}",
+            artifact_type=_ARTIFACT_TYPES["workflow" if workflow else tool],
+            title=f"{'workflow→' if workflow else ''}{tool} {_run_label(task['created_at'])}",
             media_type="application/json",
             source_refs=source_refs,
             generator={"name": tool, "version": VERSION, "parameters": summary["parameters"]},
@@ -255,16 +340,80 @@ class AnalysisJobs:
         )
         return artifact["artifact_id"]
 
+    def _run_import(self, task, snapshot):
+        result = self.imports.execute_import(snapshot)
+        content = json.dumps(result, allow_nan=False, sort_keys=True).encode()
+        source_refs = [{
+            "type": "import_source", "id": snapshot["source_id"], "version": None,
+            "content_hash": snapshot["content_sha256"],
+        }]
+        if result.get("dataset_id"):
+            source_refs.append({
+                "type": "dataset", "id": result["dataset_id"], "version": None,
+                "content_hash": result.get("manifest_hash"),
+            })
+        artifact = self.artifacts.commit(
+            content=content,
+            artifact_type="table",
+            title=f"import {snapshot['source_id']}",
+            media_type="application/json",
+            source_refs=source_refs,
+            generator={
+                "name": "dataset.import",
+                "version": snapshot.get("adapter_version", "0"),
+                "parameters": {"adapter_name": snapshot.get("adapter_name")},
+            },
+            task_id=task["task_id"],
+            analysis_run_id=task.get("analysis_run_id"),
+        )
+        return artifact["artifact_id"]
 
-def _freeze(tool, count, primary, secondary, options):
+    def _run_export(self, task, snapshot):
+        dataset_id = snapshot["dataset_id"]
+        csv_bytes, sidecar_bytes, meta = export_csv_sidecar(self.workbench.store, dataset_id)
+        payload = {
+            "meta": meta,
+            "csv_utf8": csv_bytes.decode("utf-8"),
+            "sidecar": json.loads(sidecar_bytes),
+        }
+        content = json.dumps(payload, allow_nan=False, sort_keys=True).encode()
+        replay = self.workbench.store.open_replay(dataset_id)
+        artifact = self.artifacts.commit(
+            content=content,
+            artifact_type="export",
+            title=f"export {dataset_id}",
+            media_type="application/json",
+            source_refs=[{
+                "type": "dataset", "id": dataset_id, "version": None,
+                "content_hash": replay.manifest["manifest_hash"]["value"],
+            }],
+            generator={"name": "dataset.export", "version": "servobuddy-csv-sidecar/1",
+                       "parameters": {"format": "csv_sidecar"}},
+            task_id=task["task_id"],
+            analysis_run_id=task.get("analysis_run_id"),
+        )
+        return artifact["artifact_id"]
+
+
+def _freeze(tool, count, primary, secondary, options, quality_policy, resource_limits):
     sources = [_source(primary, count)]
     if secondary:
         sources.append(_source(secondary, count))
+    limits = {
+        "max_nfft": MAX_FFT,
+        "max_samples_per_selection": MAX_SAMPLES,
+        **(resource_limits or {}),
+    }
     return {
-        "algorithm_version": VERSION, "parameters": options,
-        "quality_policy": {"include": [0]},
-        "resource_limits": {"max_nfft": MAX_FFT, "max_samples_per_selection": MAX_SAMPLES},
-        "sources": sources, "tool": tool,
+        "algorithm_version": VERSION,
+        "parameters": options,
+        "quality_policy": quality_policy,
+        "resource_limits": limits,
+        "sources": sources,
+        "tool": tool,
+        "analysis_type": tool,
+        "schema_version": 2,
+        "parameter_schema_version": 1,
     }
 
 
