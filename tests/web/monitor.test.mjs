@@ -77,7 +77,7 @@ test("browser records, replays, inspects, analyzes and reopens a saved result", 
     await page.getByRole("button", {name: "停止录制"}).waitFor();
     await page.getByRole("button", {name: "停止数据流", exact: true}).waitFor();
     await page.getByRole("button", {name: "停止录制"}).click();
-    await page.getByText(/数据集 .* 已完成/).waitFor();
+    await page.getByText(/数据集 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 已完成/).waitFor();
     await page.getByRole("button", {name: "打开", exact: true}).click();
     await page.getByText("回放", {exact: true}).waitFor();
     await page.waitForFunction(() => document.querySelector("#frame-info").textContent.startsWith("样本"));
@@ -89,7 +89,7 @@ test("browser records, replays, inspects, analyzes and reopens a saved result", 
     await page.getByRole("button", {name: "开始数据流", exact: true}).waitFor();
 
     await page.getByRole("link", {name: "分析", exact: true}).click();
-    await page.getByRole("button", {name: /^数据集 [a-f0-9]+ 已完成$/}).first().click();
+    await page.getByRole("button", {name: /^数据集 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 已完成$/}).first().click();
     await page.getByText("已校验完成", {exact: true}).waitFor();
     await page.locator("#sample-rows tr").first().waitFor();
     await page.getByLabel("样本数量").fill("16");
@@ -112,7 +112,7 @@ test("browser records, replays, inspects, analyzes and reopens a saved result", 
     await page.getByText("pearson r", {exact: true}).waitFor();
     await page.getByRole("button", {name: "关闭数据集"}).click();
     await page.getByText("尚未打开数据集", {exact: true}).waitFor();
-    await page.getByRole("button", {name: /^FFT [a-f0-9]+ 已成功$/}).first().click();
+    await page.getByRole("button", {name: /^FFT \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 已成功$/}).first().click();
     await page.getByText("功率谱密度", {exact: true}).waitFor();
     assert.deepEqual(errors, []);
   } finally {

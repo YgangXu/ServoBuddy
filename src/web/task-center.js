@@ -7,6 +7,17 @@ const TYPE_LABEL = {
   "artifact.create_report": "报告",
 };
 
+function formatTaskStamp(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const parts = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+  }).formatToParts(date);
+  const get = type => parts.find(part => part.type === type)?.value || "";
+  return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}:${get("second")}`;
+}
+
 export function mountTaskCenter({request, getToken}) {
   const $ = id => document.getElementById(id);
   const seen = new Set();
@@ -44,7 +55,9 @@ export function mountTaskCenter({request, getToken}) {
       const title = node("div");
       title.append(
         node("strong", TYPE_LABEL[task.task_type] || task.task_type),
-        node("small", `任务 ${task.task_id.slice(0, 8)} · ${task.created_at}`),
+        node("small", task.created_at
+          ? `任务 · ${formatTaskStamp(task.created_at)}`
+          : `任务 ${task.task_id.slice(0, 8)}`),
       );
       top.append(title, node("span", STATUS_LABEL[task.status] || task.status, "task-status"));
       card.append(top);

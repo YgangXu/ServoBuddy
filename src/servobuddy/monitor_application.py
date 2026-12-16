@@ -7,7 +7,7 @@ from uuid import NAMESPACE_URL, uuid5
 from .analysis_job import AnalysisJobs
 from .analysis_workbench import AnalysisWorkbench
 from .data_engine import Simulator, Stream
-from .dataset import DatasetStore
+from .dataset import DatasetStore, _dataset_label
 from .display import DisplayHistory, FrameBuffers, WINDOW
 
 
@@ -48,7 +48,11 @@ class MonitorApplication:
             "connected": self.connected, "stream_id": stream.id if stream else None,
             "stream": stream.state if stream else "stopped", "rate_hz": 1000,
             "recording": ("incomplete" if queue.failure else "recording") if queue else "idle",
-            "dataset_id": queue.writer.dataset_id if queue else None, "error": self.error,
+            "dataset_id": queue.writer.dataset_id if queue else None,
+            "dataset_label": (
+                _dataset_label(queue.writer.manifest.get("created_at")) if queue else None
+            ),
+            "error": self.error,
             "display": {"evicted_samples": self.history.coalesced_samples,
                         "dropped_batches": self.batch_subscription.dropped if stream else 0},
         }

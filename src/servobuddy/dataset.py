@@ -20,6 +20,22 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _dataset_label(created_at, finalized_at=None):
+    stamp = created_at or finalized_at
+    if not stamp:
+        return "未命名录制"
+    try:
+        moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return "未命名录制"
+    try:
+        from zoneinfo import ZoneInfo
+        local = moment.astimezone(ZoneInfo("Asia/Shanghai"))
+    except Exception:
+        local = moment.astimezone()
+    return local.strftime("%Y-%m-%d %H:%M:%S")
+
+
 def sync_directory(path):
     if os.name == "posix":
         descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
@@ -45,9 +61,12 @@ class DatasetStore:
             connection.execute(
                 """CREATE TABLE IF NOT EXISTS datasets (
                     id TEXT PRIMARY KEY, status TEXT NOT NULL, diagnostic TEXT,
-                    finalized_at TEXT, manifest_hash TEXT, total_bytes INTEGER
+                    created_at TEXT, finalized_at TEXT, manifest_hash TEXT, total_bytes INTEGER
                 )"""
             )
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(datasets)").fetchall()}
+            if "created_at" not in columns:
+                connection.execute("ALTER TABLE datasets ADD COLUMN created_at TEXT")
 
     def begin(self, stream):
         return DatasetWriter(self, stream)
@@ -98,12 +117,23 @@ class DatasetStore:
     def list_datasets(self):
         with closing(sqlite3.connect(self.database)) as connection:
             rows = connection.execute(
-                "SELECT id, status, finalized_at FROM datasets ORDER BY rowid DESC LIMIT 100"
+                """SELECT id, status, created_at, finalized_at
+                   FROM datasets ORDER BY rowid DESC LIMIT 100"""
             ).fetchall()
-        return [
-            {"dataset_id": dataset_id, "status": status, "finalized_at": finalized_at}
-            for dataset_id, status, finalized_at in rows
-        ]
+        listed = []
+        for dataset_id, status, created_at, finalized_at in rows:
+            if not created_at and status == "complete":
+                try:
+                    manifest = json.loads((self.workspace / dataset_id / "manifest.json").read_bytes())
+                    created_at = manifest.get("created_at")
+                except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                    created_at = None
+            listed.append({
+                "dataset_id": dataset_id, "status": status,
+                "created_at": created_at, "finalized_at": finalized_at,
+                "label": _dataset_label(created_at, finalized_at),
+            })
+        return listed
 
     def replay(self, dataset_id):
         return self.open_replay(dataset_id).samples()
@@ -155,9 +185,11 @@ class DatasetWriter:
         self.destination = store.workspace / self.dataset_id
         self.first_index = self.next_index = stream.next_index
         self.chunks = []
+        created_at = utc_now()
         with closing(sqlite3.connect(store.database)) as connection, connection:
             connection.execute(
-                "INSERT INTO datasets (id, status) VALUES (?, 'pending')", (self.dataset_id,),
+                "INSERT INTO datasets (id, status, created_at) VALUES (?, 'pending', ?)",
+                (self.dataset_id, created_at),
             )
         (self.staging / "chunks").mkdir(parents=True)
         self.manifest = {
@@ -166,7 +198,7 @@ class DatasetWriter:
             "experiment_run_id": stream.id,
             "source": {"type": "simulator", "source_id": stream.source.id,
                        "source_version": stream.source.version},
-            "created_at": utc_now(),
+            "created_at": created_at,
             "time_base": {"kind": "monotonic", "unit": "ns", "t0_ns": stream.t0_ns,
                           "period_ns": stream.period_ns, "clock_domain": stream.source.clock_domain},
             "sampling": {"rate_hz": 1_000_000_000 / stream.period_ns},

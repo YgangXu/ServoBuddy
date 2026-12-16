@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from threading import BoundedSemaphore
 from uuid import uuid4
 
-from .dataset import utc_now
+from .dataset import _dataset_label, utc_now
 from .display import display_frame
 from .signal_analysis import (
     AnalysisError, MAX_FFT, MAX_SAMPLES, VERSION, correlation, spectrum, statistics,
@@ -69,6 +69,7 @@ class AnalysisWorkbench:
             "end_time_ns": time_base["t0_ns"] + (replay.end - 1) * period,
             "duration_ns": (replay.end - replay.first) * period,
             "created_at": manifest["created_at"], "finalized_at": manifest["finalized_at"],
+            "label": _dataset_label(manifest["created_at"], manifest.get("finalized_at")),
             "synchronization": "Shared clock and sample indices; channel counts and layout verified",
         }
 

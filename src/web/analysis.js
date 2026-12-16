@@ -77,14 +77,14 @@ async function refreshDatasets() {
 }
 function renderDatasets() {
   $("dataset-list").replaceChildren(...datasets.map(item => selection(
-    `数据集 ${item.dataset_id.slice(0, 8)}`, STATUS_LABEL[item.status] || item.status,
+    `数据集 ${item.label || item.dataset_id.slice(0, 8)}`, STATUS_LABEL[item.status] || item.status,
     () => command(() => openDataset(item.dataset_id)), inspection?.dataset_id === item.dataset_id,
     item.status !== "complete",
   )));
   if (!datasets.length) text("dataset-list", "暂无录制。请先在监视器中录制数据集。");
   const previous = $("compare-dataset").value;
   $("compare-dataset").replaceChildren(...datasets.filter(item => item.status === "complete").map(item => {
-    const option = node("option", `数据集 ${item.dataset_id.slice(0, 8)}`);
+    const option = node("option", `数据集 ${item.label || item.dataset_id.slice(0, 8)}`);
     option.value = item.dataset_id;
     return option;
   }));
@@ -93,7 +93,7 @@ function renderDatasets() {
 async function refreshRuns() {
   const rows = await request(`/api/v1/projects/${project.id}/analysis-runs`);
   $("runs").replaceChildren(...rows.map(row => selection(
-    `${TOOL_LABEL[row.tool] || row.tool.toUpperCase()} ${row.analysis_run_id.slice(0, 8)}`,
+    `${TOOL_LABEL[row.tool] || row.tool.toUpperCase()} ${row.label || row.analysis_run_id.slice(0, 8)}`,
     STATUS_LABEL[row.status] || row.status,
     () => command(async () => {
       const saved = await request(`/api/v1/artifacts/${row.artifact_id}/content`);
@@ -133,7 +133,7 @@ function showInspection() {
     return cell;
   }));
   $("dataset-details").hidden = false;
-  text("dataset-subtitle", `数据集 ${item.dataset_id.slice(0, 8)} · ${item.channels.length} 个通道`);
+  text("dataset-subtitle", `数据集 ${item.label || item.dataset_id.slice(0, 8)} · ${item.channels.length} 个通道`);
   $("analysis-channels").replaceChildren(...item.channels.map(c => selection(
     c.name, `${c.unit || "单位未知"} · ${c.dtype} · ${c.sample_count} 样本 · ` +
       `缺失 ${c.missing_count} / 饱和 ${c.saturated_count} / 解码错误 ${c.decode_error_count} / 时钟不确定 ${c.clock_uncertain_count}`,
@@ -291,7 +291,9 @@ async function showResult(saved) {
   text("axes-note", saved.tool === "compare" ? "相对样本时间 · ms" : "样本时间 · ms");
   if (saved.tool === "compare") {
     const other = saved.sources[1];
-    text("comparison-title", `${other.channel_name} · 数据集 ${other.dataset_id.slice(0, 8)} (${other.unit || "单位未知"})`);
+    const otherLabel = datasets.find(item => item.dataset_id === other.dataset_id)?.label
+      || other.dataset_id.slice(0, 8);
+    text("comparison-title", `${other.channel_name} · 数据集 ${otherLabel} (${other.unit || "单位未知"})`);
     showWaveform(compared, saved.previews[1], other, colors[1], true);
   }
   $("analysis-empty").hidden = true;
