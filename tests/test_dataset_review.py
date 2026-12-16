@@ -163,7 +163,7 @@ class DatasetReviewTests(unittest.TestCase):
 
             connection.set_authorizer(authorize)
 
-        create_finalizing_row(self.database, self.manifest)
+        create_finalizing_row(self.database, self.manifest, recording_bounds=(0, 1))
         with self.assertRaisesRegex(sqlite3.DatabaseError, "not authorized"):
             publish(self.database, self.manifest, self.staging, self.destination, deny_commit)
         self.assertEqual(self.metadata(), ("finalizing", None, None, None, None))
@@ -177,7 +177,7 @@ class DatasetReviewTests(unittest.TestCase):
         self.assertEqual(self.metadata(), row)
 
     def test_sb_m0_data_006_process_exit_after_rename(self):
-        create_finalizing_row(self.database, self.manifest)
+        create_finalizing_row(self.database, self.manifest, recording_bounds=(0, 1))
         worker = """
 import json, os, sys
 from pathlib import Path
@@ -201,7 +201,7 @@ publish(database, json.load(sys.stdin), staging, destination, lambda connection:
             (self.destination / self.relative).write_bytes(self.chunk[:-1])
             raise sqlite3.OperationalError("injected")
 
-        create_finalizing_row(self.database, self.manifest)
+        create_finalizing_row(self.database, self.manifest, recording_bounds=(0, 1))
         with self.assertRaises(sqlite3.OperationalError):
             publish(self.database, self.manifest, self.staging, self.destination, damage_then_fail)
         recover(self.database, self.destination, self.dataset_id)
@@ -209,7 +209,7 @@ publish(database, json.load(sys.stdin), staging, destination, lambda connection:
         self.assertEqual((self.destination / self.relative).read_bytes(), self.chunk[:-1])
 
     def test_sb_m0_data_006_successful_commit_survives_restart(self):
-        create_finalizing_row(self.database, self.manifest)
+        create_finalizing_row(self.database, self.manifest, recording_bounds=(0, 1))
         publish(self.database, self.manifest, self.staging, self.destination, lambda connection: None)
         recover(self.database, self.destination, self.dataset_id)
         self.assertEqual(self.metadata(), (
@@ -269,7 +269,7 @@ publish(database, json.load(sys.stdin), staging, destination, lambda connection:
     def test_sb_m0_rec_002_complete_damage_blocks_replay(self):
         from dataset_recovery_fixture import replayable
 
-        create_finalizing_row(self.database, self.manifest)
+        create_finalizing_row(self.database, self.manifest, recording_bounds=(0, 1))
         publish(self.database, self.manifest, self.staging, self.destination, lambda connection: None)
         self.assertTrue(replayable(self.database, self.dataset_id))
         (self.destination / self.relative).unlink()
@@ -283,7 +283,7 @@ publish(database, json.load(sys.stdin), staging, destination, lambda connection:
     def test_sb_m0_eng_007_zero_sample_interruption_and_orphans(self):
         from dataset_recovery_fixture import orphan_directories
 
-        create_finalizing_row(self.database, self.manifest)
+        create_finalizing_row(self.database, self.manifest, recording_bounds=(0, 1))
         self.chunk_file.unlink()
         orphan = self.root / "orphan"
         orphan.mkdir()
@@ -364,3 +364,14 @@ publish(database, json.load(sys.stdin), staging, destination, lambda connection:
         self.manifest["time_base"]["t0_ns"] += 1
         with self.assertRaisesRegex(ValueError, "JCS safe range"):
             manifest_hash(self.manifest)
+
+
+    def test_sb_m0_data_006_sqlite_rejects_self_consistent_truncated_recording(self):
+        validate_complete(self.manifest, self.staging)
+        create_finalizing_row(self.database, self.manifest, recording_bounds=(0, 2))
+        with self.assertRaisesRegex(ValueError, "recording bounds"):
+            publish(self.database, self.manifest, self.staging, self.destination, self.fail)
+        self.assertFalse(self.destination.exists())
+        self.assertEqual(self.chunk_file.read_bytes(), self.chunk)
+        recover(self.database, self.destination, self.dataset_id)
+        self.assertEqual(self.metadata()[:4], ("incomplete", None, None, None))

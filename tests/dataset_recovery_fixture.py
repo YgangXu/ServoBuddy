@@ -9,18 +9,24 @@ from jsonschema import ValidationError
 from dataset_prototype import _contained_file, finalize_fixture, validate_complete
 
 
-def create_finalizing_row(database, manifest):
+def create_finalizing_row(database, manifest, *, recording_bounds):
+    # Independently observed recording start and exclusive stop.
+    first, end = recording_bounds
+    if not 0 <= first < end <= 2**64:
+        raise ValueError("Invalid recording bounds")
     with closing(sqlite3.connect(database)) as connection, connection:
         connection.execute(
             """CREATE TABLE fixture_metadata (
                 dataset_id TEXT PRIMARY KEY, expected_hash TEXT NOT NULL,
-                status TEXT NOT NULL, finalized_at TEXT, manifest_hash TEXT,
+                status TEXT NOT NULL, first_index TEXT NOT NULL, end_index TEXT NOT NULL, finalized_at TEXT, manifest_hash TEXT,
                 total_bytes INTEGER, diagnostic TEXT
             )"""
         )
         connection.execute(
-            "INSERT INTO fixture_metadata (dataset_id, expected_hash, status) VALUES (?, ?, 'finalizing')",
-            (manifest["dataset_id"], manifest["manifest_hash"]["value"]),
+            """INSERT INTO fixture_metadata
+               (dataset_id, expected_hash, status, first_index, end_index)
+               VALUES (?, ?, 'finalizing', ?, ?)""",
+            (manifest["dataset_id"], manifest["manifest_hash"]["value"], str(first), str(end)),
         )
 
 
@@ -41,7 +47,18 @@ def publish(database, manifest, staging, destination, before_commit):
                 raise RuntimeError("Missing or conflicting finalizing row")
             before_commit(connection)
 
-    finalize_fixture(manifest, staging, destination, commit_metadata)
+    with closing(sqlite3.connect(database)) as connection:
+        bounds = connection.execute(
+            """SELECT first_index, end_index FROM fixture_metadata
+               WHERE dataset_id=? AND expected_hash=? AND status='finalizing'""",
+            (manifest["dataset_id"], manifest["manifest_hash"]["value"]),
+        ).fetchone()
+    if bounds is None:
+        raise ValueError("Missing trusted recording bounds")
+    finalize_fixture(
+        manifest, staging, destination, commit_metadata,
+        recording_bounds=tuple(map(int, bounds)),
+    )
 
 
 def recover(database, destination, dataset_id):
