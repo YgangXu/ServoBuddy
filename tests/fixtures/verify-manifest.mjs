@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-// Independent reference for this fixed fixture's ASCII keys and safe integers.
+// Independent reference for these JSON fixtures using ECMAScript number and UTF-16 ordering.
 function canonical(value) {
   if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
   if (value !== null && typeof value === "object") {
@@ -18,3 +18,9 @@ const expected = manifest.manifest_hash.value;
 delete manifest.manifest_hash.value;
 const actual = createHash("sha256").update(canonical(manifest)).digest("hex");
 if (expected !== actual) throw new Error("Manifest hash mismatch: " + actual);
+
+for (const { name, input, canonical: expected } of JSON.parse(
+  readFileSync(new URL("./jcs-vectors.json", import.meta.url), "utf8"),
+)) {
+  if (canonical(input) !== expected) throw new Error("Canonical vector mismatch: " + name);
+}

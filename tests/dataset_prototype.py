@@ -3,10 +3,12 @@
 import hashlib
 import json
 import math
+import os
 import re
 import struct
 import zlib
 from pathlib import Path
+from stat import S_ISREG
 
 import rfc8785
 from jsonschema import Draft202012Validator, FormatChecker
@@ -15,7 +17,6 @@ from jsonschema import Draft202012Validator, FormatChecker
 HEADER = struct.Struct("<8sHHIQIHHQI4s")
 SAMPLE = struct.Struct("<fB")
 MAGIC = b"SBDSCH0\0"
-PROFILE = "simulator.uniform.float32.v0"
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "contracts/dataset-minimal.schema.json"
 
 
@@ -33,7 +34,7 @@ def require_uniform(rates_hz, clock_domains, regular):
 
 
 def validate_sample(value, quality):
-    if quality not in range(5) or not math.isfinite(value):
+    if type(quality) is not int or quality not in range(5) or not math.isfinite(value):
         raise ValueError("Invalid sample")
     if quality in (1, 3) and value != 0.0:
         raise ValueError("Missing and decode-error samples must contain zero")
@@ -79,11 +80,48 @@ def manifest_hash(manifest):
     return hashlib.sha256(rfc8785.dumps(hash_input)).hexdigest()
 
 
-def validate_complete(manifest, directory):
+def _contained_file(directory, relative):
+    parts = relative.split("/")
+    if any(not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", part) for part in parts):
+        raise ValueError("Invalid relative Chunk path")
+    path = directory
+    for part in parts:
+        path = path / part
+        if path.is_symlink() or path.is_junction():
+            raise ValueError("Linked Dataset path")
+    if not path.resolve().is_relative_to(directory.resolve()) or not S_ISREG(path.stat().st_mode):
+        raise ValueError("Unsafe Dataset file")
+    return path
+
+
+def validate_manifest(manifest):
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     Draft202012Validator(schema, format_checker=FormatChecker()).validate(manifest)
+    period = manifest["time_base"]["period_ns"]
+    rate = manifest["sampling"]["rate_hz"]
+    if not math.isfinite(rate) or not math.isclose(rate, 1_000_000_000 / period, rel_tol=1e-12):
+        raise ValueError("DATASET_PROFILE_UNSUPPORTED: sampling rate and period disagree")
+    integrity = manifest["integrity"]
+    event_counts = {"OUT_OF_ORDER": 0, "DUPLICATE": 0, "SOURCE_RESTARTED": 0}
+    for event in integrity["integrity_events"]:
+        event_counts[event["event_type"]] += event["count"]
+    for event_type, field in (
+        ("OUT_OF_ORDER", "sequence_error_count"),
+        ("DUPLICATE", "duplicate_sample_count"),
+        ("SOURCE_RESTARTED", "source_restart_count"),
+    ):
+        if event_counts[event_type] != integrity[field]:
+            raise ValueError("Integrity event counters disagree")
     if manifest["manifest_hash"]["value"] != manifest_hash(manifest):
         raise ValueError("Manifest hash mismatch")
+
+
+def validate_complete(manifest, directory):
+    validate_manifest(manifest)
+    if manifest["integrity"]["status"] != "complete":
+        raise ValueError("Manifest is not complete")
+    if directory.is_symlink() or directory.is_junction():
+        raise ValueError("Linked Dataset directory")
 
     channels = manifest["channels"]
     if [channel["layout_index"] for channel in channels] != list(range(len(channels))):
@@ -94,13 +132,9 @@ def validate_complete(manifest, directory):
     paths = set()
     total_samples = total_bytes = 0
     for index, entry in enumerate(manifest["chunks"]):
-        relative = entry["relative_path"]
-        parts = relative.split("/")
-        if any(not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", part) for part in parts):
-            raise ValueError("Invalid relative Chunk path")
-        path = (directory / relative).resolve()
-        if not path.is_relative_to(directory.resolve()) or path in paths:
-            raise ValueError("Unsafe or duplicate Chunk path")
+        path = _contained_file(directory, entry["relative_path"])
+        if path in paths:
+            raise ValueError("Duplicate Chunk path")
         paths.add(path)
         chunk = path.read_bytes()
         actual_index, first, count, width, crc, samples = decode_chunk(chunk)
@@ -128,17 +162,34 @@ def validate_complete(manifest, directory):
 
 def finalize_fixture(manifest, staging, destination, commit_metadata):
     """Exercise the rename/metadata boundary in a disposable test directory."""
-    import os
-
     validate_complete(manifest, staging)
-    if destination.exists() or staging.parent.resolve() != destination.parent.resolve():
+    if os.path.lexists(destination) or staging.parent.resolve() != destination.parent.resolve():
         raise ValueError("Expected a fresh destination beside staging")
     for entry in manifest["chunks"]:
-        with (staging / entry["relative_path"]).open("r+b") as file:
+        with _contained_file(staging, entry["relative_path"]).open("r+b") as file:
             os.fsync(file.fileno())
     with (staging / "manifest.json").open("xb") as file:
         file.write(rfc8785.dumps(manifest))
         file.flush()
         os.fsync(file.fileno())
+    if os.name == "posix":
+        directories = {staging}
+        for entry in manifest["chunks"]:
+            directory = (staging / entry["relative_path"]).parent
+            while directory != staging:
+                directories.add(directory)
+                directory = directory.parent
+        for directory in sorted(directories, key=lambda path: len(path.parts), reverse=True):
+            _sync_directory(directory)
     staging.rename(destination)
+    if os.name == "posix":
+        _sync_directory(destination.parent)
     commit_metadata(manifest)
+
+
+def _sync_directory(directory):
+    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)

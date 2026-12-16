@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Dataset Minimal Profile v0 complete Manifest prototype",
+  "title": "Dataset Minimal Profile v0 Manifest prototype",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -155,7 +155,8 @@
           },
           "layout_index": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 65534
           },
           "sample_count": {
             "type": "integer",
@@ -178,7 +179,8 @@
             "minimum": 0
           }
         }
-      }
+      },
+      "maxItems": 65535
     },
     "storage": {
       "type": "object",
@@ -210,7 +212,6 @@
     },
     "chunks": {
       "type": "array",
-      "minItems": 1,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -225,7 +226,8 @@
         "properties": {
           "chunk_index": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 4294967295
           },
           "relative_path": {
             "type": "string",
@@ -241,7 +243,8 @@
           },
           "sample_count": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 4294967295
           },
           "payload_crc32": {
             "type": "integer",
@@ -267,7 +270,11 @@
       ],
       "properties": {
         "status": {
-          "const": "complete"
+          "enum": [
+            "complete",
+            "incomplete",
+            "corrupt"
+          ]
         },
         "total_sample_count": {
           "type": "integer",
@@ -278,26 +285,93 @@
           "minimum": 0
         },
         "dropped_sample_count": {
-          "const": 0
+          "type": "integer",
+          "minimum": 0
         },
         "sequence_error_count": {
-          "const": 0
+          "type": "integer",
+          "minimum": 0
         },
         "duplicate_sample_count": {
-          "const": 0
+          "type": "integer",
+          "minimum": 0
         },
         "source_restart_count": {
-          "const": 0
+          "type": "integer",
+          "minimum": 0
         },
         "integrity_events": {
           "type": "array",
-          "maxItems": 0
+          "items": {
+            "type": "object",
+            "required": [
+              "event_type",
+              "sample_index",
+              "count",
+              "occurred_at"
+            ],
+            "properties": {
+              "event_type": {
+                "enum": [
+                  "OUT_OF_ORDER",
+                  "DUPLICATE",
+                  "SOURCE_RESTARTED"
+                ]
+              },
+              "sample_index": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "occurred_at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              }
+            }
+          }
         },
         "total_bytes": {
           "type": "integer",
           "minimum": 0
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "complete"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "dropped_sample_count": {
+                "const": 0
+              },
+              "sequence_error_count": {
+                "const": 0
+              },
+              "duplicate_sample_count": {
+                "const": 0
+              },
+              "source_restart_count": {
+                "const": 0
+              },
+              "integrity_events": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
     },
     "manifest_hash": {
       "type": "object",
@@ -316,5 +390,27 @@
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "integrity": {
+            "properties": {
+              "status": {
+                "const": "complete"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "chunks": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
 }

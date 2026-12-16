@@ -30,7 +30,7 @@ class DatasetPrototypeTests(unittest.TestCase):
         self.chunk_path.write_bytes(self.chunk)
         self.destination = self.staging.with_name("published")
 
-    def test_sb_m0_data_001_and_003_round_trip(self):
+    def test_sb_m0_data_001_round_trip(self):
         require_uniform([1000, 1000], ["simulator", "simulator"], True)
         self.assertEqual(encode_chunk(0, 0, [[(1.0, 0)]]), self.chunk)
         self.assertEqual(decode_chunk(self.chunk)[-1], [(1.0, 0)])
@@ -74,7 +74,7 @@ class DatasetPrototypeTests(unittest.TestCase):
         commit.assert_called_once_with(self.manifest)
         validate_complete(self.manifest, self.destination)
 
-    def test_finalize_commits_only_after_files_are_published(self):
+    def test_sb_m0_data_006_finalize_commits_after_publication(self):
         def commit(manifest):
             self.assertFalse(self.staging.exists())
             self.assertEqual(
