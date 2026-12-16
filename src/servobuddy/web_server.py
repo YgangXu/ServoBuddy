@@ -30,6 +30,20 @@ STATIC = {"/": ("index.html", "text/html"), "/monitor.css": ("monitor.css", "tex
           "/analysis.css": ("analysis.css", "text/css"),
           "/task-center.js": ("task-center.js", "text/javascript"),
           "/task-center.css": ("task-center.css", "text/css")}
+
+
+def resolve_static(path):
+    """Map URL paths to files under WEB. Allows /analysis/<module>.js workbench modules."""
+    if path in STATIC:
+        return STATIC[path]
+    if path.startswith("/analysis/") and path.endswith(".js"):
+        name = path[1:]
+        if "/" in name[len("analysis/"):] or ".." in name:
+            return None
+        file = WEB / name
+        if file.is_file():
+            return (name, "text/javascript")
+    return None
 DATASET_ID = r"[0-9a-f-]{36}"
 TICKET_TTL_SECONDS = 30
 MAX_SSE_STREAMS = 8
@@ -186,8 +200,9 @@ class Handler(BaseHTTPRequestHandler):
         ) or (not get and origin != server.origin):
             self.error(403, "LOCAL_ORIGIN_REQUIRED", "authorization", "Request origin rejected")
             return
-        if get and path in STATIC:
-            name, mime = STATIC[path]
+        static = resolve_static(path)
+        if get and static:
+            name, mime = static
             payload = (WEB / name).read_bytes()
             if path in ("/", "/analysis"):
                 payload = payload.replace(b"BOOTSTRAP_TOKEN", server.bootstrap().encode())
