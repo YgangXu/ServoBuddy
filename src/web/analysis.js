@@ -42,6 +42,10 @@ let token, project, inspection, comparison, channel, result;
 let datasets = [], rowStart = 0, busy = false, generation = 0, rowRequest = 0, series = [];
 let primaryPeriod = 1, axisLabel = index => String(index);
 let importState = null;
+let runs = [], waveformOffset = 0;
+const listExpanded = {datasets: false, runs: false};
+const LIST_LIMIT = 6, OVERVIEW_MAX = 65536, OVERVIEW_POINTS = 1024, SAMPLE_PAGE = 2048;
+const IO_TOOLS = new Set(["import", "export"]);
 
 const waveform = new Waveform($("analysis-waveform"), index => syncTime(index), index =>
   (index * primaryPeriod / 1e6).toFixed(2));
@@ -73,6 +77,8 @@ function node(tag, content, className) {
 }
 const text = (id, value) => { $(id).textContent = value; };
 const notice = message => text("analysis-notice", message);
+const unitLabel = unit => !unit ? "单位未知" : unit === "1" ? "无量纲" : unit;
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const number = value => value === null || value === undefined ? "未定义"
   : typeof value !== "number" ? String(value)
   : Number.isInteger(value) && Math.abs(value) < 1e15 ? String(value) : String(Number(value.toPrecision(6)));
@@ -128,13 +134,34 @@ async function refreshDatasets() {
   datasets = await request(`/api/v1/projects/${project.id}/datasets`);
   renderDatasets();
 }
+function limited(items, key, isActive) {
+  const more = $(key === "datasets" ? "dataset-more" : "runs-more");
+  more.hidden = items.length <= LIST_LIMIT;
+  more.textContent = listExpanded[key] ? "收起" : `显示全部（共 ${items.length} 条）`;
+  if (listExpanded[key] || items.length <= LIST_LIMIT) return items;
+  const shown = items.slice(0, LIST_LIMIT);
+  const active = items.find(isActive);
+  return active && !shown.includes(active) ? [...shown, active] : shown;
+}
+function datasetMatches(item) {
+  const kind = $("dataset-filter").value;
+  const type = item.source_type === "import" || item.source_type === "derived" ? item.source_type : "recording";
+  if (kind && kind !== type) return false;
+  const query = $("dataset-search").value.trim().toLowerCase();
+  if (!query) return true;
+  return [datasetTitle(item), item.original_filename, item.operation, item.dataset_id]
+    .some(value => value && value.toLowerCase().includes(query));
+}
 function renderDatasets() {
-  $("dataset-list").replaceChildren(...datasets.map(item => selection(
+  const isActive = item => inspection?.dataset_id === item.dataset_id;
+  const matched = datasets.filter(datasetMatches);
+  $("dataset-list").replaceChildren(...limited(matched, "datasets", isActive).map(item => selection(
     datasetTitle(item), datasetDetail(item),
-    () => command(() => openDataset(item.dataset_id)), inspection?.dataset_id === item.dataset_id,
+    () => command(() => openDataset(item.dataset_id)), isActive(item),
     item.status !== "complete",
   )));
   if (!datasets.length) text("dataset-list", "暂无数据集。请在监视器中录制，或导入 CSV/XLSX。");
+  else if (!matched.length) text("dataset-list", "没有符合筛选条件的数据集。");
   const previous = $("compare-dataset").value;
   $("compare-dataset").replaceChildren(...datasets.filter(item => item.status === "complete").map(item => {
     const option = node("option", datasetTitle(item));
@@ -144,14 +171,35 @@ function renderDatasets() {
   if (previous) $("compare-dataset").value = previous;
 }
 async function refreshRuns() {
-  const rows = await request(`/api/v1/projects/${project.id}/analysis-runs`);
-  $("runs").replaceChildren(...rows.map(row => selection(
+  runs = await request(`/api/v1/projects/${project.id}/analysis-runs`);
+  renderRuns();
+}
+function runMatches(row) {
+  const kind = $("run-filter").value;
+  const io = IO_TOOLS.has(row.tool);
+  if (kind === "analysis" && io) return false;
+  if (kind === "io") return io;
+  if (kind && !["analysis", "io"].includes(kind)) return row.tool === kind;
+  if ($("run-current").checked && inspection && !io) return (row.dataset_ids || []).includes(inspection.dataset_id);
+  return true;
+}
+function runDetail(row) {
+  const status = STATUS_LABEL[row.status] || row.status;
+  const source = datasets.find(item => item.dataset_id === row.dataset_ids?.[0]);
+  return source && !($("run-current").checked && inspection) ? `${status} · ${datasetTitle(source)}` : status;
+}
+function renderRuns() {
+  const isActive = row => !!result && result.analysis_result_id === row.analysis_run_id;
+  const matched = runs.filter(runMatches);
+  $("runs").replaceChildren(...limited(matched, "runs", isActive).map(row => selection(
     `${TOOL_LABEL[row.tool] || row.tool.toUpperCase()} ${row.label || (row.analysis_run_id || row.task_id).slice(0, 8)}`,
-    STATUS_LABEL[row.status] || row.status,
-    () => command(() => openRun(row)),
-    result?.analysis_result_id === row.analysis_run_id, row.status !== "succeeded" || !row.artifact_id,
+    runDetail(row), () => command(() => openRun(row)),
+    isActive(row), row.status !== "succeeded" || !row.artifact_id,
   )));
-  if (!rows.length) text("runs", "暂无已保存分析");
+  if (!runs.length) text("runs", "暂无已保存分析");
+  else if (!matched.length) {
+    text("runs", $("run-current").checked && inspection ? "当前数据集还没有分析结果。" : "没有符合筛选条件的记录。");
+  }
 }
 async function openRun(row) {
   const saved = await request(`/api/v1/artifacts/${row.artifact_id}/content`);
@@ -214,7 +262,7 @@ function showInspection() {
   $("dataset-details").hidden = false;
   text("dataset-subtitle", `${datasetTitle({dataset_id: item.dataset_id, label: item.label, source_type: source.type})} · ${item.channels.length} 个通道`);
   $("analysis-channels").replaceChildren(...item.channels.map(c => selection(
-    c.name, `${c.unit || "单位未知"} · ${c.dtype} · ${c.sample_count} 样本 · ` +
+    c.name, `${unitLabel(c.unit)} · ${c.dtype} · ${c.sample_count} 样本 · ` +
       `缺失 ${c.missing_count} / 饱和 ${c.saturated_count} / 解码错误 ${c.decode_error_count} / 时钟不确定 ${c.clock_uncertain_count}`,
     () => command(() => showChannel(c)), channel?.channel_id === c.channel_id,
   )));
@@ -228,10 +276,12 @@ async function openDataset(id, channelId) {
   $("first").min = inspection.first;
   $("first").max = inspection.end - 1;
   $("first").value = inspection.first;
-  $("count").value = Math.min(256, inspection.end - inspection.first);
+  $("count").value = Math.min(toolLimit(), inspection.end - inspection.first);
+  fitNfft(Number($("count").value));
   $("compare-dataset").value = id;
   await updateComparison();
   await showChannel(inspection.channels.find(item => item.channel_id === channelId) || inspection.channels[0]);
+  renderRuns();
   setRunnable();
 }
 
@@ -240,7 +290,7 @@ async function updateComparison() {
   if (!id) return;
   comparison = id === inspection?.dataset_id ? inspection : await request(`${datasetPath(id)}/inspection`);
   $("compare-channel").replaceChildren(...comparison.channels.map(item => {
-    const option = node("option", `${item.name} (${item.unit || "单位未知"})`);
+    const option = node("option", `${item.name} (${unitLabel(item.unit)})`);
     option.value = item.channel_id; return option;
   }));
   const sameName = comparison.channels.find(item => item.name === channel?.name);
@@ -278,15 +328,98 @@ async function showChannel(nextChannel) {
   clearResult();
   showInspection();
   await loadRows(Number($("first").value));
-  const first = Number($("first").value);
-  const frame = await request(`${datasetPath(inspection.dataset_id)}/display?first=${first}&count=${Math.min(2048, inspection.end - first)}`);
-  const frames = await request(`/api/v1/monitor/buffers/${frame.values_ref}`);
-  primaryPeriod = inspection.time_base.period_ns;
+  await drawOverview();
+}
+
+function overviewWindow() {
+  const total = inspection.end - inspection.first;
+  if (total <= OVERVIEW_MAX) return {start: inspection.first, count: total};
+  return {start: clamp(Number($("first").value), inspection.first, inspection.end - OVERVIEW_MAX), count: OVERVIEW_MAX};
+}
+async function drawOverview() {
+  const stamp = generation;
+  const {start, count} = overviewWindow();
+  const pages = [];
+  for (let offset = 0; offset < count; offset += SAMPLE_PAGE) pages.push(offset);
+  const buffers = [];
+  for (let i = 0; i < pages.length; i += 8) {
+    buffers.push(...await Promise.all(pages.slice(i, i + 8).map(offset => request(
+      `${datasetPath(inspection.dataset_id)}/samples?from_sample_index=${start + offset}` +
+      `&sample_count=${Math.min(SAMPLE_PAGE, count - offset)}&channel_ids=${channel.channel_id}`, {binary: true}))));
+  }
+  if (stamp !== generation) return;
+  // Client-side min/max envelope over the whole channel; gaps where a bucket holds non-VALID samples.
+  const width = Math.max(1, Math.ceil(count / OVERVIEW_POINTS));
+  const points = [];
+  let index = start, low = Infinity, high = -Infinity, clean = true;
+  for (const buffer of buffers) {
+    const view = new DataView(buffer);
+    for (let offset = 0; offset < buffer.byteLength; offset += 5, index++) {
+      if (view.getUint8(offset + 4) === 0) {
+        const value = view.getFloat32(offset, true);
+        low = Math.min(low, value); high = Math.max(high, value);
+      } else clean = false;
+      if ((index - start + 1) % width === 0 || index === start + count - 1) {
+        const first = index - ((index - start) % width);
+        points.push({sample_index: first, min: clean && low <= high ? low : null, max: clean && low <= high ? high : null});
+        low = Infinity; high = -Infinity; clean = true;
+      }
+    }
+  }
+  const {t0_ns: t0, period_ns: period} = inspection.time_base;
+  const frame = {
+    first_sample_index: start, last_sample_index: start + count - 1,
+    time_start_ns: t0 + start * period, time_end_ns: t0 + (start + count - 1) * period,
+    decimation: {method: "min_max_envelope", source_samples: count, display_points: points.length},
+  };
+  primaryPeriod = period; waveformOffset = 0;
   waveform.cursor = null; waveform.fit();
-  waveform.update(frame, frames.filter(item => item.channel_id === channel.channel_id)
-    .map(item => ({...item, color: colors[0]})));
+  waveform.update(frame, [{color: colors[0], points}]);
   $("analysis-empty").hidden = true;
-  text("waveform-title", `时域 · ${channel.name} (${channel.unit || "单位未知"})`);
+  text("waveform-title", `时域 · ${channel.name} (${unitLabel(channel.unit)})`);
+  text("axes-note", count < inspection.end - inspection.first
+    ? `样本时间 · ms · 显示 ${count} / ${inspection.end - inspection.first} 样本` : "样本时间 · ms · 全部样本");
+  syncRange();
+}
+
+function toolLimit() {
+  return $("tool").value === "fft" ? 8192 : 32768;
+}
+function fitNfft(count) {
+  if ($("tool").value !== "fft" || $("spectral-method").value !== "periodogram") return;
+  const needed = Math.min(8192, 2 ** Math.ceil(Math.log2(Math.max(16, count))));
+  if (Number($("nfft").value) < needed) $("nfft").value = String(needed);
+}
+function setRange(first, count) {
+  if (!inspection) return;
+  first = clamp(Math.round(first), inspection.first, inspection.end - 1);
+  count = clamp(Math.round(count), 1, Math.min(toolLimit(), inspection.end - first));
+  $("first").value = first; $("count").value = count;
+  fitNfft(count);
+  syncRange();
+}
+function syncRange() {
+  if (!inspection) { text("range-hint", "打开数据集后自动选择全部样本。"); return; }
+  const first = Number($("first").value), count = Number($("count").value);
+  if (!result) { waveform.highlight = {from: first, to: first + count - 1}; waveform.draw(); }
+  const {t0_ns: t0, period_ns: period} = inspection.time_base;
+  const seconds = index => `${number(Number(((t0 + index * period) / 1e9).toFixed(6)))} s`;
+  const total = inspection.end - inspection.first;
+  const capped = count === toolLimit() && count < inspection.end - first
+    ? ` · 当前工具单次最多 ${toolLimit()} 样本` : "";
+  text("range-hint", `${seconds(first)} – ${seconds(first + count - 1)} · ${count} / ${total} 样本${capped}`);
+}
+function applyRange(first, count) {
+  if (!inspection) return;
+  const before = overviewWindow().start;
+  setRange(first, count);
+  const pending = [loadRows(Number($("first").value))];
+  if (!result && overviewWindow().start !== before) pending.push(drawOverview());
+  Promise.all(pending).catch(error => notice(error.message));
+}
+async function resetRange(range) {
+  if (result) await showChannel(channel);
+  applyRange(...range);
 }
 
 function clearResult() {
@@ -426,6 +559,8 @@ function showWaveform(chart, preview, source, color, relative) {
   const lines = preview.channels.map(item => ({
     color, points: item.points.map(point => ({...point, sample_index: point.sample_index - offset})),
   }));
+  if (chart === waveform) waveformOffset = offset;
+  chart.highlight = null;
   chart.cursor = null; chart.fit(); chart.update(frame, lines);
 }
 
@@ -539,18 +674,19 @@ async function showResult(saved) {
   channel = inspection.channels.find(item => item.channel_id === firstSource.channel_id) || channel;
   $("first").value = firstSource.first;
   $("count").value = firstSource.count;
+  syncRange();
   primaryPeriod = firstSource.time_base.period_ns;
   showInspection();
   await loadRows(firstSource.first);
   const paired = saved.sources.length > 1;
   const derivedPreview = saved.tool === "transform" ? saved.previews[saved.previews.length - 1] : null;
   showWaveform(waveform, saved.previews[0], firstSource, colors[0], paired || !!derivedPreview);
-  text("waveform-title", `时域 · ${firstSource.channel_name} (${firstSource.unit || "单位未知"})`);
+  text("waveform-title", `时域 · ${firstSource.channel_name} (${unitLabel(firstSource.unit)})`);
   text("axes-note", paired || derivedPreview ? "相对样本时间 · ms" : "样本时间 · ms");
   if (paired && saved.previews[1]) {
     const other = saved.sources[1];
     $("comparison-chart").hidden = false;
-    text("comparison-title", `${other.channel_name} · ${datasetTitle(datasets.find(item => item.dataset_id === other.dataset_id) || other)} (${other.unit || "单位未知"})`);
+    text("comparison-title", `${other.channel_name} · ${datasetTitle(datasets.find(item => item.dataset_id === other.dataset_id) || other)} (${unitLabel(other.unit)})`);
     text("comparison-note", saved.parameters?.alignment === "time" ? "绝对时间对齐" : "相对样本时间");
     showWaveform(compared, saved.previews[1], other, colors[1], true);
   }
@@ -654,6 +790,7 @@ function updateToolPanels() {
   $("welch-settings").hidden = $("spectral-method").value !== "welch";
   $("compare-xcorr-label").hidden = tool !== "compare";
   localStorage.setItem("servobuddy.analysis.tool", tool);
+  if (inspection && !result) setRange(Number($("first").value), Number($("count").value));
 }
 
 // ---------------------------------------------------------------- import wizard
@@ -780,7 +917,26 @@ $("import-mapping").onchange = event => {
 $("analysis-fit").onclick = () => { waveform.fit(); compared.fit(); amplitude.fit(); psd.fit(); };
 $("previous-rows").onclick = event => { event.preventDefault(); command(() => loadRows(rowStart - 12)); };
 $("next-rows").onclick = event => { event.preventDefault(); command(() => loadRows(rowStart + 12)); };
-$("first").onchange = () => { if (inspection) command(() => showChannel(channel)); };
+$("first").onchange = () => applyRange(Number($("first").value), Number($("count").value));
+$("count").onchange = () => applyRange(Number($("first").value), Number($("count").value));
+$("range-all").onclick = () => command(() => resetRange([inspection.first, Infinity]));
+$("range-view").onclick = () => command(() => {
+  const {first, last} = waveform.bounds();
+  const from = Math.ceil(first) + waveformOffset, to = Math.floor(last) + waveformOffset;
+  return resetRange([from, to - from + 1]);
+});
+for (const id of ["dataset-filter", "dataset-search"]) $(id).oninput = () => { listExpanded.datasets = false; renderDatasets(); };
+for (const id of ["run-filter", "run-current"]) {
+  const key = `servobuddy.analysis.${id}`;
+  const stored = localStorage.getItem(key);
+  if (stored !== null) $(id)[id === "run-current" ? "checked" : "value"] = id === "run-current" ? stored === "1" : stored;
+  $(id).onchange = () => {
+    localStorage.setItem(key, id === "run-current" ? ($(id).checked ? "1" : "0") : $(id).value);
+    listExpanded.runs = false; renderRuns();
+  };
+}
+$("dataset-more").onclick = () => { listExpanded.datasets = !listExpanded.datasets; renderDatasets(); };
+$("runs-more").onclick = () => { listExpanded.runs = !listExpanded.runs; renderRuns(); };
 $("close-dataset").onclick = () => {
   generation++;
   inspection = null; channel = null; clearResult();
@@ -792,7 +948,9 @@ $("close-dataset").onclick = () => {
   text("dataset-subtitle", "请选择已完成的录制");
   text("waveform-title", "时域");
   text("analysis-channels", "打开数据集后可查看通道。");
-  renderDatasets();
+  waveform.highlight = null;
+  syncRange();
+  renderDatasets(); renderRuns();
 };
 $("export").onclick = () => {
   download(new Blob([JSON.stringify({...result, bins: series}, null, 2)], {type: "application/json"}),

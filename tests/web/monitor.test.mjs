@@ -112,7 +112,7 @@ test("browser records, replays, inspects, analyzes and reopens a saved result", 
     await page.getByText("pearson r", {exact: true}).waitFor();
     await page.getByRole("button", {name: "关闭数据集"}).click();
     await page.getByText("尚未打开数据集", {exact: true}).waitFor();
-    await page.getByRole("button", {name: /^FFT \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 已成功$/}).first().click();
+    await page.getByRole("button", {name: /^FFT \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 已成功 · 数据集 /}).first().click();
     await page.getByText("功率谱密度", {exact: true}).waitFor();
     assert.deepEqual(errors, []);
   } finally {
