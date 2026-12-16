@@ -8,7 +8,9 @@ from uuid import uuid4
 
 from .analysis_workbench import Selection, normalize_analysis_request
 from .artifact_service import ArtifactService
+from .dataset_export import export_csv_sidecar
 from .errors import AppError
+from .import_service import ImportService
 from .report import render_analysis_report
 from .signal_analysis import MAX_FFT, MAX_SAMPLES, VERSION, AnalysisError
 from .task_engine import TaskEngine
@@ -33,6 +35,7 @@ class AnalysisJobs:
         self.database = workbench.database
         self.tasks = TaskEngine(self.database, project_id)
         self.artifacts = ArtifactService(self.workspace, project_id, self.database)
+        self.imports = ImportService(workbench.store, project_id, self.tasks)
         self._stop = Event()
         self._thread = None
         self.tasks.recover_startup(self.artifacts.find_complete_for_task)
@@ -124,10 +127,37 @@ class AnalysisJobs:
             "correlation_id": task["correlation_id"],
         }
 
+    def submit_import(self, request, idempotency_key):
+        if not isinstance(request, dict):
+            raise AppError(422, "REQUEST_REJECTED", "validation", "Import request must be an object")
+        source_id = request.get("source_id")
+        mapping = request.get("mapping")
+        if not isinstance(source_id, str) or not isinstance(mapping, dict):
+            raise AppError(422, "REQUEST_REJECTED", "validation", "source_id and mapping are required")
+        return self.imports.commit(source_id, mapping, idempotency_key)
+
+    def submit_export(self, request, idempotency_key):
+        if not isinstance(request, dict):
+            raise AppError(422, "REQUEST_REJECTED", "validation", "Export request must be an object")
+        dataset_id = request.get("dataset_id")
+        if not isinstance(dataset_id, str):
+            raise AppError(422, "REQUEST_REJECTED", "validation", "dataset_id is required")
+        # Ensure dataset exists and is complete before queueing.
+        self.workbench.store.open_replay(dataset_id)
+        snapshot = {"dataset_id": dataset_id, "format": "csv_sidecar"}
+        return self.tasks.create(
+            task_type="dataset.export",
+            snapshot=snapshot,
+            request=request,
+            idempotency_key=idempotency_key,
+            recovery_policy="retry_if_idempotent",
+        )
+
     def list_runs(self):
         listed = []
         for task in self.tasks.list_tasks(task_types=(
             "analysis.statistics", "analysis.fft", "analysis.compare", "artifact.create_report",
+            "dataset.import", "dataset.export",
         )):
             tool = task["task_type"].rsplit(".", 1)[-1]
             if task["task_type"] == "artifact.create_report":
@@ -173,6 +203,10 @@ class AnalysisJobs:
             self.tasks.heartbeat(task["task_id"], attempt, token)
             if task["task_type"] == "artifact.create_report":
                 artifact_id = self._run_report(task, request)
+            elif task["task_type"] == "dataset.import":
+                artifact_id = self._run_import(task, claimed["snapshot"])
+            elif task["task_type"] == "dataset.export":
+                artifact_id = self._run_export(task, claimed["snapshot"])
             else:
                 artifact_id = self._run_analysis(task, request)
             self.tasks.complete(
@@ -247,6 +281,60 @@ class AnalysisJobs:
             }],
             generator={"name": "artifact.create_report", "version": "servobuddy-report/1",
                        "parameters": {"title": request["title"]}},
+            task_id=task["task_id"],
+            analysis_run_id=task.get("analysis_run_id"),
+        )
+        return artifact["artifact_id"]
+
+    def _run_import(self, task, snapshot):
+        result = self.imports.execute_import(snapshot)
+        content = json.dumps(result, allow_nan=False, sort_keys=True).encode()
+        source_refs = [{
+            "type": "import_source", "id": snapshot["source_id"], "version": None,
+            "content_hash": snapshot["content_sha256"],
+        }]
+        if result.get("dataset_id"):
+            source_refs.append({
+                "type": "dataset", "id": result["dataset_id"], "version": None,
+                "content_hash": result.get("manifest_hash"),
+            })
+        artifact = self.artifacts.commit(
+            content=content,
+            artifact_type="table",
+            title=f"import {snapshot['source_id']}",
+            media_type="application/json",
+            source_refs=source_refs,
+            generator={
+                "name": "dataset.import",
+                "version": snapshot.get("adapter_version", "0"),
+                "parameters": {"adapter_name": snapshot.get("adapter_name")},
+            },
+            task_id=task["task_id"],
+            analysis_run_id=task.get("analysis_run_id"),
+        )
+        return artifact["artifact_id"]
+
+    def _run_export(self, task, snapshot):
+        dataset_id = snapshot["dataset_id"]
+        csv_bytes, sidecar_bytes, meta = export_csv_sidecar(self.workbench.store, dataset_id)
+        payload = {
+            "meta": meta,
+            "csv_utf8": csv_bytes.decode("utf-8"),
+            "sidecar": json.loads(sidecar_bytes),
+        }
+        content = json.dumps(payload, allow_nan=False, sort_keys=True).encode()
+        replay = self.workbench.store.open_replay(dataset_id)
+        artifact = self.artifacts.commit(
+            content=content,
+            artifact_type="export",
+            title=f"export {dataset_id}",
+            media_type="application/json",
+            source_refs=[{
+                "type": "dataset", "id": dataset_id, "version": None,
+                "content_hash": replay.manifest["manifest_hash"]["value"],
+            }],
+            generator={"name": "dataset.export", "version": "servobuddy-csv-sidecar/1",
+                       "parameters": {"format": "csv_sidecar"}},
             task_id=task["task_id"],
             analysis_run_id=task.get("analysis_run_id"),
         )

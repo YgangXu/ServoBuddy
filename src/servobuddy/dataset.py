@@ -52,6 +52,19 @@ class DatasetStore:
     def begin(self, stream):
         return DatasetWriter(self, stream)
 
+    def begin_import(self, *, project_id, channels, period_ns, source, t0_ns=0,
+                     clock_domain="import_relative", experiment_run_id=None):
+        return ImportDatasetWriter(
+            self,
+            project_id=project_id,
+            channels=channels,
+            period_ns=period_ns,
+            source=source,
+            t0_ns=t0_ns,
+            clock_domain=clock_domain,
+            experiment_run_id=experiment_run_id,
+        )
+
     def status(self, dataset_id):
         with closing(sqlite3.connect(self.database)) as connection:
             row = connection.execute("SELECT status FROM datasets WHERE id=?", (dataset_id,)).fetchone()
@@ -236,3 +249,117 @@ class DatasetWriter:
                 (manifest["finalized_at"], manifest["manifest_hash"]["value"],
                  manifest["integrity"]["total_bytes"], self.dataset_id),
             )
+
+
+class ImportDatasetWriter:
+    """Write a complete Dataset from imported uniform float32 samples (A0)."""
+
+    def __init__(
+        self, store, *, project_id, channels, period_ns, source, t0_ns=0,
+        clock_domain="import_relative", experiment_run_id=None,
+    ):
+        if source.get("type") != "import" or "provenance" not in source:
+            raise ValueError("Import writer requires source.type=import with provenance")
+        if period_ns < 1:
+            raise ValueError("period_ns must be >= 1")
+        self.store = store
+        self.dataset_id = str(uuid4())
+        self.staging = store.workspace / (self.dataset_id + ".pending")
+        self.destination = store.workspace / self.dataset_id
+        self.first_index = self.next_index = 0
+        self.chunks = []
+        with closing(sqlite3.connect(store.database)) as connection, connection:
+            connection.execute(
+                "INSERT INTO datasets (id, status) VALUES (?, 'pending')", (self.dataset_id,),
+            )
+        (self.staging / "chunks").mkdir(parents=True)
+        self.manifest = {
+            "schema_version": "1.0", "profile_id": "simulator.uniform.float32.v0",
+            "format_version": 0, "dataset_id": self.dataset_id, "project_id": project_id,
+            "experiment_run_id": experiment_run_id or self.dataset_id,
+            "source": source,
+            "created_at": utc_now(),
+            "time_base": {
+                "kind": "monotonic", "unit": "ns", "t0_ns": int(t0_ns),
+                "period_ns": int(period_ns), "clock_domain": clock_domain,
+            },
+            "sampling": {"rate_hz": 1_000_000_000 / period_ns},
+            "channels": [
+                {
+                    "channel_id": channel["channel_id"], "name": channel["name"],
+                    "unit": channel["unit"], "dtype": "float32",
+                    "layout_index": index, "sample_count": 0, "missing_count": 0,
+                    "saturated_count": 0, "decode_error_count": 0, "clock_uncertain_count": 0,
+                }
+                for index, channel in enumerate(channels)
+            ],
+            "storage": {
+                "container": "binary-chunked", "container_layout": "multi_file",
+                "byte_order": "little-endian", "chunk_header_bytes": 48,
+                "chunk_payload_layout": "sample-major:value-f32-quality-u8",
+            },
+            "chunks": self.chunks,
+        }
+        store.fail(self.dataset_id, "recording", None)
+
+    def append_rows(self, rows):
+        """rows: sequence of sequences of (value, quality) in channel layout order."""
+        if not rows:
+            return
+        batch_first = self.next_index
+        normalized = tuple(
+            tuple((0.0 if quality in (1, 3) else float(value), int(quality)) for value, quality in row)
+            for row in rows
+        )
+        index = len(self.chunks)
+        chunk = encode_chunk(index, batch_first, normalized)
+        relative = f"chunks/{index:08d}.bin"
+        write_synced(self.staging / relative, chunk)
+        quality_fields = ("missing_count", "saturated_count", "decode_error_count", "clock_uncertain_count")
+        for row in normalized:
+            for channel, (_, quality) in zip(self.manifest["channels"], row, strict=True):
+                channel["sample_count"] += 1
+                if quality:
+                    channel[quality_fields[quality - 1]] += 1
+        self.chunks.append({
+            "chunk_index": index, "relative_path": relative, "byte_size": len(chunk),
+            "first_sample_index": batch_first, "sample_count": len(normalized),
+            "payload_crc32": decode_chunk(chunk)[4],
+        })
+        self.next_index += len(normalized)
+
+    def finish(self):
+        if self.first_index == self.next_index:
+            raise ValueError("Persisted samples do not cover recording bounds")
+        exclusive_end = self.next_index
+        manifest = self.manifest
+        manifest["finalized_at"] = utc_now()
+        manifest["integrity"] = {
+            "status": "complete", "total_sample_count": exclusive_end - self.first_index,
+            "total_chunk_count": len(self.chunks), "dropped_sample_count": 0,
+            "sequence_error_count": 0, "duplicate_sample_count": 0, "source_restart_count": 0,
+            "integrity_events": [], "total_bytes": sum(chunk["byte_size"] for chunk in self.chunks),
+        }
+        manifest["manifest_hash"] = {"algorithm": "sha256"}
+        manifest["manifest_hash"]["value"] = manifest_hash(manifest)
+        self.store.fail(self.dataset_id, "finalizing", None)
+        validate_complete(manifest, self.staging)
+        write_synced(self.staging / "manifest.json", rfc8785.dumps(manifest))
+        sync_directory(self.staging / "chunks")
+        sync_directory(self.staging)
+        if self.destination.exists():
+            raise FileExistsError(self.destination)
+        self.staging.rename(self.destination)
+        sync_directory(self.destination.parent)
+        with closing(sqlite3.connect(self.store.database)) as connection, connection:
+            connection.execute(
+                """UPDATE datasets SET status='complete', finalized_at=?, manifest_hash=?, total_bytes=?
+                   WHERE id=? AND status='finalizing'""",
+                (manifest["finalized_at"], manifest["manifest_hash"]["value"],
+                 manifest["integrity"]["total_bytes"], self.dataset_id),
+            )
+        return {
+            "dataset_id": self.dataset_id,
+            "manifest_hash": manifest["manifest_hash"]["value"],
+            "total_sample_count": manifest["integrity"]["total_sample_count"],
+        }

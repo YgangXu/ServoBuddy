@@ -53,7 +53,10 @@
       ],
       "properties": {
         "type": {
-          "const": "simulator"
+          "enum": [
+            "simulator",
+            "import"
+          ]
         },
         "source_id": {
           "type": "string",
@@ -62,8 +65,58 @@
         "source_version": {
           "type": "string",
           "minLength": 1
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "content_sha256",
+            "adapter_name",
+            "adapter_version",
+            "mapping_snapshot"
+          ],
+          "properties": {
+            "content_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "adapter_name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "adapter_version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "mapping_snapshot": {
+              "type": "object"
+            },
+            "original_filename": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "import"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "provenance"
+            ]
+          }
+        }
+      ]
     },
     "created_at": {
       "type": "string",
