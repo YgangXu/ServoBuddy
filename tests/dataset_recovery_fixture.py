@@ -89,7 +89,7 @@ def recover(database, destination, dataset_id):
         connection.execute(
             """UPDATE fixture_metadata SET status=?, diagnostic=?
                WHERE dataset_id=? AND status=?""",
-            (row[0] if row[0] == "complete" else status, diagnostic, dataset_id, row[0]),
+            ("corrupt" if row[0] == "complete" else status, diagnostic, dataset_id, row[0]),
         )
 
 

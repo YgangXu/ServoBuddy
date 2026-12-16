@@ -51,3 +51,18 @@ independently. The Dataset prototype also validates a complete uniform
 Manifest, checks the canonical SHA-256 in Python and JavaScript, and
 exercises the file publication boundary with an injected metadata failure.
 See the master document for the full MVP-0 gate.
+
+## TASK-001 local Simulator
+
+Use Python 3.14 from the repository root. The slice shares the pinned
+Dataset Schema and JCS dependencies with the existing checks.
+
+```powershell
+python -m pip install -r tests/requirements.txt
+$env:PYTHONPATH = 'src'
+python -m servobuddy --workspace .workspace/servobuddy
+```
+
+The command prints Monitor frames before, during and after recording,
+then reopens the finalized Dataset and reports its replayed sample count.
+Use one process per workspace while running this local entry point.

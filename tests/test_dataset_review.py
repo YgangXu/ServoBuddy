@@ -275,7 +275,7 @@ publish(database, json.load(sys.stdin), staging, destination, lambda connection:
         (self.destination / self.relative).unlink()
         recover(self.database, self.destination, self.dataset_id)
         self.assertFalse(replayable(self.database, self.dataset_id))
-        self.assertEqual(self.metadata()[0], "complete")
+        self.assertEqual(self.metadata()[0], "corrupt")
         snapshot = self.metadata()
         recover(self.database, self.destination, self.dataset_id)
         self.assertEqual(self.metadata(), snapshot)

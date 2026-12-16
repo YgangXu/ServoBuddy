@@ -7,7 +7,7 @@
 > - 文档版本：V1.9-Review
 > - 修订日期：2026-12-16
 > - 修订性质：基于原上传合订本及审查意见的统一整改
-> - 当前状态：**V1.9-Review / Conditional Pass；当前尚无 Gate 1 正式批准记录；正式开发、模块交付和最终发布分别按 §15.3 的 Gate 1、Gate 2、Gate 3 执行；MVP-0 最终验收通过后按本版准入要求进入 MVP-1 硬件只读观测**
+> - 当前状态：**V1.9-Review / Conditional Pass；Gate 1 已正式批准 TASK-001 开工；正式开发、模块交付和最终发布分别按 §15.3 的 Gate 1、Gate 2、Gate 3 执行；MVP-0 最终验收通过后按本版准入要求进入 MVP-1 硬件只读观测**
 > - 产品决议 D01～D05：保持用户已确认状态，不擅自修改
 >
 > **重要：**本文档中的 `CONFIRMED` 仅用于用户已明确确认的决议；`PROPOSED` 为待评审建议；`VALIDATE` 为必须通过原型/测试验证的事项；`ACCEPTED` 只能在评审记录和验收证据齐备后使用。本文不会把尚未验证的性能数字或技术选型伪装成已冻结事实。
@@ -881,7 +881,7 @@ Dataset 状态：
 - `corrupt`：发现已写数据的 Header、长度、CRC、Manifest Hash 等结构性损坏。
 - `archived`：已完成或不完整的数据集被逻辑归档；归档不改变原始数据内容。
 
-允许的异常迁移：`pending -> incomplete`、`recording -> incomplete`、`finalizing -> incomplete|corrupt`；`complete|incomplete|corrupt -> archived`。终态不得回退为 recording。MVP-0 不支持从 incomplete 自动续录。
+允许的异常迁移：`pending -> incomplete`、`recording -> incomplete`、`finalizing -> incomplete|corrupt`；`complete|incomplete|corrupt -> archived`。启动恢复确认已完成 Dataset 的关键文件缺失或完整性校验失败时，允许 `complete -> corrupt`，记录诊断并禁止回放，保留文件与引用。终态不得回退为 recording。MVP-0 不支持从 incomplete 自动续录。
 
 写入与 Finalize：
 1. 创建 Dataset 数据库记录，初始状态为 `pending`，分配临时目录。
@@ -2732,6 +2732,28 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 分别记录产品范围批准、架构设计批准及工程验证证据。Gate 1 须有正式评审记录，列明批准人、日期、基线提交、证据和允许开始的范围；获批后方可正式编码。在此之前仅开展工程准备、契约原型和测试夹具。Gate 1 的批准不替代模块验收、技术决策批准或发布批准。
 
 Gate 1 获批后，TASK-001 是首个正式纵向切片：Simulator → DataSource → Batch Validator → Stream → Monitor / Recording → Dataset Writer → Dataset Replay。沿用既有契约与扩展边界。完整 AI、Workspace、Artifact 和 Task Center 在对应模块交付。
+
+#### Gate 1 正式评审记录
+
+评审基线为 `task-000-engineering-prep` 的 `e1030e0283cba5380bb329d6b26b281c549ff062`。批准日期为 2026-12-16（Asia/Shanghai）。产品批准由项目负责人在本轮确认；架构批准由项目负责人在本轮确认，未提供姓名。获准范围为 TASK-001。现有 D01～D05 确认记录继续有效。
+
+工程证据来自 [该基线的 CI 运行](https://github.com/YgangXu/ServoBuddy/actions/runs/49738016575)。Windows 和 Ubuntu 各通过 34 项 Python 测试，无跳过。Node.js Manifest/JCS 校验和 Python 编译检查均通过。证据范围为现有工程和离线原型。
+
+| Gate 1 项 | 主文档与设计结论 | 已有证据和本项判断 | 待批准事项或后续验收 |
+|---|---|---|---|
+| 1. 产品范围与 P0 | §1.2～1.4、§2.2、§2.4。MVP-0 以模拟器闭环为先，P0 范围和验收场景已列明。 | D01～D05 已确认；MVP-0 范围与 P0 的本轮批准待记录。 | 产品负责人批准现有范围、P0 和 TASK-001 作为首个切片。 |
+| 2. 架构边界 | §3.1～3.6、§4.2～4.3。模块化单体、应用边界和权威写入方已定义；采集、持久化与显示分离。 | `tests/data_engine_fixture.py` 提供队列隔离和独立生命周期的原型证据；正式模块尚未验证。 | 架构评审确认依赖方向、数据所有权和首切片分层。静态边界和实际隔离留 Gate 2，ID 策略按 Q06 管理。 |
+| 3. 核心数据契约 | §5.2、§8.2～8.5。统一 RawSampleBatch、连续全局序号、Stream 与 Recording 独立、Dataset 校验后发布。 | `tests/test_data_engine_fixture.py` 的 `SB-M0-ENG-001、003、005、006` 及 `tests/test_dataset_review.py` 的丢尾拒绝用例已通过。设计可评审，首切片边界待确认。 | 架构评审确认录制开始与结束边界、停止录制时采集行为及 §5.2／§8.4.4 的恢复状态解释。真实写盘、运行时背压、完整回放在 Gate 2 验收。 |
+| 4. Dataset / Binary 原型 | §5.2、§5.11。采用既有 Dataset Minimal Profile、48 字节小端 Header、sample-major、CRC-32/ISO-HDLC 和 JCS Hash。 | `contracts/dataset-minimal.schema.json`、`tests/fixtures/` 固定向量及 `SB-M0-DATA-001、003～006、008` 已验证，满足本项原型证据。 | 无须重复运行；容器性能、正式持久化及恢复按各自关闭条件验收。 |
+| 5. 不支持的采样输入 | §5.2、§8.2、§15.1 Q09。MVP-0 拒绝异步、多速率和多时钟输入。 | `tests/test_dataset_prototype.py` 的 `SB-M0-DATA-002` 已验证 `DATASET_PROFILE_UNSUPPORTED`，满足本项。 | 正式 Adapter 和 API 的拒绝映射在 Gate 2 验收。 |
+| 6. 执行与结果契约 | §5.4、§5.7～5.9、§5.12。Task 与 Attempt/Lease、Artifact 生命周期和不可变性、Event/Outbox 及统一 Error 边界已定义。 | 主文档提供模型和规则；生产实现及完整故障验证尚未完成。本项可进入设计评审。 | 架构评审确认现有核心模型；机器可校验契约和 Task/Artifact/Outbox 故障测试在适用 Gate 2 验收。 |
+| 7. 本地安全与 L3 | §6.1～6.4、§14 ADR-110。默认本机访问、资源级授权和 L3 禁用原则明确。 | Dataset 路径穿越和符号链接用例通过；Bootstrap、Session、Origin/CSRF、SSE 等 API 机制尚无实现证据。本项可进入原则评审。 | 架构评审确认首切片的本地信任边界。完整 API 安全测试及 ADR-110 的关闭证据按 Gate 2／3 办理。 |
+| 8. 工程与技术适用范围 | §13、§14、§15.1 Q17。现有服务骨架、契约目录和跨平台 CI 可作为首切片工程起点。 | `.github/workflows/check.yml` 的 Python 3.14／Node.js 24 验证环境已通过双平台检查；这是测试工具链证据。 | 架构评审明确 TASK-001 可采用的运行时、依赖及本地入口范围。Q17 和候选 ADR 保持原状态并按各自条件审批。 |
+
+- **产品批准**：批准 §1 MVP-0 范围、§2 P0 需求及 TASK-001 首切片。
+- **架构批准**：批准本地 Web + 本地服务和模块化单体；Data Engine 拥有接入、校验与分发，Dataset 拥有持久化、Finalize 和读取。Stream 与 Recording 独立，Monitor 无需录制，L3 禁用。Task、Artifact、Event、Error 的实现验证留 Gate 2。
+- **工程证据与首切片执行约定**：采用上列双平台证据。正式运行时为 Python 3.14，复用现有锁定的 JSON Schema 和 JCS 依赖，本地入口为 `python -m servobuddy`。该选择限于 TASK-001，不关闭 Q17 的其他选型。录制以独立观察到的起始序号及排他结束序号为准；停止录制不停止 Stream。恢复损坏规则按 §5.2 与 §8.4.4 执行。
+- **结论**：Gate 1 已批准 TASK-001 开工。Gate 2、Gate 3 和各 ADR 按原要求验收。上表保留为评审时的证据与审批事项快照。
 
 ### Gate 2：模块级开发验收
 
