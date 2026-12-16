@@ -1,4 +1,4 @@
-"""A2 STFT/SNR additions, A5 comparison, workflow chain and rerun (SB-M0-ANL-008, 013..015, 017)."""
+"""A2 STFT/SNR, A5 comparison, workflow chain and rerun (SB-M0-ANL-001, 008, 012, 014, 015, 017)."""
 
 import json
 import math
@@ -64,7 +64,7 @@ class SpectralAdditions(unittest.TestCase):
 
 
 class WorkbenchTools(unittest.TestCase):
-    """SB-M0-ANL-011/013/014 through the workbench application contract."""
+    """SB-M0-ANL-012/014 and §7.12.2 transient tool through the workbench contract."""
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -128,7 +128,7 @@ class WorkbenchTools(unittest.TestCase):
 
 
 class WorkflowAndRerun(unittest.TestCase):
-    """SB-M0-ANL-015 workflow chain and SB-M0-ANL-017 invalid input via Task Engine."""
+    """SB-M0-ANL-015 workflow, SB-M0-ANL-001 rerun and SB-M0-ANL-017 invalid input via Task Engine."""
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

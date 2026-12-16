@@ -176,7 +176,16 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await page.getByText(/工作流节点 2 · statistics/).waitFor();
     await shot("05-workflow");
     assert.equal(await page.locator("#analysis-notice").textContent(), "");
-    await page.waitForTimeout(500);
+
+    // SB-M0-ANL-016 layout restore: collapsed/expanded panels and tool survive a reload
+    await click(page.getByText("来源追溯", {exact: true}));
+    await page.waitForFunction(() => localStorage.getItem("servobuddy.layout.provenance") === "0");
+    await page.reload();
+    await page.getByText("本地服务在线").waitFor();
+    assert.equal(await page.locator("details[data-persist=workflow]").evaluate(element => element.open), true);
+    assert.equal(await page.locator("details[data-persist=provenance]").evaluate(element => element.open), false);
+    assert.equal(await page.locator("#tool").inputValue(), "statistics");
+    await page.waitForTimeout(300);
     assert.deepEqual(errors, []);
   } finally {
     if (context) await context.close();

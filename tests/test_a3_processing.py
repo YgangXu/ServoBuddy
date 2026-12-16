@@ -1,4 +1,4 @@
-"""A3 signal processing: SB-M0-ANL-009..012 and derived Dataset contract."""
+"""A3 signal processing: SB-M0-ANL-009..013 and the Derived Dataset contract."""
 
 import math
 import sys
@@ -133,7 +133,7 @@ class FilterVectors(unittest.TestCase):
 
 
 class ResampleAndCorrelation(unittest.TestCase):
-    """SB-M0-ANL-012 resampling and SB-M0-ANL-011 correlation lag sign."""
+    """SB-M0-ANL-013 resampling and SB-M0-ANL-012 correlation lag sign."""
 
     def test_decimate_keeps_passband_and_upsample_interpolates(self):
         values = [math.sin(math.tau * 5 * index / RATE) for index in range(1000)]
@@ -156,7 +156,7 @@ class ResampleAndCorrelation(unittest.TestCase):
 
 
 class StepMetrics(unittest.TestCase):
-    """SB-M0-ANL-011 transient characteristics on an analytic first-order step."""
+    """§7.12.2 transient measurement on an analytic first-order step."""
 
     def test_first_order_step(self):
         dt, tau = 1e-4, 0.01
