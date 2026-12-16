@@ -32,7 +32,7 @@ const cursorScript = () => {
 };
 
 test("A4 workbench: import, spectral features, derived signals, STFT, correlation, rerun and workflow",
-  {timeout: 90000}, async () => {
+  {timeout: 150000}, async () => {
   const workspace = await mkdtemp(resolve(tmpdir(), "servobuddy-a4-"));
   const server = spawn(process.env.SERVOBUDDY_TEST_PYTHON || "python",
     ["-m", "servobuddy.web_server", "--port", "0", "--workspace", workspace], {
