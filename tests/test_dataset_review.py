@@ -284,6 +284,7 @@ publish(database, json.load(sys.stdin), staging, destination, lambda connection:
         from dataset_recovery_fixture import orphan_directories
 
         create_finalizing_row(self.database, self.manifest)
+        self.chunk_file.unlink()
         orphan = self.root / "orphan"
         orphan.mkdir()
         for state in ("pending", "recording"):
@@ -293,6 +294,7 @@ publish(database, json.load(sys.stdin), staging, destination, lambda connection:
             self.assertEqual(self.metadata()[:4], ("incomplete", None, None, None))
         self.assertEqual(orphan_directories(self.root, {self.staging.name}), ["orphan"])
         self.assertTrue(orphan.is_dir())
+        self.assertFalse((self.staging / "manifest.json").exists())
 
     def test_sb_m0_data_001_multichannel_multichunk_and_sequence_errors(self):
         from dataset_prototype import encode_chunk
@@ -306,22 +308,37 @@ publish(database, json.load(sys.stdin), staging, destination, lambda connection:
         chunks.append(deepcopy(chunks[0]))
         chunks[1]["relative_path"] = "chunks/second.bin"
         rows = [[(1.0, 0), (2.0, 0)], [(3.0, 0), (0.0, 3)]]
+        start = 42
         for index, entry in enumerate(chunks):
-            chunk = encode_chunk(index, index, [rows[index]])
+            chunk = encode_chunk(index, start + index, [rows[index]])
             (self.staging / entry["relative_path"]).write_bytes(chunk)
             self.assertEqual(decode_chunk(chunk)[-1], rows[index])
-            entry.update(chunk_index=index, first_sample_index=index, byte_size=len(chunk),
+            entry.update(chunk_index=index, first_sample_index=start + index, byte_size=len(chunk),
                          payload_crc32=decode_chunk(chunk)[4])
         self.manifest["integrity"].update(total_chunk_count=2, total_sample_count=2,
                                          total_bytes=sum(entry["byte_size"] for entry in chunks))
         self.rehash()
         validate_complete(self.manifest, self.staging)
-        for first_index in (0, 2):
+        for first_index in (start, start + 2):
             (self.staging / chunks[1]["relative_path"]).write_bytes(
                 encode_chunk(1, first_index, [rows[1]]),
             )
             with self.assertRaisesRegex(ValueError, "Chunk metadata mismatch"):
                 validate_complete(self.manifest, self.staging)
+        from dataset_prototype import finalize_fixture
+        (self.staging / chunks[1]["relative_path"]).write_bytes(encode_chunk(1, start + 1, [rows[1]]))
+        with self.assertRaisesRegex(ValueError, "recording bounds"):
+            finalize_fixture(
+                self.manifest, self.staging, self.destination, self.fail,
+                recording_bounds=(start - 1, start + 2),
+            )
+        completed = []
+        finalize_fixture(
+            self.manifest, self.staging, self.destination, completed.append,
+            recording_bounds=(start, start + 2),
+        )
+        self.assertEqual(completed, [self.manifest])
+        validate_complete(self.manifest, self.destination)
 
     def test_sb_m0_data_005_manifest_schema_errors(self):
         original = deepcopy(self.manifest)
@@ -338,3 +355,12 @@ publish(database, json.load(sys.stdin), staging, destination, lambda connection:
         self.rehash()
         with self.assertRaisesRegex(ValueError, "before creation"):
             validate_manifest(self.manifest)
+
+
+    def test_sb_m0_data_005_jcs_safe_integer_boundary(self):
+        self.manifest["time_base"]["t0_ns"] = (1 << 53) - 1
+        self.rehash()
+        validate_manifest(self.manifest)
+        self.manifest["time_base"]["t0_ns"] += 1
+        with self.assertRaisesRegex(ValueError, "JCS safe range"):
+            manifest_hash(self.manifest)

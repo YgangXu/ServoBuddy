@@ -83,7 +83,11 @@ def decode_chunk(chunk):
 def manifest_hash(manifest):
     hash_input = dict(manifest)
     hash_input["manifest_hash"] = {"algorithm": manifest["manifest_hash"]["algorithm"]}
-    return hashlib.sha256(rfc8785.dumps(hash_input)).hexdigest()
+    try:
+        canonical = rfc8785.dumps(hash_input)
+    except rfc8785.IntegerDomainError as exc:
+        raise ValueError("Manifest integer exceeds JCS safe range") from exc
+    return hashlib.sha256(canonical).hexdigest()
 
 
 def _contained_file(directory, relative):
@@ -153,6 +157,7 @@ def validate_complete(manifest, directory, *, max_chunk_bytes=8 * 1024 * 1024):
         raise ValueError("Duplicate channel")
     counts = [[0] * 5 for _ in channels]
     paths = set()
+    first_sample_index = manifest["chunks"][0]["first_sample_index"]
     total_samples = total_bytes = 0
     for index, entry in enumerate(manifest["chunks"]):
         path = _contained_file(directory, entry["relative_path"])
@@ -164,10 +169,11 @@ def validate_complete(manifest, directory, *, max_chunk_bytes=8 * 1024 * 1024):
         if len(chunk) > max_chunk_bytes:
             raise ValueError("Chunk exceeds fixture read limit")
         actual_index, first, count, width, crc, samples = decode_chunk(chunk)
+        expected_first = first_sample_index + total_samples
         if (actual_index, first, count, width, crc, len(chunk)) != (
-            index, total_samples, entry["sample_count"], len(channels),
+            index, expected_first, entry["sample_count"], len(channels),
             entry["payload_crc32"], entry["byte_size"],
-        ) or (entry["chunk_index"], entry["first_sample_index"]) != (index, total_samples):
+        ) or (entry["chunk_index"], entry["first_sample_index"]) != (index, expected_first):
             raise ValueError("Chunk metadata mismatch")
         for position, (_, quality) in enumerate(samples):
             counts[position % width][quality] += 1
