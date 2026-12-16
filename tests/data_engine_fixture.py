@@ -67,7 +67,7 @@ class Stream:
         self.recording = deque()
         self.recording_capacity = recording_capacity
         self.recording_high_water = 0
-        self.recording_status = "recording"
+        self.recording_status = "idle"
         self.recording_rejected_samples = 0
         self.monitors = []
         self.events = []
@@ -78,9 +78,22 @@ class Stream:
         self.state = "streaming"
 
     def stop(self):
-        self.state = "stopped"
         if self.recording_status == "recording":
-            self.recording_status = "stopped"
+            self.stop_recording()
+        self.state = "stopped"
+
+    def start_recording(self):
+        if self.state != "streaming" or self.recording_status == "recording":
+            raise ValueError("RECORDING_STATE_CONFLICT")
+        self.recording = deque()
+        self.recording_high_water = 0
+        self.recording_rejected_samples = 0
+        self.recording_status = "recording"
+
+    def stop_recording(self):
+        if self.recording_status != "recording":
+            raise ValueError("RECORDING_STATE_CONFLICT")
+        self.recording_status = "stopped"
 
     def subscribe(self, capacity):
         if capacity <= 0:

@@ -14,6 +14,7 @@ class DataEngineFixtureTests(unittest.TestCase):
         return self.source.batch(self.stream.id, first, 2)
 
     def test_sb_m0_eng_001_batches_are_validated_before_fanout(self):
+        self.stream.start_recording()
         monitor = self.stream.subscribe(1)
         original = self.batch()
         self.stream.submit(original)
@@ -33,6 +34,7 @@ class DataEngineFixtureTests(unittest.TestCase):
         self.assertEqual(monitor.latest(), (1, 1100, ("speed", "current"), (1.0, -1.0), (0, 0)))
 
     def test_sb_m0_eng_003_display_isolation_and_recording_overflow(self):
+        self.stream.start_recording()
         slow = self.stream.subscribe(1)
         other = self.stream.subscribe(3)
         for first in (0, 2, 4):
@@ -65,3 +67,27 @@ class DataEngineFixtureTests(unittest.TestCase):
         self.assertEqual(monitor.received, 1)
         with self.assertRaisesRegex(ValueError, "BATCH_SOURCE_MISMATCH"):
             replacement.submit(self.batch(2))
+
+
+    def test_sb_m0_eng_006_recording_has_independent_lifecycle(self):
+        monitor = self.stream.subscribe(1)
+        self.stream.submit(self.batch())
+        self.assertEqual(monitor.latest()[0], 1)
+        self.assertEqual(self.stream.recording_status, "idle")
+        self.assertFalse(self.stream.recording)
+
+        self.stream.start_recording()
+        self.stream.submit(self.batch(2))
+        self.stream.stop_recording()
+        self.assertEqual(self.stream.state, "streaming")
+        self.assertFalse(monitor.stopped)
+        self.stream.submit(self.batch(4))
+        self.assertEqual(monitor.latest()[0], 5)
+        self.assertEqual([batch.first_sample_index for batch in self.stream.recording], [2])
+
+        self.stream.start_recording()
+        self.stream.submit(self.batch(6))
+        self.stream.stop()
+        self.assertTrue(monitor.stopped)
+        self.assertEqual(self.stream.recording_status, "stopped")
+        self.assertEqual([batch.first_sample_index for batch in self.stream.recording], [6])
