@@ -3,7 +3,7 @@
 import {mountTaskCenter} from "/task-center.js";
 import {bindRunnable, command, request, runTask} from "./api.js";
 import {
-  bindOverviewChange, bindRowLoader, closeCharts, drawStft, fitAll, overview, waveform,
+  bindOverviewChange, bindRowLoader, closeCharts, compared, drawStft, fitAll, overview, waveform,
 } from "./charts.js";
 import {bindImportHandlers, mountImportDialog} from "./import.js";
 import {mountLayout, showBottomTab} from "./layout.js";
@@ -71,13 +71,13 @@ async function loadRows(first) {
   $("next-rows").disabled = state.rowStart + 12 >= state.inspection.end;
 }
 
-async function fetchEnvelope(channelId, start, count, stamp) {
+async function fetchEnvelope(datasetId, channelId, start, count, stamp) {
   const pages = [];
   for (let offset = 0; offset < count; offset += SAMPLE_PAGE) pages.push(offset);
   const buffers = [];
   for (let i = 0; i < pages.length; i += 8) {
     buffers.push(...await Promise.all(pages.slice(i, i + 8).map(offset => request(
-      `${datasetPath(state.inspection.dataset_id)}/samples?from_sample_index=${start + offset}` +
+      `${datasetPath(datasetId)}/samples?from_sample_index=${start + offset}` +
       `&sample_count=${Math.min(SAMPLE_PAGE, count - offset)}&channel_ids=${channelId}`,
       {binary: true},
     ))));
@@ -121,7 +121,7 @@ async function drawOverview() {
     const index = state.inspection.channels.indexOf(channel);
     const color = state.channelColors.get(channel.channel_id) || colorFor(index);
     state.channelColors.set(channel.channel_id, color);
-    const points = await fetchEnvelope(channel.channel_id, start, count, stamp);
+    const points = await fetchEnvelope(state.inspection.dataset_id, channel.channel_id, start, count, stamp);
     if (!points) return;
     series.push({color, points, name: channel.name});
   }
@@ -152,9 +152,76 @@ async function drawOverview() {
   syncRange();
 }
 
+function frameFor(item, start, count, pointsLength) {
+  const {t0_ns: t0, period_ns: period} = item.time_base;
+  return {
+    first_sample_index: start,
+    last_sample_index: start + count - 1,
+    time_start_ns: t0 + start * period,
+    time_end_ns: t0 + (start + count - 1) * period,
+    decimation: {method: "min_max_envelope", source_samples: count, display_points: pointsLength},
+  };
+}
+
+/** When a derived dataset is opened: row 1 = parent/original, row 2 = derived. */
+async function showDerivedPair(derivedChannel) {
+  const derivation = state.inspection.source?.derivation;
+  const ref = derivation?.source_refs?.[0];
+  state.channel = derivedChannel;
+  state.selectedIds = new Set([derivedChannel.channel_id]);
+  state.generation++;
+  clearResult();
+  showInspection();
+  await loadRows(state.inspection.first);
+  if (!ref) {
+    await drawOverview();
+    return;
+  }
+  const stamp = state.generation;
+  const parent = await request(`${datasetPath(ref.dataset_id)}/inspection`);
+  const parentChannel = parent.channels.find(item => item.channel_id === ref.channel_id) || parent.channels[0];
+  const parentStart = parent.first;
+  const parentCount = Math.min(65536, parent.end - parent.first);
+  const derivedStart = state.inspection.first;
+  const derivedCount = Math.min(65536, state.inspection.end - state.inspection.first);
+  const [parentPoints, derivedPoints] = await Promise.all([
+    fetchEnvelope(parent.dataset_id, parentChannel.channel_id, parentStart, parentCount, stamp),
+    fetchEnvelope(state.inspection.dataset_id, derivedChannel.channel_id, derivedStart, derivedCount, stamp),
+  ]);
+  if (stamp !== state.generation || !parentPoints || !derivedPoints) return;
+  const parentFrame = frameFor(parent, parentStart, parentCount, parentPoints.length);
+  const derivedFrame = frameFor(state.inspection, derivedStart, derivedCount, derivedPoints.length);
+  state.primaryPeriod = parent.time_base.period_ns;
+  state.waveformOffset = 0;
+  waveform.cursor = null;
+  waveform.fit();
+  waveform.update(parentFrame, [{color: colorFor(0), points: parentPoints}]);
+  overview.update(parentFrame, [{color: colorFor(0), points: parentPoints}], null);
+  compared.cursor = null;
+  compared.fit();
+  compared.update(derivedFrame, [{color: colorFor(2), points: derivedPoints}]);
+  $("comparison-chart").hidden = false;
+  $("analysis-empty").hidden = true;
+  const op = derivation.operation || "处理";
+  text("waveform-title", `原始 · ${parentChannel.name} (${unitLabel(parentChannel.unit)})`);
+  text("axes-note", "样本时间 · ms · 上排=来源，下排=当前派生");
+  text("comparison-title", `处理结果 · ${op} · ${derivedChannel.name} (${unitLabel(derivedChannel.unit)})`);
+  text("comparison-note", "正在查看派生数据集；分析将作用于该派生");
+  $("first").min = state.inspection.first;
+  $("first").max = state.inspection.end - 1;
+  $("first").value = state.inspection.first;
+  $("count").value = Math.min(toolLimit(), state.inspection.end - state.inspection.first);
+  syncRange();
+}
+
 async function showChannel(nextChannel) {
+  const derived = state.inspection?.source?.type === "derived";
   state.channel = nextChannel;
   state.selectedIds.add(nextChannel.channel_id);
+  if (derived) {
+    await showDerivedPair(nextChannel);
+    return;
+  }
   state.generation++;
   clearResult();
   showInspection();
@@ -200,7 +267,8 @@ async function openDataset(id, channelId) {
   $("count").value = Math.min(toolLimit(), state.inspection.end - state.inspection.first);
   $("compare-dataset").value = id;
   await updateComparison();
-  await showChannel(primary);
+  if (state.inspection.source?.type === "derived") await showDerivedPair(primary);
+  else await showChannel(primary);
   renderRuns();
   setRunnable();
   showBottomTab("info");

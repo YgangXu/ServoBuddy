@@ -130,7 +130,7 @@ function currentHint(tool = $("tool").value) {
       add: "相加", subtract: "相减", multiply: "相乘", divide: "相除",
       normalize: "归一化", decimate: "降采样", upsample: "升采样", time_shift: "时间平移",
     };
-    return `当前：处理 · ${labels[op] || op} · 再点同一按钮取消，或点「运行」执行`;
+    return `当前：处理 · ${labels[op] || op} · 点「运行」后上排原始、下排结果`;
   }
   return `当前：${TOOL_LABEL[tool] || tool} · 再点同一按钮取消，或点「运行」执行`;
 }
@@ -180,12 +180,8 @@ export function selectTool(tool) {
 }
 
 export function selectOperation(operation) {
-  // Second click on the same processing op clears selection.
-  if ($("tool").value === "transform" && $("operation").value === operation) {
-    $("tool").value = DEFAULT_TOOL;
-    updateToolPanels();
-    return;
-  }
+  // Processing ops stay selected on re-click (switching ops just changes the choice).
+  // Execution always requires 运行 — avoids hiding the process preview by accident.
   $("operation").value = operation;
   $("operation-parameters").value = JSON.stringify(OPERATION_TEMPLATES[operation] || {}, null, 1);
   $("tool").value = "transform";
