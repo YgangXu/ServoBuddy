@@ -4,10 +4,10 @@
 > **本文档是 ServoBuddy 当前唯一受维护的产品与软件设计基线。**
 > 后续 PRD、SDD、DDD、ADR、TDD 内容均在本文件内维护，不再拆分生成其他独立设计文档。
 >
-> - 文档版本：V1.11-Review（A1 实现状态见修订记录 V1.10-A1）
+> - 文档版本：V1.11-Review（A1 实现状态见修订记录 V1.10-A1；A0 范围批准见 §15.3）
 > - 修订日期：2026-12-16
 > - 修订性质：在 V1.10 基线上增加外部数据导入与标准化 A0，明确异构文件解析、结构映射、数据质量验证、原始来源追溯及与 Dataset/Analysis 的边界；并冻结 A0 实施决议（见 §7.11.1.0）；A1 数值核心已有实现证据，不宣称 A2～A5 完成
-> - 当前状态：**V1.11-Review / Conditional Pass；既有 Gate 1 批准范围仍为 TASK-001；A1 模块级证据见 §10.3；A0 实施决议已写入 §7.11.1.0，正式编码仍须在 §15.3 记录 A0 范围批准；模块交付和最终发布分别按 Gate 2、Gate 3 执行**
+> - 当前状态：**V1.11-Review / Conditional Pass；既有 Gate 1 批准范围仍为 TASK-001；A1 模块级证据见 §10.3；A0 首刀（CSV/TXT/XLSX）范围批准已记入 §15.3，允许按 §7.11.1.0 开工；模块交付和最终发布分别按 Gate 2、Gate 3 执行**
 > - 产品决议 D01～D05：保持用户已确认状态，不擅自修改
 >
 > **重要：**本文档中的 `CONFIRMED` 仅用于用户已明确确认的决议；`PROPOSED` 为待评审建议；`VALIDATE` 为必须通过原型/测试验证的事项；`ACCEPTED` 只能在评审记录和验收证据齐备后使用。本文不会把尚未验证的性能数字或技术选型伪装成已冻结事实。
@@ -81,6 +81,7 @@
 | V1.10-A1 | 2026-12-16 | 记录 A1 实现状态：Dataset Query Port、Signal Reference、quality_policy、时域统计（含 median/skewness/kurtosis_excess 与显式 variance_mode）、AnalysisResult metric_entries；固定向量测试 SB-M0-ANL-002/004/017；未宣称 A2～A5 完成 |
 | V1.11-Review | 2026-12-16 | 新增 Data Import & Normalization A0：定义文件 Adapter、结构识别、导入预览与人工映射、单位/时间轴校验、原始来源追溯、标准 Dataset 生成条件及异步/多速率边界；增加需求、模块契约和测试门禁 |
 | V1.11-A0-Decisions | 2026-12-16 | 冻结 A0 实施决议：首刀 CSV/TXT/XLSX；复用 uniform float32 Profile + `source.type=import`；均匀容差；`dataset.import` Task；精度/单位/缺失值/时间默认策略；MAT/NPY 顺延 A0.1 |
+| V1.11-A0-Gate | 2026-12-16 | §15.3 记录 A0 首刀范围批准（产品/架构）；获准按 §7.11.1.0 正式编码 CSV/TXT/XLSX；不含 A0.1；Gate 2 仍须 SB-M0-IMP-* 证据 |
 
 ---
 
@@ -127,7 +128,7 @@ ServoBuddy 是面向伺服控制研发的通用工程平台，产品交互为 **
 
 现阶段暂停 AI Chat / Agent 的新增业务功能开发，不删除其 MVP-0 产品需求、契约或最终验收要求。当前优先完成 Data Engine / Dataset / Monitor 的可靠性，并将基础 Analysis Service 与 Analysis Workbench 作为紧随其后的重点开发方向。AI Provider、Agent 工作流和报告自动生成待基础分析能力稳定后再推进；不得为等待 AI 而阻塞独立的分析模块开发。
 
-基础分析相关能力按 A0～A5 分阶段交付：A0 外部数据导入与标准化（决议见 §7.11.1.0）是吃外部文件时的前置能力；已有 Simulator Dataset 的 A1 可不阻塞于 A0 编码完成。顺序上优先合入/稳定 A1，随后批准并实施 A0 首刀，再进入 A2。A0 不因写入文档而自动取得编码批准；实施前须在 §15.3 记录范围批准。
+基础分析相关能力按 A0～A5 分阶段交付：A0 外部数据导入与标准化（决议见 §7.11.1.0）是吃外部文件时的前置能力；已有 Simulator Dataset 的 A1 可不阻塞于 A0 编码完成。顺序上优先合入/稳定 A1，随后批准并实施 A0 首刀，再进入 A2。A0 首刀范围批准已记入 §15.3（V1.11-A0-Gate）；Gate 2 仍须 SB-M0-IMP-* 证据。
 
 **MVP-0 明确不做：**
 
@@ -1770,7 +1771,7 @@ Data Import 位于外部文件与 Dataset/Analysis 之间，是独立的导入�
 
 ### 7.11.1.0 A0 实施决议（已冻结）
 
-下列决议用于收敛实现，避免过度防御导致无法开工。正式编码前仍须在 §15.3 记录 A0 范围批准；**不改变 D01～D05，不修改 Binary Chunk v0 / quality code 枚举。**
+下列决议用于收敛实现，避免过度防御导致无法开工。A0 首刀范围批准见 §15.3（V1.11-A0-Gate）；**不改变 D01～D05，不修改 Binary Chunk v0 / quality code 枚举。**
 
 | # | 议题 | 决议 |
 |---|---|---|
@@ -2905,7 +2906,7 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | Q19 | Workspace Layout 的本地存储与多 Workspace 策略 | 前端工作区 | MVP-0 先按 Workspace ID 保存单份版本化 Layout | 重启恢复、布局迁移和并发保存测试 |
 | Q20 | 高频 Renderer 最终技术组合 | Monitor UI | 保留 Canvas/WebGL/ECharts 候选，不在未测前冻结 | 同一固定负载的帧率、交互延迟、内存和尖峰保真基准 |
 | Q21 | Chat / Monitor 默认空间布局与断点策略 | UI 体验 | 提供默认布局原型，允许用户调整，不冻结像素级尺寸 | 桌面目标分辨率原型评审和可用性测试 |
-| Q22 | A0 范围批准 | Data Import / Analysis A0 | 实施决议已冻结于 §7.11.1.0（首刀 CSV/TXT/XLSX；MAT/NPY→A0.1）。关闭条件：§15.3 记录产品/架构批准 + 真实样本矩阵 + Adapter/安全测试 | 批准记录与 SB-M0-IMP-* 证据 |
+| Q22 | A0 范围批准 | Data Import / Analysis A0 | **范围批准已关闭（V1.11-A0-Gate）**：§15.3 已记录产品/架构批准，允许按 §7.11.1.0 编码 CSV/TXT/XLSX。样本矩阵与 SB-M0-IMP-* Adapter/安全测试仍为 Gate 2 关闭条件 | Gate 2：SB-M0-IMP-* 证据；A0.1 另批 |
 
 ## 15.2 P0 关闭矩阵
 
@@ -2961,6 +2962,22 @@ Gate 1 获批后，TASK-001 是首个正式纵向切片：Simulator → DataSour
 - **架构批准**：批准本地 Web + 本地服务和模块化单体；Data Engine 拥有接入、校验与分发，Dataset 拥有持久化、Finalize 和读取。Stream 与 Recording 独立，Monitor 无需录制，L3 禁用。Task、Artifact、Event、Error 的实现验证留 Gate 2。
 - **工程证据与首切片执行约定**：采用上列双平台证据。正式运行时为 Python 3.14，复用现有锁定的 JSON Schema 和 JCS 依赖，本地入口为 `python -m servobuddy`。该选择限于 TASK-001，不关闭 Q17 的其他选型。录制以独立观察到的起始序号及排他结束序号为准；停止录制不停止 Stream。恢复损坏规则按 §5.2 与 §8.4.4 执行。
 - **结论**：Gate 1 已批准 TASK-001 开工。Gate 2、Gate 3 和各 ADR 按原要求验收。上表保留为评审时的证据与审批事项快照。
+
+#### A0 范围批准正式评审记录
+
+批准日期为 2026-12-16（Asia/Shanghai）。产品负责人在本轮以「批A0开工」明确批准 A0 首刀正式编码；架构批准同轮确认，未提供姓名。评审基线为合入 A1 后的 `task-003-analysis-workbench` 提交 `004629b`。既有 D01～D05 与 Gate 1（TASK-001）记录继续有效。
+
+| A0 项 | 主文档与设计结论 | 本轮判断 |
+|---|---|---|
+| 1. 范围与决议 | §7.11.1.0～7.11.1.5；首刀 CSV/TXT + XLSX；MAT/NPY→A0.1 | 批准按冻结决议编码；不扩大格式矩阵 |
+| 2. Dataset 身份 | 复用 `simulator.uniform.float32.v0`；`source.type=import` + provenance；不新开 Profile | 批准；Schema 与 Writer 同步扩展 |
+| 3. 执行边界 | Probe/Preview/Map 同步；Commit=`dataset.import` Task；禁止插值/静默重采样/执行宏 | 批准；Worker 类型登记 `dataset.import`（及往返所需 `dataset.export`） |
+| 4. 与 A1 关系 | A1 已有模块级证据（§10.3）；A0 不回滚 A1 | 批准并行：A0 吃外部文件；A1 继续消费 complete Dataset |
+| 5. Gate 边界 | 本记录仅授权开工，不代替 Gate 2 | SB-M0-IMP-001～008 与真实样本矩阵留 Gate 2 |
+
+- **产品批准**：批准 A0 首刀（CSV/TXT/XLSX）按 §7.11.1.0 实施；不含 A0.1 与更后 Adapter。
+- **架构批准**：批准 Import → 标准 Dataset（`source.type=import`）边界；A1+ 只消费 complete Dataset；L3 与 D01～D05 不变。
+- **结论**：A0 首刀允许正式编码。模块合并前须通过适用 SB-M0-IMP-*（Gate 2）。
 
 ### Gate 2：模块级开发验收
 
