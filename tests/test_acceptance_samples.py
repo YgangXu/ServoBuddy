@@ -1,10 +1,12 @@
 """Acceptance sample files: committed bytes match the generator and import into Datasets."""
 
 import importlib.util
+import io
 import json
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +20,11 @@ SAMPLES = ROOT / "samples" / "acceptance"
 _spec = importlib.util.spec_from_file_location("make_samples", SAMPLES / "make_samples.py")
 make_samples = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(make_samples)
+
+
+def _members(archive_bytes):
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
 
 
 class AcceptanceSamples(unittest.TestCase):
@@ -50,7 +57,12 @@ class AcceptanceSamples(unittest.TestCase):
 
     def test_committed_files_match_generator(self):
         for name, content in make_samples.build().items():
-            self.assertEqual((SAMPLES / name).read_bytes(), content, name)
+            committed = (SAMPLES / name).read_bytes()
+            if name.endswith(".xlsx"):
+                # DEFLATE output differs between zlib builds; compare the archive members.
+                self.assertEqual(_members(committed), _members(content), name)
+            else:
+                self.assertEqual(committed, content, name)
 
     def test_samples_import_and_show_designed_features(self):
         _, sine = self.load("01_sine_mix.csv", ["A", "V"])
