@@ -4,6 +4,7 @@ from queue import Empty
 from threading import Event, Lock, Thread
 from uuid import NAMESPACE_URL, uuid5
 
+from .analysis_job import AnalysisJobs
 from .analysis_workbench import AnalysisWorkbench
 from .data_engine import Simulator, Stream
 from .dataset import DatasetStore
@@ -16,6 +17,8 @@ class MonitorApplication:
         self.store.recover()
         self.analysis = AnalysisWorkbench(self.store)
         self.project_id = str(uuid5(NAMESPACE_URL, str(self.store.workspace)))
+        self.jobs = AnalysisJobs(self.analysis, self.project_id)
+        self.jobs.start()
         self.source = Simulator()
         self.connected = False
         self.stream = None
@@ -203,5 +206,6 @@ class MonitorApplication:
         self.display_ready.set()
         self.sampling.join()
         self.display.join()
+        self.jobs.close()
         with self.commands:
             self._stop_stream()

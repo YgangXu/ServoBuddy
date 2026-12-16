@@ -42,6 +42,7 @@ class AnalysisWorkbench:
         self.database = store.workspace / "analysis.sqlite"
         self.capacity = BoundedSemaphore(1)
         with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute("PRAGMA journal_mode=WAL")
             connection.execute(
                 """CREATE TABLE IF NOT EXISTS analysis_runs (
                        id TEXT PRIMARY KEY, task_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL,
@@ -108,7 +109,7 @@ class AnalysisWorkbench:
             options.update(nfft=nfft, window=window, remove_dc=remove_dc)
         return tool, count, primary, secondary, options
 
-    def run(self, request):
+    def run(self, request, *, result_id=None, task_id=None, correlation_id=None):
         tool, count, primary, secondary, options = self._snapshot(request)
         if not self.capacity.acquire(blocking=False):
             raise AnalysisError("ANALYSIS_BUSY", "Another analysis is running")
@@ -121,12 +122,16 @@ class AnalysisWorkbench:
                 if source["time_base"]["period_ns"] != other["time_base"]["period_ns"]:
                     raise AnalysisError("ANALYSIS_RATE_MISMATCH", "Comparison requires matching sample periods")
                 sources.append(other)
-            return self._execute(tool, options, sources, rows, comparisons)
+            return self._execute(
+                tool, options, sources, rows, comparisons, result_id, task_id, correlation_id,
+            )
         finally:
             self.capacity.release()
 
-    def _execute(self, tool, options, sources, rows, comparisons):
-        result_id, task_id, correlation_id = (str(uuid4()) for _ in range(3))
+    def _execute(self, tool, options, sources, rows, comparisons, result_id=None, task_id=None, correlation_id=None):
+        result_id = result_id or str(uuid4())
+        task_id = task_id or str(uuid4())
+        correlation_id = correlation_id or str(uuid4())
         snapshot = {
             "tool": tool, "parameters": options, "sources": sources, "schema_version": 1,
             "algorithm_version": VERSION, "quality_policy": {"include": [0]},

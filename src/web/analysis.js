@@ -36,8 +36,8 @@ const text = (id, value) => { $(id).textContent = value; };
 const notice = message => text("analysis-notice", message);
 const number = value => value === null ? "Undefined" : Number(value).toPrecision(6);
 
-async function request(path, {method = "GET", input, binary = false} = {}) {
-  const headers = {};
+async function request(path, {method = "GET", input, binary = false, headers: extra} = {}) {
+  const headers = {...extra};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (input) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {method, headers, body: input ? JSON.stringify(input) : undefined});
@@ -84,18 +84,28 @@ function renderDatasets() {
   if (previous) $("compare-dataset").value = previous;
 }
 async function refreshRuns() {
-  const rows = await request("/api/v1/workbench/runs");
+  const rows = await request(`/api/v1/projects/${project.id}/analysis-runs`);
   $("runs").replaceChildren(...rows.map(row => selection(
-    `${row.tool.toUpperCase()} ${row.id.slice(0, 8)}`, row.status,
+    `${row.tool.toUpperCase()} ${row.analysis_run_id.slice(0, 8)}`, row.status,
     () => command(async () => {
-      const saved = await request(`/api/v1/workbench/runs/${row.id}`);
+      const saved = await request(`/api/v1/artifacts/${row.artifact_id}/content`);
       if (inspection?.dataset_id !== saved.sources[0].dataset_id) {
         await openDataset(saved.sources[0].dataset_id, saved.sources[0].channel_id);
       }
       await showResult(saved);
-    }), result?.analysis_result_id === row.id, row.status !== "succeeded",
+    }), result?.analysis_result_id === row.analysis_run_id, row.status !== "succeeded",
   )));
   if (!rows.length) text("runs", "No saved analyses");
+}
+
+async function waitForTask(taskId) {
+  const deadline = performance.now() + 15000;
+  while (performance.now() < deadline) {
+    const task = await request(`/api/v1/tasks/${taskId}`);
+    if (task.status === "succeeded" || task.status === "failed" || task.status === "cancelled") return task;
+    await new Promise(resolve => setTimeout(resolve, 40));
+  }
+  throw new Error("Analysis task did not finish");
 }
 
 function showInspection() {
@@ -214,7 +224,12 @@ async function analyze() {
   } else if (tool === "compare") {
     input.comparison = snapshot(comparison, $("compare-channel").value, Number($("compare-first").value));
   }
-  const saved = await request(`/api/v1/projects/${project.id}/workbench/runs`, {method: "POST", input});
+  const accepted = await request(`/api/v1/projects/${project.id}/analysis-runs`, {
+    method: "POST", input, headers: {"Idempotency-Key": crypto.randomUUID()},
+  });
+  const task = await waitForTask(accepted.task_id);
+  if (task.status !== "succeeded") throw new Error(task.error?.message || "Analysis failed");
+  const saved = await request(`/api/v1/artifacts/${task.artifact_id}/content`);
   await showResult(saved);
   await refreshRuns();
 }
@@ -285,8 +300,8 @@ async function showResult(saved) {
     node("p", `Result ${saved.analysis_result_id} · ${saved.algorithm_version}`),
     ...saved.sources.map(item => node("p", `Dataset ${item.dataset_id} · ${item.channel_name} · samples ${item.first}–${item.first + item.count - 1} · SHA-256 ${item.manifest_hash}`)),
   );
-  if (saved.series_ref) {
-    fftBins = await readSeries(saved);
+  if (saved.bins || saved.series_ref) {
+    fftBins = saved.bins || await readSeries(saved);
     spacing = saved.metrics.frequency_resolution_hz;
     text("amplitude-unit", firstSource.unit || "Unit unspecified");
     text("psd-unit", firstSource.unit ? `${firstSource.unit}²/Hz` : "Unit unspecified");

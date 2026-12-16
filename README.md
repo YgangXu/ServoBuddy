@@ -132,8 +132,10 @@ version, task ID and correlation ID. Open a saved run or export its JSON
 with the referenced spectrum. Spectrum pages are limited to 512 bins.
 The browser displays bounded envelopes using the same waveform renderer as Monitor.
 
-The local Workbench has its own synchronous API and execution records.
-The master document's asynchronous AnalysisRun/Task API and Artifact
-integration remain Gate 2 work. TASK-002's SSE, final DisplayFrame transport
-encoding, full local API security suite, target-machine benchmark and Workspace
-layout restore also remain at their applicable module or release gates.
+Creating an analysis returns `202` with a Task. The worker reads the completed
+Dataset, keeps the Manifest Hash and sample interval from the queued snapshot,
+and commits a JSON Artifact only after success. Open the Artifact by ID to
+read that result again. A Task still running when the process starts is marked
+failed and does not gain a complete Artifact. SSE, the final DisplayFrame
+transport encoding, the full local API security suite, the target-machine
+benchmark and Workspace layout restore remain at their applicable gates.
