@@ -157,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
         source = f"/api/v1/datasources/{app.source.id}"
         if get:
             if path == "/api/v1/projects":
-                result = [{"id": app.project_id, "name": "Servo Lab"}]
+                result = [{"id": app.project_id, "name": "伺服实验项目"}]
             elif path == f"{project}/datasources":
                 result = [{"id": app.source.id, "name": "Servo Simulator", "connected": app.connected}]
             elif path == f"{source}/variables":
