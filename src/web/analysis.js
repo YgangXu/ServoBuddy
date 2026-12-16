@@ -219,12 +219,21 @@ function clearResult() {
 function snapshot(item, channelId, first) {
   return {dataset_id: item.dataset_id, manifest_hash: item.manifest_hash, channel_id: channelId, first};
 }
+function qualityPolicy() {
+  return $("quality-policy").value === "valid_saturated"
+    ? {include_codes: [0, 2], exclude_codes: [1, 3, 4]}
+    : {include_codes: [0], exclude_codes: [1, 2, 3, 4]};
+}
+
 async function analyze() {
   const first = Number($("first").value), count = Number($("count").value), tool = $("tool").value;
   const input = {
-    tool, count, input: snapshot(inspection, channel.channel_id, first),
+    tool, count, quality_policy: qualityPolicy(),
+    input: snapshot(inspection, channel.channel_id, first),
   };
-  if (tool === "fft") {
+  if (tool === "statistics") {
+    input.variance_mode = $("variance-mode").value;
+  } else if (tool === "fft") {
     Object.assign(input, {nfft: Number($("nfft").value), window: $("window-function").value,
                           remove_dc: $("remove-dc").checked});
   } else if (tool === "compare") {
@@ -293,17 +302,36 @@ async function showResult(saved) {
     showWaveform(compared, saved.previews[1], other, colors[1], true);
   }
   $("analysis-empty").hidden = true;
-  const metrics = Object.entries(saved.metrics).filter(([, value]) => ["number", "string"].includes(typeof value) || value === null);
-  $("metrics").replaceChildren(...metrics.map(([key, value]) => {
+  const preferred = [
+    "mean", "median", "minimum", "maximum", "peak", "peak_to_peak", "rms",
+    "variance", "standard_deviation", "skewness", "kurtosis_excess",
+    "total_samples", "valid_samples", "excluded_samples", "variance_mode",
+  ];
+  const entries = saved.metric_entries?.length
+    ? saved.metric_entries.map(item => [item.name, item.value, item.unit])
+    : preferred
+      .filter(key => key in saved.metrics)
+      .map(key => [key, saved.metrics[key], saved.metric_units?.[key]]);
+  for (const [key, value] of Object.entries(saved.metrics)) {
+    if (preferred.includes(key) || typeof value === "object") continue;
+    if (!entries.some(item => item[0] === key)) entries.push([key, value, saved.metric_units?.[key]]);
+  }
+  $("metrics").replaceChildren(...entries.map(([key, value, unit]) => {
     const row = node("div");
-    const unit = saved.metric_units[key];
-    row.append(node("dt", key.replaceAll("_", " ")), node("dd", `${typeof value === "string" ? value : number(value)}${unit ? " " + unit : ""}`));
+    const suffix = unit ? ` ${unit}` : "";
+    row.append(
+      node("dt", key.replaceAll("_", " ")),
+      node("dd", `${typeof value === "string" ? value : number(value)}${suffix}`),
+    );
     return row;
   }));
+  const quality = saved.metrics.quality_counts
+    ? `质量计数 VALID ${saved.metrics.quality_counts["0"] || 0} / MISSING ${saved.metrics.quality_counts["1"] || 0} / SAT ${saved.metrics.quality_counts["2"] || 0} / DEC ${saved.metrics.quality_counts["3"] || 0} / CLK ${saved.metrics.quality_counts["4"] || 0}`
+    : "";
   const harmonics = saved.metrics.harmonics?.map(item => `H${item.order}: ${number(item.frequency_hz)} Hz`) || [];
-  text("analysis-warning", [...saved.warnings, ...saved.limitations, ...harmonics].join(" "));
+  text("analysis-warning", [quality, ...saved.warnings, ...saved.limitations, ...harmonics].filter(Boolean).join(" "));
   $("provenance").replaceChildren(
-    node("p", `结果 ${saved.analysis_result_id} · ${saved.algorithm_version}`),
+    node("p", `结果 ${saved.analysis_result_id} · ${saved.algorithm_version} · ${saved.implementation_version || ""}`),
     ...saved.sources.map(item => node("p", `数据集 ${item.dataset_id} · ${item.channel_name} · 样本 ${item.first}–${item.first + item.count - 1} · SHA-256 ${item.manifest_hash}`)),
   );
   if (saved.bins || saved.series_ref) {
@@ -320,6 +348,7 @@ async function showResult(saved) {
 
 $("analysis-form").onsubmit = event => { event.preventDefault(); command(analyze); };
 $("tool").onchange = () => {
+  $("statistics-settings").hidden = $("tool").value !== "statistics";
   $("fft-settings").hidden = $("tool").value !== "fft";
   $("compare-settings").hidden = $("tool").value !== "compare";
 };

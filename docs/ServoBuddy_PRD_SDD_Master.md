@@ -4,10 +4,10 @@
 > **本文档是 ServoBuddy 当前唯一受维护的产品与软件设计基线。**
 > 后续 PRD、SDD、DDD、ADR、TDD 内容均在本文件内维护，不再拆分生成其他独立设计文档。
 >
-> - 文档版本：V1.11-Review
+> - 文档版本：V1.11-Review（A1 实现状态见修订记录 V1.10-A1）
 > - 修订日期：2026-12-16
-> - 修订性质：在 V1.10 基线上增加外部数据导入与标准化 A0，明确异构文件解析、结构映射、数据质量验证、原始来源追溯及与 Dataset/Analysis 的边界；并冻结 A0 实施决议（见 §7.11.1.0）
-> - 当前状态：**V1.11-Review / Conditional Pass；既有 Gate 1 批准范围仍为 TASK-001；A0 实施决议已写入 §7.11.1.0，正式编码仍须在 §15.3 记录 A0 范围批准；模块交付和最终发布分别按 Gate 2、Gate 3 执行**
+> - 修订性质：在 V1.10 基线上增加外部数据导入与标准化 A0，明确异构文件解析、结构映射、数据质量验证、原始来源追溯及与 Dataset/Analysis 的边界；并冻结 A0 实施决议（见 §7.11.1.0）；A1 数值核心已有实现证据，不宣称 A2～A5 完成
+> - 当前状态：**V1.11-Review / Conditional Pass；既有 Gate 1 批准范围仍为 TASK-001；A1 模块级证据见 §10.3；A0 实施决议已写入 §7.11.1.0，正式编码仍须在 §15.3 记录 A0 范围批准；模块交付和最终发布分别按 Gate 2、Gate 3 执行**
 > - 产品决议 D01～D05：保持用户已确认状态，不擅自修改
 >
 > **重要：**本文档中的 `CONFIRMED` 仅用于用户已明确确认的决议；`PROPOSED` 为待评审建议；`VALIDATE` 为必须通过原型/测试验证的事项；`ACCEPTED` 只能在评审记录和验收证据齐备后使用。本文不会把尚未验证的性能数字或技术选型伪装成已冻结事实。
@@ -78,6 +78,7 @@
 | V1.8-Review | 2026-12-16 | 补齐 TaskAttempt 持久化结构与优先级/取消字段；完善 AnalysisRun 与 Task 一对一快照关系；补齐 Analysis Run、Tool Invocation、SSE Ticket API 及请求/响应契约；扩展对应 API 自动化验收用例和 Schema 冻结清单 |
 | V1.9-Review | 2026-12-16 | 完成前端工作区与交互体系设计：前端分层和 Feature 边界、Workspace/Panel/Layout Contract、状态所有权、导航与恢复、Design System、Chat UI Command、Artifact Viewer/Task Center、Monitor DisplayFrame/Renderer、Live/Replay 交互语义；增加 UI P0 需求、NFR、ADR、未决项和 E2E 测试门禁 |
 | V1.10-Review | 2026-12-16 | 原位扩展基础数据分析工作台：统一 Signal/DerivedSignal/AnalysisResult 语义，补齐时域统计、FFT/PSD/ASD、数学运算、滤波、相关性、重采样和数据对比；明确分析工作台布局、算法参考测试、数值容差、分阶段交付与 Gate 2 验收；暂缓 AI 实现优先级但保留产品范围 |
+| V1.10-A1 | 2026-12-16 | 记录 A1 实现状态：Dataset Query Port、Signal Reference、quality_policy、时域统计（含 median/skewness/kurtosis_excess 与显式 variance_mode）、AnalysisResult metric_entries；固定向量测试 SB-M0-ANL-002/004/017；未宣称 A2～A5 完成 |
 | V1.11-Review | 2026-12-16 | 新增 Data Import & Normalization A0：定义文件 Adapter、结构识别、导入预览与人工映射、单位/时间轴校验、原始来源追溯、标准 Dataset 生成条件及异步/多速率边界；增加需求、模块契约和测试门禁 |
 | V1.11-A0-Decisions | 2026-12-16 | 冻结 A0 实施决议：首刀 CSV/TXT/XLSX；复用 uniform float32 Profile + `source.type=import`；均匀容差；`dataset.import` Task；精度/单位/缺失值/时间默认策略；MAT/NPY 顺延 A0.1 |
 
@@ -2570,7 +2571,7 @@ MVP-0 固定基准负载：
 |---|---|---|
 | A0 | 外部导入与标准化（CSV/TXT/XLSX） | 映射向导、均匀判定、ImportAsset 隔离、来源追溯、安全上限、自家 CSV 往返通过；决议见 §7.11.1.0 |
 | A0.1 | MAT v4/v5/v7、NPY/NPZ Adapter | 版本矩阵与样本兼容通过；不阻塞 A0/A1 |
-| A1 | Signal Reference、质量过滤、时域统计、基础测量 | 解析向量、单位、有效样本和异常输入通过 |
+| A1 | Signal Reference、质量过滤、时域统计、基础测量 | 解析向量、单位、有效样本和异常输入通过。**实现状态（V1.10-A1）**：`StoreDatasetQuery` / Signal Reference；`quality_policy.include_codes`；Mean/Median/Min/Max/Peak/P2P/RMS；总体与样本 Variance/Std；偏度 g1 与 excess kurtosis g2；`metric_entries` + Artifact。证据：`tests/test_a1_statistics.py`、`tests/test_analysis_workbench.py`、`tests/test_analysis_task.py`（SB-M0-ANL-002/004/017、API-010）。未纳入本阶段：SNR/Crest Factor/瞬态测量；SciPy 交叉对照保留为后续依赖锁定项。 |
 | A2 | FFT、幅值/相位谱、Periodogram、Welch PSD/ASD、窗函数、峰值与频带 | 单/双频、噪声、窗函数增益、PSD 标度和边界容差通过 |
 | A3 | 微积分、基础数学运算、FIR/IIR/Notch、去均值/趋势、重采样、相关性和时间对齐 | 解析信号、滤波参考响应、单位传播和对齐规则通过 |
 | A4 | Analysis Workbench、联动图表、游标、参数和结果表 | UI/E2E 交互正确；计算结果仍由后端提供 |

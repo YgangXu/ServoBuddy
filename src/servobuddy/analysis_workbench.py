@@ -8,9 +8,11 @@ from threading import BoundedSemaphore
 from uuid import uuid4
 
 from .dataset import utc_now
+from .dataset_query import StoreDatasetQuery
 from .display import display_frame
 from .signal_analysis import (
-    AnalysisError, MAX_FFT, MAX_SAMPLES, VERSION, correlation, spectrum, statistics,
+    AnalysisError, IMPLEMENTATION_VERSION, MAX_FFT, MAX_SAMPLES, VERSION,
+    correlation, normalize_quality_policy, spectrum, statistics,
 )
 
 TOOLS = ("statistics", "fft", "compare")
@@ -30,15 +32,45 @@ class Selection:
         keys = ("dataset_id", "channel_id", "manifest_hash")
         if any(not isinstance(value.get(key), str) or len(value[key]) > 64 for key in keys):
             raise ValueError("Dataset ID, Channel ID and Manifest Hash are required")
-        first = value.get("first")
+        first = value.get("first", value.get("from_sample_index"))
         if type(first) is not int or not 0 <= first < 2**53:
             raise ValueError("First sample must be a nonnegative safe integer")
         return cls(value["dataset_id"], value["channel_id"], first, value["manifest_hash"])
 
 
+def normalize_analysis_request(request):
+    """Accept legacy `tool` bodies and §11.1.0 `analysis_type` bodies."""
+    if not isinstance(request, dict):
+        raise ValueError("Analysis request must be an object")
+    body = dict(request)
+    if "analysis_type" in body and "tool" not in body:
+        body["tool"] = body["analysis_type"]
+    if "dataset_ref" in body and "input" not in body:
+        ref = body["dataset_ref"]
+        if not isinstance(ref, dict):
+            raise ValueError("dataset_ref must be an object")
+        channel_ids = body.get("channel_ids")
+        if not isinstance(channel_ids, list) or not channel_ids or not isinstance(channel_ids[0], str):
+            raise ValueError("channel_ids must contain at least one channel id")
+        body["input"] = {
+            "dataset_id": ref.get("id"),
+            "manifest_hash": ref.get("manifest_hash"),
+            "channel_id": channel_ids[0],
+            "first": body.get("from_sample_index", 0),
+        }
+    if "sample_count" in body and "count" not in body:
+        body["count"] = body["sample_count"]
+    parameters = body.get("parameters") if isinstance(body.get("parameters"), dict) else {}
+    for key in ("variance_mode", "nfft", "window", "remove_dc"):
+        if key in parameters and key not in body:
+            body[key] = parameters[key]
+    return body
+
+
 class AnalysisWorkbench:
-    def __init__(self, store):
+    def __init__(self, store, query=None):
         self.store = store
+        self.query = query or StoreDatasetQuery(store)
         self.database = store.workspace / "analysis.sqlite"
         self.capacity = BoundedSemaphore(1)
         with closing(sqlite3.connect(self.database)) as connection, connection:
@@ -72,90 +104,155 @@ class AnalysisWorkbench:
             "synchronization": "Shared clock and sample indices; channel counts and layout verified",
         }
 
-    def _read(self, selection, count):
-        replay = self.store.open_replay(selection.dataset_id)
-        manifest = replay.manifest
-        if selection.manifest_hash != manifest["manifest_hash"]["value"]:
-            raise AnalysisError("ANALYSIS_SNAPSHOT_MISMATCH", "Dataset Manifest Hash changed")
-        channels = manifest["channels"]
-        channel = next((channel for channel in channels if channel["channel_id"] == selection.channel_id), None)
-        if channel is None:
-            raise ValueError("Channel does not belong to the Dataset")
-        if not replay.first <= selection.first or selection.first + count > replay.end:
-            raise ValueError("Analysis window exceeds the Dataset")
-        position = channel["layout_index"]
-        rows = [(index, time, (samples[position],))
-                for index, time, samples in replay.samples(selection.first, count)]
-        unit = channel["unit"] or None
+    def _read(self, selection, count, quality_policy):
+        window = self.query.read_window(
+            dataset_id=selection.dataset_id,
+            channel_id=selection.channel_id,
+            from_sample_index=selection.first,
+            sample_count=count,
+            expected_manifest_hash=selection.manifest_hash,
+            quality_policy=quality_policy,
+        )
+        signal = window.signal
+        # Rows for display_frame: (index, time_ns, ((value, quality),))
+        rows = []
+        for offset, pair in enumerate(window.samples):
+            index = signal.from_sample_index + offset
+            time_ns = signal.time_base["t0_ns"] + index * signal.time_base["period_ns"]
+            rows.append((index, time_ns, (pair,)))
         source = {
-            "dataset_id": selection.dataset_id, "channel_id": selection.channel_id,
-            "manifest_hash": selection.manifest_hash, "first": selection.first, "count": count,
-            "channel_name": channel["name"], "unit": unit, "rate_hz": manifest["sampling"]["rate_hz"],
-            "time_base": manifest["time_base"], "time_start_ns": rows[0][1], "time_end_ns": rows[-1][1],
+            "dataset_id": signal.source_dataset_id,
+            "channel_id": signal.channel_id,
+            "manifest_hash": signal.source_manifest_hash,
+            "first": signal.from_sample_index,
+            "count": signal.sample_count,
+            "channel_name": signal.channel_name,
+            "unit": signal.unit,
+            "dtype": signal.dtype,
+            "rate_hz": signal.sampling_rate_hz,
+            "time_base": signal.time_base,
+            "time_start_ns": signal.time_start_ns,
+            "time_end_ns": signal.time_end_ns,
+            "signal_id": signal.signal_id,
+            "quality_policy": signal.quality_policy,
         }
-        return source, rows
+        return source, rows, window.samples
 
     def _snapshot(self, request):
-        tool, count = request.get("tool"), request.get("count")
+        body = normalize_analysis_request(request)
+        tool, count = body.get("tool"), body.get("count")
         if tool not in TOOLS or type(count) is not int or not 1 <= count <= MAX_SAMPLES:
             raise ValueError("Choose a supported tool and a sample count from 1 to 32768")
-        primary = Selection.parse(request.get("input"))
-        secondary = Selection.parse(request.get("comparison")) if tool == "compare" else None
+        primary = Selection.parse(body.get("input"))
+        secondary = Selection.parse(body.get("comparison")) if tool == "compare" else None
+        quality_policy = normalize_quality_policy(body.get("quality_policy"))
         options = {}
+        if tool == "statistics":
+            variance_mode = body.get("variance_mode")
+            if variance_mode not in ("population", "sample"):
+                raise ValueError("statistics requires variance_mode 'population' or 'sample'")
+            options["variance_mode"] = variance_mode
         if tool == "fft":
-            nfft, window, remove_dc = request.get("nfft"), request.get("window"), request.get("remove_dc")
+            nfft, window, remove_dc = body.get("nfft"), body.get("window"), body.get("remove_dc")
             if type(nfft) is not int or nfft > MAX_FFT or type(remove_dc) is not bool or not isinstance(window, str):
                 raise ValueError("Invalid FFT parameters")
             options.update(nfft=nfft, window=window, remove_dc=remove_dc)
-        return tool, count, primary, secondary, options
+        resource_limits = body.get("resource_limits")
+        if resource_limits is not None and not isinstance(resource_limits, dict):
+            raise ValueError("resource_limits must be an object")
+        return tool, count, primary, secondary, options, quality_policy, resource_limits or {}
 
     def run(self, request, *, result_id=None, task_id=None, correlation_id=None):
-        tool, count, primary, secondary, options = self._snapshot(request)
+        tool, count, primary, secondary, options, quality_policy, resource_limits = self._snapshot(request)
         if not self.capacity.acquire(blocking=False):
             raise AnalysisError("ANALYSIS_BUSY", "Another analysis is running")
         try:
-            source, rows = self._read(primary, count)
+            source, rows, pairs = self._read(primary, count, quality_policy)
             sources = [source]
+            comparison_pairs = None
             comparisons = None
             if secondary:
-                other, comparisons = self._read(secondary, count)
+                other, comparisons, comparison_pairs = self._read(secondary, count, quality_policy)
                 if source["time_base"]["period_ns"] != other["time_base"]["period_ns"]:
                     raise AnalysisError("ANALYSIS_RATE_MISMATCH", "Comparison requires matching sample periods")
                 sources.append(other)
             return self._execute(
-                tool, options, sources, rows, comparisons, result_id, task_id, correlation_id,
+                tool, options, sources, rows, pairs, comparisons, comparison_pairs,
+                quality_policy, resource_limits, result_id, task_id, correlation_id,
             )
         finally:
             self.capacity.release()
 
-    def _execute(self, tool, options, sources, rows, comparisons, result_id=None, task_id=None, correlation_id=None):
+    def _execute(
+        self, tool, options, sources, rows, pairs, comparisons, comparison_pairs,
+        quality_policy, resource_limits, result_id=None, task_id=None, correlation_id=None,
+    ):
         result_id = result_id or str(uuid4())
         task_id = task_id or str(uuid4())
         correlation_id = correlation_id or str(uuid4())
+        limits = {
+            "max_samples_per_selection": MAX_SAMPLES,
+            "max_nfft": MAX_FFT,
+            **resource_limits,
+        }
         snapshot = {
-            "tool": tool, "parameters": options, "sources": sources, "schema_version": 1,
-            "algorithm_version": VERSION, "quality_policy": {"include": [0]},
-            "resource_limits": {"max_samples_per_selection": MAX_SAMPLES, "max_nfft": MAX_FFT},
-            "correlation_id": correlation_id, "started_at": utc_now(),
+            "analysis_type": tool,
+            "tool": tool,
+            "parameters": options,
+            "sources": sources,
+            "signal_refs": [
+                {
+                    "signal_id": item["signal_id"],
+                    "source_dataset_id": item["dataset_id"],
+                    "source_manifest_hash": item["manifest_hash"],
+                    "channel_id": item["channel_id"],
+                    "from_sample_index": item["first"],
+                    "sample_count": item["count"],
+                    "time_base": item["time_base"],
+                    "sampling_rate_hz": item["rate_hz"],
+                    "unit": item["unit"],
+                    "dtype": item["dtype"],
+                    "quality_policy": item["quality_policy"],
+                }
+                for item in sources
+            ],
+            "schema_version": 2,
+            "parameter_schema_version": 1,
+            "algorithm_version": VERSION,
+            "implementation_version": IMPLEMENTATION_VERSION,
+            "quality_policy": quality_policy,
+            "resource_limits": limits,
+            "correlation_id": correlation_id,
+            "started_at": utc_now(),
         }
         with closing(sqlite3.connect(self.database)) as connection, connection:
             connection.execute("INSERT INTO analysis_runs VALUES (?, ?, 'running', ?, NULL, NULL)",
                                (result_id, task_id, json.dumps(snapshot)))
         try:
-            values = [row[2][0] for row in rows]
             source = sources[0]
-            metrics = statistics(values)
+            unit = source["unit"]
+            if tool == "statistics":
+                metrics = statistics(
+                    pairs, variance_mode=options["variance_mode"],
+                    quality_policy=quality_policy, unit=unit,
+                )
+            else:
+                # FFT / compare still need base quality filtering for time-domain summary.
+                metrics = statistics(
+                    pairs, variance_mode="population",
+                    quality_policy=quality_policy, unit=unit,
+                )
+            metrics_list = list(metrics.get("metrics") or [])
             panels = [self._preview(result_id, source, rows)]
             bins = None
             warnings = []
             limitations = []
             if tool == "fft":
-                spectral, bins = spectrum(values, source["rate_hz"], **options)
+                spectral, bins = spectrum(pairs, source["rate_hz"], **options)
                 metrics.update(spectral)
                 limitations.append("Single-window periodogram; dominant and harmonic frequencies are bin estimates.")
-            if comparisons is not None:
-                other_values = [row[2][0] for row in comparisons]
-                metrics.update(correlation(values, other_values))
+            if comparison_pairs is not None:
+                metrics.update(correlation(pairs, comparison_pairs))
                 panels.append(self._preview(result_id, sources[1], comparisons))
                 limitations.append("Pairs aligned by relative offset within each selected interval; no resampling.")
                 if sources[0]["unit"] != sources[1]["unit"]:
@@ -164,21 +261,49 @@ class AnalysisWorkbench:
                     warnings.append("Pearson correlation is undefined for a constant channel.")
             if metrics["excluded_samples"]:
                 warnings.append("Time-domain statistics exclude flagged or nonfinite samples.")
-            unit = source["unit"]
+            if metrics.get("skewness") is None and tool == "statistics":
+                warnings.append("Skewness requires at least 3 valid samples with nonzero variance.")
+            if metrics.get("kurtosis_excess") is None and tool == "statistics":
+                warnings.append("Excess kurtosis requires at least 4 valid samples with nonzero variance.")
+
             units = {key: unit for key in (
-                "mean", "rms", "peak", "peak_to_peak", "standard_deviation", "minimum", "maximum",
+                "mean", "median", "rms", "peak", "peak_to_peak", "standard_deviation",
+                "minimum", "maximum",
             )}
-            units.update(variance=f"{unit}²" if unit else None)
+            units.update(variance=f"{unit}²" if unit else None, skewness=None, kurtosis_excess=None)
             if bins is not None:
                 units.update(dominant_frequency_hz="Hz", dominant_amplitude=unit,
                              noise_floor_psd=f"{unit}²/Hz" if unit else None,
                              total_psd_power=f"{unit}²" if unit else None)
+
             summary = {
-                **snapshot, "analysis_result_id": result_id, "task_id": task_id, "status": "succeeded",
-                "computed_at": utc_now(), "metrics": metrics, "metric_units": units,
-                "warnings": warnings, "limitations": limitations, "previews": panels,
+                **snapshot,
+                "analysis_result_id": result_id,
+                "analysis_type": tool,
+                "task_id": task_id,
+                "status": "succeeded",
+                "computed_at": utc_now(),
+                "metrics": {key: value for key, value in metrics.items() if key != "metrics"},
+                "metric_entries": metrics_list,
+                "metric_units": units,
+                "warnings": warnings,
+                "limitations": limitations,
+                "previews": panels,
                 "series_ref": f"/api/v1/workbench/runs/{result_id}/series" if bins is not None else None,
                 "series_count": len(bins) if bins is not None else 0,
+                "dependency_versions": {
+                    "signal_analysis": VERSION,
+                    "implementation": IMPLEMENTATION_VERSION,
+                },
+                "sample_window": {
+                    "from_sample_index": source["first"],
+                    "sample_count": source["count"],
+                    "time_start_ns": source["time_start_ns"],
+                    "time_end_ns": source["time_end_ns"],
+                },
+                "source_dataset_id": source["dataset_id"],
+                "source_manifest_hash": source["manifest_hash"],
+                "channel_id": source["channel_id"],
             }
             self._finish(result_id, "succeeded", summary, bins)
             return summary
@@ -205,7 +330,7 @@ class AnalysisWorkbench:
             rows = connection.execute(
                 "SELECT id, status, snapshot FROM analysis_runs ORDER BY rowid DESC LIMIT 50"
             ).fetchall()
-        return [{"id": id_, "status": status, "tool": json.loads(snapshot)["tool"]}
+        return [{"id": id_, "status": status, "tool": json.loads(snapshot).get("tool")}
                 for id_, status, snapshot in rows]
 
     def get_result(self, result_id):

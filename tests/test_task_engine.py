@@ -33,7 +33,7 @@ class TaskEngineTests(unittest.TestCase):
 
     def analysis_body(self, info, *, count=16):
         return {
-            "tool": "statistics", "count": count,
+            "tool": "statistics", "count": count, "variance_mode": "population",
             "input": {
                 "dataset_id": info["dataset_id"],
                 "channel_id": info["channels"][0]["channel_id"],
