@@ -7,6 +7,7 @@ export class Waveform {
     this.zoom = 1;
     this.offset = 0;
     this.cursor = null;
+    this.highlight = null;
     this.series = [];
     this.observer = new ResizeObserver(() => this.draw());
     this.observer.observe(canvas);
@@ -86,31 +87,58 @@ export class Waveform {
         g.fillText(this.axisLabel ? this.axisLabel(index) : ms.toFixed(1), px, top + h + 20);
       }
     }
+    const step = (ymax - ymin) / 6;
+    const decimals = Math.min(6, Math.max(1, Math.ceil(-Math.log10(step)) + 1));
     for (let i = 0; i <= 6; i++) {
       const py = top + i * h / 6;
       g.beginPath(); g.moveTo(left, py); g.lineTo(left + w, py); g.stroke();
       g.textAlign = "right";
-      g.fillText((ymax - i * (ymax - ymin) / 6).toFixed(1), left - 8, py + 4);
+      g.fillText((ymax - i * step).toFixed(decimals), left - 8, py + 4);
     }
     g.save(); g.beginPath(); g.rect(left, top, w, h); g.clip();
+    if (this.highlight && this.frame) {
+      const from = x(this.highlight.from), to = x(this.highlight.to);
+      g.fillStyle = "rgba(37,128,234,.08)";
+      g.fillRect(from, top, to - from, h);
+      g.strokeStyle = "rgba(37,128,234,.55)"; g.setLineDash([3, 3]); g.lineWidth = 1;
+      g.beginPath(); g.moveTo(from, top); g.lineTo(from, top + h); g.moveTo(to, top); g.lineTo(to, top + h); g.stroke();
+      g.setLineDash([]);
+    }
+    const decimation = this.frame?.decimation || {};
+    const bucket = Math.max(1, Math.ceil((decimation.source_samples || 128) / (decimation.display_points || 128)));
     for (const series of this.series) {
-      g.lineWidth = 1.5;
-      g.strokeStyle = series.color;
-      g.beginPath();
-      let previous = null;
-      const expected = Math.ceil(this.frame.decimation.source_samples / 128);
+      const runs = [];
+      let run = [];
       for (const point of series.points) {
-        if (point.min === null) { previous = null; continue; }
-        const px = x(point.sample_index);
-        const mid = y((point.min + point.max) / 2);
-        if (previous && point.sample_index - previous.sample_index <= expected) {
-          g.moveTo(x(previous.sample_index), y((previous.min + previous.max) / 2));
-          g.lineTo(px, mid);
+        const previous = run[run.length - 1];
+        if (point.min === null || (previous && point.sample_index - previous.sample_index > bucket)) {
+          if (run.length) runs.push(run);
+          run = point.min === null ? [] : [point];
+        } else {
+          run.push(point);
         }
-        g.moveTo(px, y(point.min)); g.lineTo(px, y(point.max) - .6);
-        previous = point;
       }
-      g.stroke();
+      if (run.length) runs.push(run);
+      // Min/max envelope: a filled band reads correctly for both slow and fast content.
+      g.fillStyle = series.color; g.strokeStyle = series.color; g.lineWidth = 1.2;
+      for (const part of runs) {
+        if (part.length === 1) {
+          const px = x(part[0].sample_index);
+          g.beginPath(); g.moveTo(px, y(part[0].min)); g.lineTo(px, y(part[0].max) - .6); g.stroke();
+          continue;
+        }
+        g.beginPath();
+        part.forEach((point, i) => (i ? g.lineTo : g.moveTo).call(g, x(point.sample_index), y(point.max)));
+        for (let i = part.length - 1; i >= 0; i--) g.lineTo(x(part[i].sample_index), y(part[i].min));
+        g.closePath();
+        g.globalAlpha = .3; g.fill(); g.globalAlpha = 1;
+        g.beginPath();
+        part.forEach((point, i) => (i ? g.lineTo : g.moveTo).call(g, x(point.sample_index), y(point.max)));
+        g.stroke();
+        g.beginPath();
+        part.forEach((point, i) => (i ? g.lineTo : g.moveTo).call(g, x(point.sample_index), y(point.min)));
+        g.stroke();
+      }
     }
     if (this.cursor !== null) {
       g.strokeStyle = "#4e6175"; g.setLineDash([4, 3]);
