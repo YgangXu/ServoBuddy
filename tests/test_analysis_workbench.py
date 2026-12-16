@@ -49,7 +49,7 @@ class AnalysisVectors(unittest.TestCase):
         rng = random.Random(42)
         size = 64
         values = [1.1 * math.sin(math.tau * 7.35 * i / size) + rng.gauss(0, .02) for i in range(size)]
-        options = dict(nfft=128, window="hann", remove_dc=False)
+        options = dict(nfft=128, window="hann", remove_dc=False, zero_pad=True)
         result, bins = spectrum([(value, 0) for value in values], 256, **options)
         weights = [.5 - .5 * math.cos(math.tau * i / size) for i in range(size)]
         for k in (0, 3, 15, 64):
@@ -135,7 +135,10 @@ class AnalysisIntegrationTests(unittest.TestCase):
             self.workbench.run({"tool": "statistics", "count": 16, "variance_mode": "population",
                                 "input": {**source, "manifest_hash": "0" * 64}})
         result = self.workbench.run({"tool": "fft", "count": 32, "input": source,
-                                     "nfft": 1024, "window": "hann", "remove_dc": True})
+                                     "nfft": 1024, "window": "hann", "remove_dc": True,
+                                     "zero_pad": True})
+        self.assertTrue(result["metrics"]["zero_padded"])
+        self.assertEqual(result["metrics"]["true_resolution_hz"], 1000 / 32)
         page = self.workbench.get_series(result["analysis_result_id"], 512, 512)
         self.assertEqual(page["total"], 513)
         self.assertEqual(page["bins"][0][0], 500)

@@ -61,10 +61,40 @@ def normalize_analysis_request(request):
     if "sample_count" in body and "count" not in body:
         body["count"] = body["sample_count"]
     parameters = body.get("parameters") if isinstance(body.get("parameters"), dict) else {}
-    for key in ("variance_mode", "nfft", "window", "remove_dc"):
+    for key in ("variance_mode", *_SPECTRAL_KEYS):
         if key in parameters and key not in body:
             body[key] = parameters[key]
     return body
+
+
+_SPECTRAL_KEYS = (
+    "nfft", "window", "remove_dc", "method", "segment_length", "overlap", "detrend",
+    "zero_pad", "bands", "peak_count", "peak_min_relative_height",
+)
+
+
+def _spectral_options(body):
+    nfft, window = body.get("nfft"), body.get("window")
+    if type(nfft) is not int or nfft > MAX_FFT or not isinstance(window, str):
+        raise ValueError("Invalid FFT parameters")
+    remove_dc, detrend_mode = body.get("remove_dc"), body.get("detrend")
+    if remove_dc is None and detrend_mode is None:
+        raise ValueError("FFT requires remove_dc or detrend")
+    if remove_dc is not None and type(remove_dc) is not bool:
+        raise ValueError("remove_dc must be a boolean")
+    zero_pad = body.get("zero_pad", False)
+    if type(zero_pad) is not bool:
+        raise ValueError("zero_pad must be a boolean")
+    options = {"nfft": nfft, "window": window, "zero_pad": zero_pad,
+               "method": body.get("method", "periodogram")}
+    if remove_dc is not None:
+        options["remove_dc"] = remove_dc
+    if detrend_mode is not None:
+        options["detrend_mode"] = detrend_mode
+    for key in ("segment_length", "overlap", "bands", "peak_count", "peak_min_relative_height"):
+        if key in body:
+            options[key] = body[key]
+    return options
 
 
 class AnalysisWorkbench:
@@ -153,10 +183,7 @@ class AnalysisWorkbench:
                 raise ValueError("statistics requires variance_mode 'population' or 'sample'")
             options["variance_mode"] = variance_mode
         if tool == "fft":
-            nfft, window, remove_dc = body.get("nfft"), body.get("window"), body.get("remove_dc")
-            if type(nfft) is not int or nfft > MAX_FFT or type(remove_dc) is not bool or not isinstance(window, str):
-                raise ValueError("Invalid FFT parameters")
-            options.update(nfft=nfft, window=window, remove_dc=remove_dc)
+            options.update(_spectral_options(body))
         resource_limits = body.get("resource_limits")
         if resource_limits is not None and not isinstance(resource_limits, dict):
             raise ValueError("resource_limits must be an object")
@@ -250,7 +277,12 @@ class AnalysisWorkbench:
             if tool == "fft":
                 spectral, bins = spectrum(pairs, source["rate_hz"], **options)
                 metrics.update(spectral)
-                limitations.append("Single-window periodogram; dominant and harmonic frequencies are bin estimates.")
+                limitations.append("Peak and harmonic frequencies are bin estimates; no interpolation.")
+                if spectral["zero_padded"]:
+                    limitations.append("Zero-padding only densifies the frequency grid; true resolution is "
+                                       f"{spectral['true_resolution_hz']:.6g} Hz.")
+                if spectral["unused_tail_samples"]:
+                    warnings.append(f"Welch left {spectral['unused_tail_samples']} tail samples unused.")
             if comparison_pairs is not None:
                 metrics.update(correlation(pairs, comparison_pairs))
                 panels.append(self._preview(result_id, sources[1], comparisons))
@@ -273,8 +305,14 @@ class AnalysisWorkbench:
             units.update(variance=f"{unit}²" if unit else None, skewness=None, kurtosis_excess=None)
             if bins is not None:
                 units.update(dominant_frequency_hz="Hz", dominant_amplitude=unit,
+                             frequency_resolution_hz="Hz", true_resolution_hz="Hz", enbw_hz="Hz",
+                             thd_ratio=None,
                              noise_floor_psd=f"{unit}²/Hz" if unit else None,
                              total_psd_power=f"{unit}²" if unit else None)
+                metrics["series_columns"] = ["frequency_hz", "amplitude", "psd", "asd", "phase_rad"]
+                metrics["series_units"] = [
+                    "Hz", unit, f"{unit}²/Hz" if unit else None, f"{unit}/√Hz" if unit else None, "rad",
+                ]
 
             summary = {
                 **snapshot,
