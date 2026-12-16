@@ -50,7 +50,7 @@ def recover(database, destination, dataset_id):
         row = connection.execute(
             "SELECT status, expected_hash FROM fixture_metadata WHERE dataset_id=?", (dataset_id,),
         ).fetchone()
-        if row is None or row[0] != "finalizing":
+        if row is None or row[0] not in {"pending", "recording", "finalizing", "complete"}:
             return
         status = "incomplete"
         diagnostic = "Finalize interrupted before metadata commit"
@@ -62,6 +62,8 @@ def recover(database, destination, dataset_id):
             validate_complete(manifest, destination)
             if (manifest["dataset_id"], manifest["manifest_hash"]["value"]) != (dataset_id, row[1]):
                 raise ValueError("Published Manifest identity mismatch")
+            if row[0] == "complete":
+                return
         except OSError as exc:
             diagnostic = f"Finalize could not verify files: {exc.__class__.__name__}"
         except (ValidationError, ValueError, KeyError, TypeError) as exc:
@@ -69,6 +71,23 @@ def recover(database, destination, dataset_id):
             diagnostic = f"Finalize found invalid data: {exc.__class__.__name__}"
         connection.execute(
             """UPDATE fixture_metadata SET status=?, diagnostic=?
-               WHERE dataset_id=? AND status='finalizing'""",
-            (status, diagnostic, dataset_id),
+               WHERE dataset_id=? AND status=?""",
+            (row[0] if row[0] == "complete" else status, diagnostic, dataset_id, row[0]),
         )
+
+
+def replayable(database, dataset_id):
+    with closing(sqlite3.connect(database)) as connection:
+        return connection.execute(
+            "SELECT 1 FROM fixture_metadata WHERE dataset_id=? AND status='complete' AND diagnostic IS NULL",
+            (dataset_id,),
+        ).fetchone() is not None
+
+
+def orphan_directories(workspace, referenced):
+    """Return unowned directories for quarantine review without moving data."""
+    return sorted(
+        path.name for path in workspace.iterdir()
+        if path.is_dir() and not path.is_symlink() and not path.is_junction()
+        and path.name not in referenced
+    )

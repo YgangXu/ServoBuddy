@@ -121,6 +121,10 @@ class DatasetReviewTests(unittest.TestCase):
                 validate_complete(self.manifest, self.staging)
         entry["relative_path"] = self.relative
         self.manifest["chunks"].append(deepcopy(entry))
+        self.manifest["integrity"].update(
+            total_chunk_count=2, total_sample_count=2, total_bytes=2 * len(self.chunk),
+        )
+        self.manifest["channels"][0]["sample_count"] = 2
         self.rehash()
         with self.assertRaisesRegex(ValueError, "Duplicate Chunk path"):
             validate_complete(self.manifest, self.staging)
@@ -212,3 +216,125 @@ publish(database, json.load(sys.stdin), staging, destination, lambda connection:
             "complete", self.manifest["finalized_at"], self.manifest["manifest_hash"]["value"],
             len(self.chunk), None,
         ))
+
+    def test_sb_m0_data_006_staging_inventory_and_recording_tail(self):
+        from dataset_prototype import finalize_fixture
+
+        marker = self.staging / "extra.tmp"
+        marker.write_bytes(b"diagnostic")
+        with self.assertRaisesRegex(ValueError, "Unexpected staging"):
+            finalize_fixture(self.manifest, self.staging, self.destination, self.fail)
+        self.assertEqual(marker.read_bytes(), b"diagnostic")
+        marker.unlink()
+        with self.assertRaisesRegex(ValueError, "recording bounds"):
+            finalize_fixture(
+                self.manifest, self.staging, self.destination, self.fail,
+                workspace=self.root, recording_bounds=(0, 2),
+            )
+        self.assertFalse(self.destination.exists())
+
+    def test_sb_m0_data_006_file_phase_failures(self):
+        from dataset_prototype import finalize_fixture
+
+        for phase in ("chunk_sync", "manifest_write", "manifest_flush", "rename"):
+            with self.subTest(phase=phase):
+                def fail_at(current):
+                    if current == phase:
+                        raise OSError(phase)
+
+                with self.assertRaisesRegex(OSError, phase):
+                    finalize_fixture(
+                        self.manifest, self.staging, self.destination, self.fail,
+                        checkpoint=fail_at,
+                    )
+                self.assertFalse(self.destination.exists())
+                self.assertEqual(self.chunk_file.read_bytes(), self.chunk)
+                (self.staging / "manifest.json").unlink(missing_ok=True)
+
+    def test_sb_m0_data_003_uint64_index_boundary(self):
+        from dataset_prototype import encode_chunk
+
+        highest = (1 << 64) - 1
+        rows = [[(0.0, 1), (0.0, 3)]]
+        chunk = encode_chunk((1 << 32) - 1, highest, rows)
+        self.assertEqual(decode_chunk(chunk)[0:4], ((1 << 32) - 1, highest, 1, 2))
+        with self.assertRaisesRegex(ValueError, "uint64"):
+            encode_chunk(0, highest, rows * 2)
+
+    def test_sb_m0_data_008_bounded_chunk_read(self):
+        with self.assertRaisesRegex(ValueError, "fixture read limit"):
+            validate_complete(self.manifest, self.staging, max_chunk_bytes=len(self.chunk) - 1)
+        validate_complete(self.manifest, self.staging, max_chunk_bytes=len(self.chunk))
+
+    def test_sb_m0_rec_002_complete_damage_blocks_replay(self):
+        from dataset_recovery_fixture import replayable
+
+        create_finalizing_row(self.database, self.manifest)
+        publish(self.database, self.manifest, self.staging, self.destination, lambda connection: None)
+        self.assertTrue(replayable(self.database, self.dataset_id))
+        (self.destination / self.relative).unlink()
+        recover(self.database, self.destination, self.dataset_id)
+        self.assertFalse(replayable(self.database, self.dataset_id))
+        self.assertEqual(self.metadata()[0], "complete")
+        snapshot = self.metadata()
+        recover(self.database, self.destination, self.dataset_id)
+        self.assertEqual(self.metadata(), snapshot)
+
+    def test_sb_m0_eng_007_zero_sample_interruption_and_orphans(self):
+        from dataset_recovery_fixture import orphan_directories
+
+        create_finalizing_row(self.database, self.manifest)
+        orphan = self.root / "orphan"
+        orphan.mkdir()
+        for state in ("pending", "recording"):
+            with closing(sqlite3.connect(self.database)) as connection, connection:
+                connection.execute("UPDATE fixture_metadata SET status=?", (state,))
+            recover(self.database, self.destination, self.dataset_id)
+            self.assertEqual(self.metadata()[:4], ("incomplete", None, None, None))
+        self.assertEqual(orphan_directories(self.root, {self.staging.name}), ["orphan"])
+        self.assertTrue(orphan.is_dir())
+
+    def test_sb_m0_data_001_multichannel_multichunk_and_sequence_errors(self):
+        from dataset_prototype import encode_chunk
+
+        first, second = self.manifest["channels"][0], deepcopy(self.manifest["channels"][0])
+        second.update(channel_id=self.manifest["project_id"], layout_index=1, sample_count=2,
+                      decode_error_count=1)
+        first["sample_count"] = 2
+        self.manifest["channels"].append(second)
+        chunks = self.manifest["chunks"]
+        chunks.append(deepcopy(chunks[0]))
+        chunks[1]["relative_path"] = "chunks/second.bin"
+        rows = [[(1.0, 0), (2.0, 0)], [(3.0, 0), (0.0, 3)]]
+        for index, entry in enumerate(chunks):
+            chunk = encode_chunk(index, index, [rows[index]])
+            (self.staging / entry["relative_path"]).write_bytes(chunk)
+            self.assertEqual(decode_chunk(chunk)[-1], rows[index])
+            entry.update(chunk_index=index, first_sample_index=index, byte_size=len(chunk),
+                         payload_crc32=decode_chunk(chunk)[4])
+        self.manifest["integrity"].update(total_chunk_count=2, total_sample_count=2,
+                                         total_bytes=sum(entry["byte_size"] for entry in chunks))
+        self.rehash()
+        validate_complete(self.manifest, self.staging)
+        for first_index in (0, 2):
+            (self.staging / chunks[1]["relative_path"]).write_bytes(
+                encode_chunk(1, first_index, [rows[1]]),
+            )
+            with self.assertRaisesRegex(ValueError, "Chunk metadata mismatch"):
+                validate_complete(self.manifest, self.staging)
+
+    def test_sb_m0_data_005_manifest_schema_errors(self):
+        original = deepcopy(self.manifest)
+        for key, value in (("format_version", 1), ("sampling", []), ("created_at", None)):
+            self.manifest = deepcopy(original)
+            if value is None:
+                del self.manifest[key]
+            else:
+                self.manifest[key] = value
+            with self.subTest(key=key), self.assertRaises(ValidationError):
+                validate_manifest(self.manifest)
+        self.manifest = original
+        self.manifest["finalized_at"] = "2020-01-01T00:00:00Z"
+        self.rehash()
+        with self.assertRaisesRegex(ValueError, "before creation"):
+            validate_manifest(self.manifest)
