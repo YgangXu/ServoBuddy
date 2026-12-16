@@ -216,12 +216,6 @@
 ]</textarea></label>
       <button id="run-workflow" type="button" class="full" disabled>运行工作流</button>
     </details>
-    <section>
-      <h2>结果摘要</h2>
-      <div class="button-row"><button id="rerun" type="button" disabled>重新运行</button><button id="open-derived" type="button" hidden>打开派生数据集</button></div>
-      <dl id="metrics"></dl>
-      <div id="analysis-warning" class="supplement" aria-live="polite"></div>
-    </section>
     <details data-persist="provenance" open><summary><h2>来源追溯</h2></summary><div id="provenance" class="supplement">尚未选择分析。</div></details>
   </aside>
 
@@ -239,12 +233,26 @@
       <button id="dock-collapse" type="button" title="折叠/展开底部">折叠</button>
     </div>
     <div class="result-body" data-tab-panel-group="bottom" data-tab-panel="results">
-      <p id="result-empty" class="analysis-muted">运行分析后，结果会按行累积在这里。</p>
-      <div class="sample-table result-table">
-        <table>
-          <thead><tr><th></th><th>运行</th><th>工具</th><th>通道</th><th>摘要</th><th>样本</th></tr></thead>
-          <tbody id="result-rows"></tbody>
-        </table>
+      <div class="results-split">
+        <div class="results-list">
+          <p id="result-empty" class="analysis-muted">运行分析后，结果会按行累积在这里。</p>
+          <div class="sample-table result-table">
+            <table>
+              <thead><tr><th></th><th>运行</th><th>工具</th><th>通道</th><th>摘要</th><th>样本</th></tr></thead>
+              <tbody id="result-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="metrics-panel" aria-label="结果摘要">
+          <div class="button-row">
+            <h3>结果摘要</h3>
+            <button id="rerun" type="button" disabled>重新运行</button>
+            <button id="open-derived" type="button" hidden>打开派生数据集</button>
+          </div>
+          <dl id="metrics"></dl>
+          <div id="analysis-warning" class="supplement" aria-live="polite"></div>
+          <p id="metrics-empty" class="analysis-muted">选中上方一次运行，或直接运行分析后，指标显示在这里。</p>
+        </div>
       </div>
     </div>
     <div class="result-body" data-tab-panel-group="bottom" data-tab-panel="features" hidden>

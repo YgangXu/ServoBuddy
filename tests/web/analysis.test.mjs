@@ -125,6 +125,8 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await page.getByLabel("样本数量").fill("1000");
     await page.locator("#tool").selectOption("statistics");
     await run();
+    await page.getByRole("tab", {name: "结果表"}).click();
+    await page.getByText("crest factor", {exact: true}).scrollIntoViewIfNeeded();
     await page.getByText("crest factor", {exact: true}).waitFor();
 
     // A2 spectrum with flat-top window, bands, peaks and ASD view
@@ -133,10 +135,12 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await page.locator("#window-function").selectOption("flattop");
     await page.getByLabel(/频带/).fill("0-80, 80-200");
     await run();
+    await page.getByRole("tab", {name: "结果表"}).click();
+    await page.getByText("snr db", {exact: true}).scrollIntoViewIfNeeded();
+    await page.getByText("snr db", {exact: true}).waitFor();
     await page.getByRole("tab", {name: "频谱特征"}).click();
     await page.locator("#feature-rows tr").first().waitFor();
     assert.ok(await page.locator("#feature-rows tr").count() >= 3);
-    await page.getByText("snr db", {exact: true}).waitFor();
     await page.locator("#second-column").selectOption("3");
     await page.getByText("幅值谱密度", {exact: true}).waitFor();
     await page.locator("#amplitude-chart").click({position: {x: 200, y: 60}});
