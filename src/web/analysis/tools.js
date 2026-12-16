@@ -1,8 +1,12 @@
 /** Tool parameter collection and command-bar / panel visibility. */
 
 import {state} from "./state.js";
-import {BINARY_OPS, $, OPERATION_TEMPLATES} from "./util.js";
+import {BINARY_OPS, $, OPERATION_TEMPLATES, TOOL_LABEL} from "./util.js";
 import {setRange} from "./range.js";
+
+/** Quick-access transform ops that have their own command-bar buttons. */
+const QUICK_OPS = new Set(["filter", "derivative", "integral", "detrend"]);
+const DEFAULT_TOOL = "statistics";
 
 export function qualityPolicy() {
   return $("quality-policy").value === "valid_saturated"
@@ -117,25 +121,75 @@ export function updateToolPanels() {
   }
 }
 
-export function syncCommandBar(tool = $("tool").value) {
-  for (const button of document.querySelectorAll("[data-tool]")) {
-    button.setAttribute("aria-pressed", button.dataset.tool === tool ? "true" : "false");
+function currentHint(tool = $("tool").value) {
+  if (tool === "transform") {
+    const op = $("operation").value;
+    const labels = {
+      filter: "滤波", derivative: "微分", integral: "积分", detrend: "去趋势",
+      abs: "绝对值", square: "平方", sqrt: "平方根", scale: "比例/偏置",
+      add: "相加", subtract: "相减", multiply: "相乘", divide: "相除",
+      normalize: "归一化", decimate: "降采样", upsample: "升采样", time_shift: "时间平移",
+    };
+    return `当前：处理 · ${labels[op] || op} · 再点同一按钮取消，或点「运行」执行`;
   }
-  for (const button of document.querySelectorAll("[data-operation]")) {
-    const on = tool === "transform" && $("operation").value === button.dataset.operation;
+  return `当前：${TOOL_LABEL[tool] || tool} · 再点同一按钮取消，或点「运行」执行`;
+}
+
+export function syncCommandBar(tool = $("tool").value) {
+  const operation = $("operation").value;
+  const quick = tool === "transform" && QUICK_OPS.has(operation);
+  for (const button of document.querySelectorAll("[data-tool]")) {
+    // "更多" lights only for transform ops that are not on the quick bar.
+    const on = button.dataset.tool === "transform"
+      ? tool === "transform" && !quick
+      : button.dataset.tool === tool;
     button.setAttribute("aria-pressed", on ? "true" : "false");
   }
+  for (const button of document.querySelectorAll("[data-operation]")) {
+    const on = tool === "transform" && operation === button.dataset.operation;
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  const hint = $("cmd-current");
+  if (hint) hint.textContent = currentHint(tool);
 }
 
 export function selectTool(tool) {
-  $("tool").value = tool;
+  if (tool === "transform") {
+    // Quick-op active → "更多" just focuses the general transform panel (no toggle-off).
+    if ($("tool").value === "transform" && QUICK_OPS.has($("operation").value)) {
+      updateToolPanels();
+      return;
+    }
+    // Second click on "更多" itself clears back to statistics.
+    if ($("tool").value === "transform") {
+      $("tool").value = DEFAULT_TOOL;
+      updateToolPanels();
+      return;
+    }
+    $("tool").value = "transform";
+    updateToolPanels();
+    return;
+  }
+  // Second click on the same analysis tool clears back to statistics.
+  if ($("tool").value === tool && tool !== DEFAULT_TOOL) {
+    $("tool").value = DEFAULT_TOOL;
+  } else {
+    $("tool").value = tool;
+  }
   updateToolPanels();
 }
 
 export function selectOperation(operation) {
+  // Second click on the same processing op clears selection.
+  if ($("tool").value === "transform" && $("operation").value === operation) {
+    $("tool").value = DEFAULT_TOOL;
+    updateToolPanels();
+    return;
+  }
   $("operation").value = operation;
   $("operation-parameters").value = JSON.stringify(OPERATION_TEMPLATES[operation] || {}, null, 1);
-  selectTool("transform");
+  $("tool").value = "transform";
+  updateToolPanels();
 }
 
 export function mountCommandBar() {
