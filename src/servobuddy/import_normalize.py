@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 import statistics
 import struct
 from uuid import uuid4
@@ -87,21 +88,26 @@ def evaluate_timebase(time_values_ns: list[int]) -> dict:
 
 
 def time_cell_to_ns(raw: str, *, mode: str, unit: str = "s") -> tuple[int | None, int]:
-    """Parse a time cell. Relative mode only for A0 defaults (clock_domain=import_relative)."""
-    value, quality, _ = parse_cell(raw)
-    if quality != VALID:
-        return None, quality
+    """Parse a time cell. Relative mode only for A0 defaults (clock_domain=import_relative).
+
+    Timestamps are parsed as exact decimals: float32 (or even float64) narrowing
+    would turn an evenly spaced column such as 0.000..0.999 s into jittered ns.
+    """
+    text = "" if raw is None else str(raw).strip()
+    if text == "" or text.lower() in {"nan", "na", "n/a", "null"}:
+        return None, MISSING
+    try:
+        value = Decimal(text.replace(",", ".") if "," in text and "." not in text else text)
+    except InvalidOperation:
+        return None, DECODE_ERROR
+    if not value.is_finite():
+        return None, DECODE_ERROR
     token = normalize_unit_token(unit)
     if mode == "relative":
-        if token == "ns":
-            return int(round(value)), VALID
-        if token == "us":
-            return int(round(value * 1_000)), VALID
-        if token == "ms":
-            return int(round(value * 1_000_000)), VALID
-        if token == "s":
-            return int(round(value * 1_000_000_000)), VALID
-        raise AppError(422, "IMPORT_TIME_UNIT_INVALID", "validation", f"Unsupported time unit: {unit}")
+        scale = {"ns": 1, "us": 1_000, "ms": 1_000_000, "s": 1_000_000_000}.get(token)
+        if scale is None:
+            raise AppError(422, "IMPORT_TIME_UNIT_INVALID", "validation", f"Unsupported time unit: {unit}")
+        return int((value * scale).to_integral_value(rounding=ROUND_HALF_EVEN)), VALID
     raise AppError(
         422, "IMPORT_ABSOLUTE_TIME_REQUIRES_TZ", "validation",
         "Absolute timestamps require an explicit timezone before commit",

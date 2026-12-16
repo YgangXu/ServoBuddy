@@ -23,7 +23,7 @@ from servobuddy.dataset import DatasetStore
 from servobuddy.dataset_export import export_csv_sidecar, mapping_from_sidecar
 from servobuddy.errors import AppError
 from servobuddy.import_adapters import probe_csv_txt, probe_xlsx
-from servobuddy.import_normalize import evaluate_timebase, parse_cell
+from servobuddy.import_normalize import evaluate_timebase, parse_cell, time_cell_to_ns
 
 
 def _xlsx_bytes(rows, sheet_name="Sheet1"):
@@ -175,6 +175,19 @@ class A0ImportTests(unittest.TestCase):
 
         invalid = evaluate_timebase([0, 2, 1])
         self.assertEqual(invalid["kind"], "invalid")
+
+    def test_sb_m0_imp_003_decimal_timestamps_are_exact(self):
+        # 1 kHz written with 3 decimals: float32 parsing would jitter by ~12 µs near 1 s.
+        lines = ["t,current"] + [f"{i / 1000:.3f},{i}" for i in range(1000)]
+        source = self.imports.register_source(filename="uniform.csv", content="\n".join(lines).encode())
+        mapping = {"header_row": 0, "data_start_row": 1, "time_column": 0, "time_unit": "s",
+                   "time_mode": "relative", "channels": [{"column": 1, "name": "current", "unit": "A"}]}
+        report = self.imports.validate(source["source_id"], mapping)
+        self.assertTrue(report["ok_for_dataset"], report["timebase"])
+        self.assertEqual(report["timebase"]["period_ns"], 1_000_000)
+        self.assertEqual(time_cell_to_ns("1e-3", mode="relative", unit="s"), (1_000_000, 0))
+        self.assertEqual(time_cell_to_ns("", mode="relative", unit="s"), (None, 1))
+        self.assertEqual(time_cell_to_ns("abc", mode="relative", unit="s"), (None, 3))
 
     def test_sb_m0_imp_004_unit_and_missing_nan_inf(self):
         self.assertEqual(parse_cell("")[1], 1)
