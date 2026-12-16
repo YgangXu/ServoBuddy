@@ -85,8 +85,9 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await page.goto(`${origin}/analysis`);
     await page.getByText("本地服务在线").waitFor();
 
-    // A0 import wizard
-    await click(page.getByText("导入数据", {exact: true}));
+    // A0 import wizard (dialog)
+    await click(page.getByRole("button", {name: "导入数据"}));
+    await page.locator("#import-dialog").waitFor();
     await page.locator("#import-file").setInputFiles({name: "motor_test.csv", mimeType: "text/csv", buffer: motorCsv()});
     await click(page.getByRole("button", {name: "上传并探测"}));
     await page.locator("#import-channels .import-channel").nth(2).waitFor();
@@ -95,12 +96,13 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await click(page.getByRole("button", {name: "预览与校验"}));
     await page.getByText(/可导入为数据集/).waitFor();
     await click(page.getByRole("button", {name: "提交导入"}));
-    await page.getByText(/导入完成/).waitFor();
+    await page.locator("#analysis-notice").getByText(/导入完成/).waitFor();
+    await page.getByRole("tab", {name: "数据集信息"}).click();
     await page.getByText("已校验完成", {exact: true}).waitFor();
     await page.getByRole("button", {name: /^导入 .+ 已完成 · motor_test\.csv$/}).waitFor();
     await shot("01-import");
 
-    // Analysis range defaults to the whole channel; exactly one channel is marked selected
+    // Analysis range defaults to the whole channel; primary channel is marked selected
     assert.equal(await page.getByLabel("样本数量").inputValue(), "1000");
     await page.locator("#range-hint").getByText(/1000 \/ 1000 样本/).waitFor();
     const selectedChannel = page.locator('#analysis-channels .selection[aria-current="true"]');
@@ -115,6 +117,9 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await page.locator("#range-hint").getByText(/900 \/ 1000 样本/).waitFor();
     await click(page.getByRole("button", {name: "全部样本"}));
     await page.locator("#range-hint").getByText(/1000 \/ 1000 样本/).waitFor();
+    // Multi-select: both channels can stay checked while primary is current
+    await page.locator('#analysis-channels input[aria-label="显示 voltage"]').check();
+    await page.locator("#waveform-title").getByText(/current \+ voltage|voltage \+ current/).waitFor();
 
     // A1 statistics with crest factor
     await page.getByLabel("样本数量").fill("1000");
@@ -128,7 +133,8 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await page.locator("#window-function").selectOption("flattop");
     await page.getByLabel(/频带/).fill("0-80, 80-200");
     await run();
-    await page.getByText("频谱特征", {exact: true}).waitFor();
+    await page.getByRole("tab", {name: "频谱特征"}).click();
+    await page.locator("#feature-rows tr").first().waitFor();
     assert.ok(await page.locator("#feature-rows tr").count() >= 3);
     await page.getByText("snr db", {exact: true}).waitFor();
     await page.locator("#second-column").selectOption("3");
@@ -174,6 +180,7 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await page.getByText(/相关函数/).waitFor();
 
     // A5 rerun creates a new run from the frozen request
+    await page.getByRole("tab", {name: "历史"}).click();
     const runsBefore = await page.locator("#runs .selection").count();
     await click(page.getByRole("button", {name: "重新运行"}));
     await page.waitForFunction(count => document.querySelectorAll("#runs .selection").length > count, runsBefore);
@@ -183,12 +190,14 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await page.locator("#run-filter").selectOption("io");
     await page.locator("#runs .selection").filter({hasText: /^导入 /}).first().waitFor();
     await page.locator("#run-filter").selectOption("analysis");
+    await page.getByRole("tab", {name: "数据", exact: true}).click();
     await page.getByLabel("搜索数据集").fill("motor");
     assert.equal(await page.locator("#dataset-list .selection").count(), 1);
     await page.getByLabel("搜索数据集").fill("");
 
     // A5 workflow: derivative -> statistics, back on the imported dataset
     await click(page.getByRole("button", {name: /^导入 .+ 已完成/}));
+    await page.getByRole("tab", {name: "数据集信息"}).click();
     await page.getByText("已校验完成", {exact: true}).waitFor();
     await click(page.getByText("工作流", {exact: true}));
     await page.getByLabel("处理步骤 (JSON 数组)").fill(JSON.stringify([

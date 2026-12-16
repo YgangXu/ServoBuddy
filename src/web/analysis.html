@@ -32,55 +32,85 @@
     <p id="task-notice" class="notice" aria-live="polite"></p>
   </aside>
 </div>
-<main class="workspace analysis-workspace">
-  <aside class="navigation" aria-label="数据集与通道">
+
+<main id="workbench" class="workbench" style="--nav:225px;--insp:280px;--dock:200px">
+  <div class="command-bar" role="toolbar" aria-label="分析命令条">
+    <div class="cmd-group">
+      <span class="cmd-label">数据</span>
+      <button id="cmd-import" type="button">导入数据</button>
+      <button id="cmd-reload" type="button">刷新</button>
+    </div>
+    <div class="cmd-group cmd-tools" role="group" aria-label="分析工具">
+      <span class="cmd-label">分析</span>
+      <button type="button" data-tool="statistics" aria-pressed="false">统计</button>
+      <button type="button" data-tool="fft" aria-pressed="false">FFT</button>
+      <button type="button" data-tool="stft" aria-pressed="false">STFT</button>
+      <button type="button" data-tool="correlation" aria-pressed="false">相关</button>
+      <button type="button" data-tool="transient" aria-pressed="false">瞬态</button>
+      <button type="button" data-tool="compare" aria-pressed="false">对比</button>
+    </div>
+    <div class="cmd-group" role="group" aria-label="信号处理">
+      <span class="cmd-label">处理</span>
+      <button type="button" data-operation="filter" aria-pressed="false">滤波</button>
+      <button type="button" data-operation="derivative" aria-pressed="false">微分</button>
+      <button type="button" data-operation="integral" aria-pressed="false">积分</button>
+      <button type="button" data-operation="detrend" aria-pressed="false">去趋势</button>
+      <button type="button" data-tool="transform" aria-pressed="false">更多</button>
+    </div>
+    <div class="cmd-group">
+      <span class="cmd-label">视图</span>
+      <button id="cmd-fit" type="button">适应</button>
+      <button id="cmd-export" type="button">导出</button>
+    </div>
+    <button id="cmd-run" type="button" class="primary cmd-run" disabled>运行</button>
+  </div>
+
+  <aside class="nav-dock" aria-label="数据导航">
     <div class="project"><small>项目</small><strong id="project-name">伺服实验项目</strong></div>
-    <details class="side-section" data-persist="datasets" open>
-      <summary class="section-head"><h2>数据集</h2><button id="reload" type="button">刷新</button></summary>
+    <div class="dock-tabs" role="tablist" aria-label="左侧面板">
+      <button type="button" role="tab" data-tab-group="left" data-tab="data" aria-selected="true">数据</button>
+      <button type="button" role="tab" data-tab-group="left" data-tab="history" aria-selected="false">历史</button>
+    </div>
+    <div class="dock-body" data-tab-panel-group="left" data-tab-panel="data">
       <div class="list-tools">
         <select id="dataset-filter" aria-label="数据集来源"><option value="">全部来源</option><option value="recording">录制</option><option value="import">导入</option><option value="derived">派生</option></select>
         <input id="dataset-search" type="search" placeholder="搜索名称/文件" aria-label="搜索数据集">
+        <button id="reload" type="button" class="sr-only">刷新</button>
       </div>
       <div id="dataset-list" class="datasets">正在加载数据集</div>
       <button id="dataset-more" type="button" class="list-more" hidden></button>
-    </details>
-    <details class="side-section" data-persist="channels" open>
-      <summary><h2>通道</h2></summary><div id="analysis-channels" class="datasets">打开数据集后可查看通道。</div>
-    </details>
-    <details class="side-section" data-persist="import" id="import-panel">
-      <summary><h2>导入数据</h2></summary>
-      <div class="import-step">
-        <label class="file-label">CSV / TXT / XLSX 文件<input id="import-file" type="file" accept=".csv,.txt,.tsv,.xlsx"></label>
-        <button id="import-upload" type="button" disabled>上传并探测</button>
-      </div>
-      <form id="import-mapping" class="import-step" hidden>
-        <p id="import-probe" class="analysis-muted"></p>
-        <label>时间列<select id="import-time-column"></select></label>
-        <label>时间单位<select id="import-time-unit"><option value="s">秒 s</option><option value="ms">毫秒 ms</option><option value="us">微秒 us</option><option value="ns">纳秒 ns</option></select></label>
-        <div id="import-channels" class="import-channels"></div>
-        <div class="button-row"><button id="import-validate" type="button">预览与校验</button><button id="import-commit" type="button" class="primary" disabled>提交导入</button></div>
-        <div id="import-report" class="supplement"></div>
-        <div class="sample-table import-preview"><table><tbody id="import-preview"></tbody></table></div>
-      </form>
-    </details>
-    <details class="side-section" data-persist="runs" open>
-      <summary><h2>已保存分析</h2></summary>
+    </div>
+    <div class="dock-body" data-tab-panel-group="left" data-tab-panel="history" hidden>
       <div class="list-tools">
         <select id="run-filter" aria-label="记录类型"><option value="analysis">分析结果</option><option value="">全部记录</option><option value="io">导入/导出</option></select>
         <label class="checkbox"><input id="run-current" type="checkbox" checked> 仅当前数据集</label>
       </div>
       <div id="runs" class="datasets">暂无已保存分析</div>
       <button id="runs-more" type="button" class="list-more" hidden></button>
-    </details>
+    </div>
   </aside>
-  <section class="center analysis-center">
-    <div class="scope-header"><div><h1>数据集检查</h1><div id="dataset-subtitle" class="analysis-muted">请选择已完成的录制</div></div><div class="scope-actions"><button id="close-dataset" disabled>关闭数据集</button><button id="export" disabled>导出 JSON</button></div></div>
-    <div id="dataset-details" class="dataset-details" hidden></div>
+
+  <div class="split-v" data-resize="nav" role="separator" aria-orientation="vertical" aria-label="调整导航宽度"></div>
+
+  <section class="canvas-dock" aria-label="图表画布">
+    <div class="scope-header">
+      <div>
+        <h1>分析工作台</h1>
+        <div id="dataset-subtitle" class="analysis-muted">请选择已完成的录制或导入数据</div>
+      </div>
+      <div class="scope-actions">
+        <button id="close-dataset" disabled>关闭数据集</button>
+        <button id="export" disabled>导出 JSON</button>
+      </div>
+    </div>
     <section class="scope analysis-graph" aria-label="分析波形">
       <div class="scope-top"><strong id="waveform-title">时域</strong><span class="mode" id="view-badge">数据集</span></div>
       <div class="plot" id="analysis-plot">
         <canvas id="analysis-waveform" tabindex="0" aria-label="分析波形"></canvas>
         <div id="analysis-empty" class="empty"><strong>尚未打开数据集</strong><small>请从左侧选择已完成的录制，或导入 CSV/XLSX。</small></div>
+      </div>
+      <div class="overview-wrap">
+        <canvas id="overview-strip" height="36" aria-label="分析范围总览条，拖动选择范围"></canvas>
       </div>
       <div class="scope-bottom"><span id="axes-note">样本时间 · ms</span><button id="analysis-fit" type="button">适应窗口</button></div>
     </section>
@@ -99,16 +129,11 @@
       <div class="scope-top"><strong>时频图 (STFT)</strong><span id="stft-note"></span></div>
       <div class="plot"><canvas id="stft-canvas" aria-label="时频图"></canvas></div>
     </section>
-    <details id="features" class="scope features" data-persist="features" open hidden>
-      <summary class="scope-top"><strong>频谱特征</strong><span class="analysis-muted">峰值 · 谐波 · 频带</span></summary>
-      <div class="feature-grid"><table><thead><tr><th>类型</th><th>频率 (Hz)</th><th>幅值</th><th>附加</th></tr></thead><tbody id="feature-rows"></tbody></table></div>
-    </details>
-    <details id="raw-panel" class="scope raw-panel" data-persist="raw" open hidden>
-      <summary class="scope-top"><strong>原始样本</strong><span class="scope-actions"><button id="previous-rows" type="button">上一页</button><button id="next-rows" type="button">下一页</button></span></summary>
-      <div class="sample-table"><table><thead><tr><th>样本</th><th>时间 (ms)</th><th>数值</th><th>质量</th></tr></thead><tbody id="sample-rows"></tbody></table></div>
-    </details>
     <p id="analysis-notice" class="notice" aria-live="polite"></p>
   </section>
+
+  <div class="split-v" data-resize="insp" role="separator" aria-orientation="vertical" aria-label="调整检查器宽度"></div>
+
   <aside class="inspector" aria-label="分析参数与结果">
     <details data-persist="settings" open>
       <summary><h2>分析设置</h2></summary>
@@ -120,7 +145,7 @@
           <option value="transform">信号处理（生成派生信号）</option>
         </select></label>
         <fieldset class="range-box">
-          <legend>分析范围 <small>（波形中蓝色区域）</small></legend>
+          <legend>分析范围 <small>（总览条或下方数值）</small></legend>
           <div class="range-inputs">
             <label>起始样本<input id="first" type="number" required min="0" step="1" value="0"></label>
             <label>样本数量<input id="count" type="number" required min="1" max="32768" step="1" value="256"></label>
@@ -191,12 +216,81 @@
 ]</textarea></label>
       <button id="run-workflow" type="button" class="full" disabled>运行工作流</button>
     </details>
-    <section><h2>结果摘要</h2>
+    <section>
+      <h2>结果摘要</h2>
       <div class="button-row"><button id="rerun" type="button" disabled>重新运行</button><button id="open-derived" type="button" hidden>打开派生数据集</button></div>
-      <dl id="metrics"></dl><div id="analysis-warning" class="supplement" aria-live="polite"></div></section>
+      <dl id="metrics"></dl>
+      <div id="analysis-warning" class="supplement" aria-live="polite"></div>
+    </section>
     <details data-persist="provenance" open><summary><h2>来源追溯</h2></summary><div id="provenance" class="supplement">尚未选择分析。</div></details>
   </aside>
+
+  <div class="split-h" data-resize="dock" role="separator" aria-orientation="horizontal" aria-label="调整底部高度"></div>
+
+  <section class="result-dock" aria-label="结果停靠栏">
+    <div class="dock-tabs result-tabs">
+      <div class="dock-tab-list" role="tablist" aria-label="底部面板">
+        <button type="button" role="tab" data-tab-group="bottom" data-tab="results" aria-selected="true">结果表</button>
+        <button type="button" role="tab" data-tab-group="bottom" data-tab="features" aria-selected="false">频谱特征</button>
+        <button type="button" role="tab" data-tab-group="bottom" data-tab="raw" aria-selected="false">原始样本</button>
+        <button type="button" role="tab" data-tab-group="bottom" data-tab="info" aria-selected="false">数据集信息</button>
+        <button type="button" role="tab" data-tab-group="bottom" data-tab="messages" aria-selected="false">消息</button>
+      </div>
+      <button id="dock-collapse" type="button" title="折叠/展开底部">折叠</button>
+    </div>
+    <div class="result-body" data-tab-panel-group="bottom" data-tab-panel="results">
+      <p id="result-empty" class="analysis-muted">运行分析后，结果会按行累积在这里。</p>
+      <div class="sample-table result-table">
+        <table>
+          <thead><tr><th></th><th>运行</th><th>工具</th><th>通道</th><th>摘要</th><th>样本</th></tr></thead>
+          <tbody id="result-rows"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="result-body" data-tab-panel-group="bottom" data-tab-panel="features" hidden>
+      <details id="features" class="scope features" data-persist="features" open hidden>
+        <summary class="scope-top"><strong>频谱特征</strong><span class="analysis-muted">峰值 · 谐波 · 频带</span></summary>
+        <div class="feature-grid"><table><thead><tr><th>类型</th><th>频率 (Hz)</th><th>幅值</th><th>附加</th></tr></thead><tbody id="feature-rows"></tbody></table></div>
+      </details>
+    </div>
+    <div class="result-body" data-tab-panel-group="bottom" data-tab-panel="raw" hidden>
+      <details id="raw-panel" class="scope raw-panel" data-persist="raw" open hidden>
+        <summary class="scope-top"><strong>原始样本</strong><span class="scope-actions"><button id="previous-rows" type="button">上一页</button><button id="next-rows" type="button">下一页</button></span></summary>
+        <div class="sample-table"><table><thead><tr><th>样本</th><th>时间 (ms)</th><th>数值</th><th>质量</th></tr></thead><tbody id="sample-rows"></tbody></table></div>
+      </details>
+    </div>
+    <div class="result-body" data-tab-panel-group="bottom" data-tab-panel="info" hidden>
+      <div id="dataset-info-panel" hidden>
+        <div id="dataset-details" class="dataset-details"></div>
+      </div>
+    </div>
+    <div class="result-body" data-tab-panel-group="bottom" data-tab-panel="messages" hidden>
+      <p class="analysis-muted">操作提示与警告也会出现在画布下方。任务进度见右上角任务中心。</p>
+      <div id="message-log" class="supplement"></div>
+    </div>
+  </section>
 </main>
+
+<dialog id="import-dialog" class="import-dialog">
+  <form method="dialog" class="import-dialog-head">
+    <h2>导入数据</h2>
+    <button id="import-dialog-close" type="button">关闭</button>
+  </form>
+  <div class="import-step">
+    <label class="file-label">CSV / TXT / XLSX 文件<input id="import-file" type="file" accept=".csv,.txt,.tsv,.xlsx"></label>
+    <button id="import-upload" type="button" disabled>上传并探测</button>
+  </div>
+  <form id="import-mapping" class="import-step" hidden>
+    <p id="import-probe" class="analysis-muted"></p>
+    <label>时间列<select id="import-time-column"></select></label>
+    <label>时间单位<select id="import-time-unit"><option value="s">秒 s</option><option value="ms">毫秒 ms</option><option value="us">微秒 us</option><option value="ns">纳秒 ns</option></select></label>
+    <div id="import-channels" class="import-channels"></div>
+    <div class="button-row"><button id="import-validate" type="button">预览与校验</button><button id="import-commit" type="button" class="primary" disabled>提交导入</button></div>
+    <div id="import-report" class="supplement"></div>
+    <div class="sample-table import-preview"><table><tbody id="import-preview"></tbody></table></div>
+  </form>
+</dialog>
+
 <footer><span>ServoBuddy · 本地工作区</span><span>数据集分析</span></footer>
 </body>
 </html>

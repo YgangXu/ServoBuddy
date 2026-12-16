@@ -90,7 +90,9 @@ test("browser records, replays, inspects, analyzes and reopens a saved result", 
 
     await page.getByRole("link", {name: "分析", exact: true}).click();
     await page.getByRole("button", {name: /^数据集 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 已完成$/}).first().click();
+    await page.getByRole("tab", {name: "数据集信息"}).click();
     await page.getByText("已校验完成", {exact: true}).waitFor();
+    await page.getByRole("tab", {name: "原始样本"}).click();
     await page.locator("#sample-rows tr").first().waitFor();
     await page.getByLabel("样本数量").fill("16");
     await page.getByRole("button", {name: "运行分析"}).click();
@@ -112,6 +114,7 @@ test("browser records, replays, inspects, analyzes and reopens a saved result", 
     await page.getByText("pearson r", {exact: true}).waitFor();
     await page.getByRole("button", {name: "关闭数据集"}).click();
     await page.getByText("尚未打开数据集", {exact: true}).waitFor();
+    await page.getByRole("tab", {name: "历史"}).click();
     await page.getByRole("button", {name: /^FFT \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 已成功 · 数据集 /}).first().click();
     await page.getByText("功率谱密度", {exact: true}).waitFor();
     assert.deepEqual(errors, []);
