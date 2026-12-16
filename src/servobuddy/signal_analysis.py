@@ -27,6 +27,7 @@ DEFINITIONS = {
     "standard_deviation_sample": "sqrt(variance_sample)",
     "skewness": "fisher_pearson_g1 = m3 / m2^(3/2); biased moment",
     "kurtosis_excess": "pearson_excess_g2 = m4/m2^2 - 3; biased moment",
+    "crest_factor": "peak / rms; undefined when rms = 0",
 }
 
 
@@ -133,11 +134,7 @@ def statistics(samples, *, variance_mode, quality_policy=None, unit=None):
     if count >= 4 and variance_population > 0:
         m4 = fsum(delta ** 4 for delta in centered) / count
         kurtosis_excess = m4 / (variance_population ** 2) - 3
-    elif count >= 4 and variance_population == 0:
-        skewness = 0.0
-        kurtosis_excess = 0.0
-    elif count >= 3 and variance_population == 0:
-        skewness = 0.0
+    crest_factor = peak / rms if rms > 0 else None
 
     anomalies = [
         offset for offset, (value, quality) in enumerate(samples)
@@ -177,6 +174,8 @@ def statistics(samples, *, variance_mode, quality_policy=None, unit=None):
                 definition_id=DEFINITIONS["skewness"]),
         _metric("kurtosis_excess", kurtosis_excess, unit=None, valid_samples=count,
                 excluded_samples=excluded, definition_id=DEFINITIONS["kurtosis_excess"]),
+        _metric("crest_factor", crest_factor, unit=None, valid_samples=count,
+                excluded_samples=excluded, definition_id=DEFINITIONS["crest_factor"]),
     ]
 
     return {
@@ -194,6 +193,7 @@ def statistics(samples, *, variance_mode, quality_policy=None, unit=None):
         "maximum": largest,
         "skewness": skewness,
         "kurtosis_excess": kurtosis_excess,
+        "crest_factor": crest_factor,
         "total_samples": total,
         "valid_samples": count,
         "excluded_samples": excluded,

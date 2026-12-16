@@ -28,8 +28,10 @@ class A1StatisticsVectors(unittest.TestCase):
         self.assertEqual(result["rms"], 4)
         self.assertEqual(result["variance"], 0)
         self.assertEqual(result["standard_deviation"], 0)
-        self.assertEqual(result["skewness"], 0.0)
-        self.assertEqual(result["kurtosis_excess"], 0.0)
+        # Moment ratios are 0/0 for a constant series: undefined, never reported as 0.
+        self.assertIsNone(result["skewness"])
+        self.assertIsNone(result["kurtosis_excess"])
+        self.assertEqual(result["crest_factor"], 1)
         self.assertEqual(result["valid_samples"], 4)
         self.assertEqual(result["excluded_samples"], 0)
         mean_entry = next(item for item in result["metrics"] if item["name"] == "mean")
