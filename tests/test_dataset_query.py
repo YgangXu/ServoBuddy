@@ -1,9 +1,12 @@
 """Dataset Query Port boundary for Analysis Service (A1)."""
 
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from uuid import uuid4
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from servobuddy.analysis_workbench import AnalysisWorkbench, normalize_analysis_request
 from servobuddy.data_engine import Simulator, Stream

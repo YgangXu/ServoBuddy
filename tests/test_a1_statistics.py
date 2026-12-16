@@ -1,7 +1,11 @@
 """A1 Gate 2: fixed analytical vectors for time-domain statistics and quality policy."""
 
 import math
+import sys
 import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from servobuddy.signal_analysis import (
     DEFINITIONS, AnalysisError, statistics,
