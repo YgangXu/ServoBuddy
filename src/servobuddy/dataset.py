@@ -52,9 +52,15 @@ class DatasetStore:
     def begin(self, stream):
         return DatasetWriter(self, stream)
 
+    def begin_derived(self, *, project_id, channels, period_ns, source, t0_ns, clock_domain):
+        return OfflineDatasetWriter(
+            self, project_id=project_id, channels=channels, period_ns=period_ns,
+            source=source, t0_ns=t0_ns, clock_domain=clock_domain,
+        )
+
     def begin_import(self, *, project_id, channels, period_ns, source, t0_ns=0,
                      clock_domain="import_relative", experiment_run_id=None):
-        return ImportDatasetWriter(
+        return OfflineDatasetWriter(
             self,
             project_id=project_id,
             channels=channels,
@@ -114,9 +120,22 @@ class DatasetStore:
                 "SELECT id, status, finalized_at FROM datasets ORDER BY rowid DESC LIMIT 100"
             ).fetchall()
         return [
-            {"dataset_id": dataset_id, "status": status, "finalized_at": finalized_at}
+            {"dataset_id": dataset_id, "status": status, "finalized_at": finalized_at,
+             **(self._source_summary(dataset_id) if status == "complete" else {})}
             for dataset_id, status, finalized_at in rows
         ]
+
+    def _source_summary(self, dataset_id):
+        try:
+            source = json.loads((self.workspace / dataset_id / "manifest.json").read_text("utf-8"))["source"]
+        except (OSError, ValueError, KeyError):
+            return {}
+        summary = {"source_type": source.get("type")}
+        if source.get("type") == "derived":
+            summary["operation"] = source["derivation"]["operation"]
+        elif source.get("type") == "import":
+            summary["original_filename"] = source["provenance"].get("original_filename")
+        return summary
 
     def replay(self, dataset_id):
         return self.open_replay(dataset_id).samples()
@@ -251,15 +270,17 @@ class DatasetWriter:
             )
 
 
-class ImportDatasetWriter:
-    """Write a complete Dataset from imported uniform float32 samples (A0)."""
+class OfflineDatasetWriter:
+    """Write a complete Dataset from imported (A0) or derived (A3) uniform float32 samples."""
 
     def __init__(
         self, store, *, project_id, channels, period_ns, source, t0_ns=0,
         clock_domain="import_relative", experiment_run_id=None,
     ):
-        if source.get("type") != "import" or "provenance" not in source:
-            raise ValueError("Import writer requires source.type=import with provenance")
+        required = {"import": "provenance", "derived": "derivation"}.get(source.get("type"))
+        if required is None or required not in source:
+            raise ValueError("Offline writer requires source.type=import with provenance "
+                             "or source.type=derived with derivation")
         if period_ns < 1:
             raise ValueError("period_ns must be >= 1")
         self.store = store

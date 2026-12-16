@@ -17,16 +17,32 @@
 <main class="workspace analysis-workspace">
   <aside class="navigation" aria-label="数据集与通道">
     <div class="project"><small>项目</small><strong id="project-name">伺服实验项目</strong></div>
-    <section class="side-section">
-      <div class="section-head"><h2>数据集</h2><button id="reload" type="button">刷新</button></div>
+    <details class="side-section" data-persist="datasets" open>
+      <summary class="section-head"><h2>数据集</h2><button id="reload" type="button">刷新</button></summary>
       <div id="dataset-list" class="datasets">正在加载数据集</div>
-    </section>
-    <section class="side-section">
-      <h2>通道</h2><div id="analysis-channels" class="datasets">打开数据集后可查看通道。</div>
-    </section>
-    <section class="side-section">
-      <h2>已保存分析</h2><div id="runs" class="datasets">暂无已保存分析</div>
-    </section>
+    </details>
+    <details class="side-section" data-persist="channels" open>
+      <summary><h2>通道</h2></summary><div id="analysis-channels" class="datasets">打开数据集后可查看通道。</div>
+    </details>
+    <details class="side-section" data-persist="import" id="import-panel">
+      <summary><h2>导入数据</h2></summary>
+      <div class="import-step">
+        <label class="file-label">CSV / TXT / XLSX 文件<input id="import-file" type="file" accept=".csv,.txt,.tsv,.xlsx"></label>
+        <button id="import-upload" type="button" disabled>上传并探测</button>
+      </div>
+      <form id="import-mapping" class="import-step" hidden>
+        <p id="import-probe" class="analysis-muted"></p>
+        <label>时间列<select id="import-time-column"></select></label>
+        <label>时间单位<select id="import-time-unit"><option value="s">秒 s</option><option value="ms">毫秒 ms</option><option value="us">微秒 us</option><option value="ns">纳秒 ns</option></select></label>
+        <div id="import-channels" class="import-channels"></div>
+        <div class="button-row"><button id="import-validate" type="button">预览与校验</button><button id="import-commit" type="button" class="primary" disabled>提交导入</button></div>
+        <div id="import-report" class="supplement"></div>
+        <div class="sample-table import-preview"><table><tbody id="import-preview"></tbody></table></div>
+      </form>
+    </details>
+    <details class="side-section" data-persist="runs" open>
+      <summary><h2>已保存分析</h2></summary><div id="runs" class="datasets">暂无已保存分析</div>
+    </details>
   </aside>
   <section class="center analysis-center">
     <div class="scope-header"><div><h1>数据集检查</h1><div id="dataset-subtitle" class="analysis-muted">请选择已完成的录制</div></div><div class="scope-actions"><button id="close-dataset" disabled>关闭数据集</button><button id="export" disabled>导出 JSON</button></div></div>
@@ -35,52 +51,114 @@
       <div class="scope-top"><strong id="waveform-title">时域</strong><span class="mode" id="view-badge">数据集</span></div>
       <div class="plot" id="analysis-plot">
         <canvas id="analysis-waveform" tabindex="0" aria-label="分析波形"></canvas>
-        <div id="analysis-empty" class="empty"><strong>尚未打开数据集</strong><small>请从左侧选择已完成的录制。</small></div>
+        <div id="analysis-empty" class="empty"><strong>尚未打开数据集</strong><small>请从左侧选择已完成的录制，或导入 CSV/XLSX。</small></div>
       </div>
       <div class="scope-bottom"><span id="axes-note">样本时间 · ms</span><button id="analysis-fit" type="button">适应窗口</button></div>
     </section>
     <section id="comparison-chart" class="scope analysis-graph comparison-chart" hidden>
-      <div class="scope-top"><strong id="comparison-title">对比</strong><span>相对样本时间</span></div>
+      <div class="scope-top"><strong id="comparison-title">对比</strong><span id="comparison-note">相对样本时间</span></div>
       <div class="plot"><canvas id="comparison-waveform" aria-label="对比波形" tabindex="0"></canvas></div>
     </section>
     <section id="spectral" class="spectral" hidden>
-      <div class="scope analysis-graph"><div class="scope-top"><strong>幅度谱</strong><span id="amplitude-unit"></span></div>
+      <div class="scope analysis-graph"><div class="scope-top"><strong id="first-chart-title">幅度谱</strong><span id="amplitude-unit"></span></div>
       <div class="plot"><canvas id="amplitude-chart" aria-label="幅度谱" tabindex="0"></canvas></div></div>
-      <div class="scope analysis-graph"><div class="scope-top"><strong>功率谱密度</strong><span id="psd-unit"></span></div>
+      <div class="scope analysis-graph" id="second-chart"><div class="scope-top"><strong id="second-title">功率谱密度</strong><span><select id="second-column" aria-label="第二图表"><option value="2">PSD</option><option value="3">ASD</option><option value="4">相位</option></select> <span id="psd-unit"></span></span></div>
       <div class="plot"><canvas id="psd-chart" aria-label="功率谱密度" tabindex="0"></canvas></div></div>
+      <div id="cursor-readout" class="analysis-muted readout">点击图表查看光标处数值</div>
     </section>
-    <section id="raw-panel" class="scope raw-panel" hidden>
-      <div class="scope-top"><strong>原始样本</strong><div class="scope-actions"><button id="previous-rows">上一页</button><button id="next-rows">下一页</button></div></div>
+    <section id="stft-panel" class="scope analysis-graph" hidden>
+      <div class="scope-top"><strong>时频图 (STFT)</strong><span id="stft-note"></span></div>
+      <div class="plot"><canvas id="stft-canvas" aria-label="时频图"></canvas></div>
+    </section>
+    <details id="features" class="scope features" data-persist="features" open hidden>
+      <summary class="scope-top"><strong>频谱特征</strong><span class="analysis-muted">峰值 · 谐波 · 频带</span></summary>
+      <div class="feature-grid"><table><thead><tr><th>类型</th><th>频率 (Hz)</th><th>幅值</th><th>附加</th></tr></thead><tbody id="feature-rows"></tbody></table></div>
+    </details>
+    <details id="raw-panel" class="scope raw-panel" data-persist="raw" open hidden>
+      <summary class="scope-top"><strong>原始样本</strong><span class="scope-actions"><button id="previous-rows" type="button">上一页</button><button id="next-rows" type="button">下一页</button></span></summary>
       <div class="sample-table"><table><thead><tr><th>样本</th><th>时间 (ms)</th><th>数值</th><th>质量</th></tr></thead><tbody id="sample-rows"></tbody></table></div>
-    </section>
+    </details>
     <p id="analysis-notice" class="notice" aria-live="polite"></p>
   </section>
   <aside class="inspector" aria-label="分析参数与结果">
-    <section>
-      <h2>分析设置</h2>
+    <details data-persist="settings" open>
+      <summary><h2>分析设置</h2></summary>
       <form id="analysis-form">
-        <label>工具<select id="tool"><option value="statistics">时域统计</option><option value="fft">FFT 与功率谱</option><option value="compare">对比与相关</option></select></label>
+        <label>工具<select id="tool">
+          <option value="statistics">时域统计</option><option value="fft">FFT 与功率谱</option>
+          <option value="stft">时频分析 STFT</option><option value="compare">对比与相关</option>
+          <option value="correlation">自/互相关</option><option value="transient">阶跃/瞬态特征</option>
+          <option value="transform">信号处理（生成派生信号）</option>
+        </select></label>
         <label>起始样本<input id="first" type="number" required min="0" step="1" value="0"></label>
         <label>样本数量<input id="count" type="number" required min="1" max="32768" step="1" value="256"></label>
+        <label>质量策略<select id="quality-policy"><option value="valid">仅 VALID</option><option value="valid_saturated">VALID + SATURATED</option></select></label>
         <div id="statistics-settings" class="conditional">
           <label>方差定义<select id="variance-mode"><option value="population">总体方差 / N</option><option value="sample">样本方差 / (N-1)</option></select></label>
-          <label>质量策略<select id="quality-policy"><option value="valid">仅 VALID</option><option value="valid_saturated">VALID + SATURATED</option></select></label>
         </div>
         <div id="fft-settings" class="conditional" hidden>
-          <label>窗函数<select id="window-function"><option value="hann">Hann</option><option value="hamming">Hamming</option><option value="rectangular">矩形窗</option></select></label>
+          <label>方法<select id="spectral-method"><option value="periodogram">周期图</option><option value="welch">Welch 平均</option></select></label>
+          <label>窗函数<select id="window-function"><option value="hann">Hann</option><option value="hamming">Hamming</option><option value="blackman">Blackman</option><option value="flattop">Flat-top（幅值准确）</option><option value="rectangular">矩形窗</option></select></label>
           <label>NFFT<select id="nfft"><option>16</option><option>32</option><option>64</option><option>128</option><option selected>256</option><option>512</option><option>1024</option><option>2048</option><option>4096</option><option>8192</option></select></label>
-          <label class="checkbox"><input id="remove-dc" type="checkbox" checked> 去除直流</label>
+          <div id="welch-settings" class="conditional" hidden>
+            <label>分段长度<input id="segment-length" type="number" min="8" step="1" value="128"></label>
+            <label>重叠比例<input id="overlap" type="number" min="0" max="0.95" step="0.05" value="0.5"></label>
+          </div>
+          <label>去趋势<select id="detrend"><option value="constant">去除直流</option><option value="linear">去除线性趋势</option><option value="none">不处理</option></select></label>
+          <label class="checkbox"><input id="zero-pad" type="checkbox" checked> 允许零填充（NFFT &gt; 样本数）</label>
+          <label>峰值数量<input id="peak-count" type="number" min="0" max="32" step="1" value="5"></label>
+          <label>频带（Hz，如 0-50, 50-200）<input id="bands" type="text" placeholder="可选"></label>
+        </div>
+        <div id="stft-settings" class="conditional" hidden>
+          <label>窗函数<select id="stft-window"><option value="hann">Hann</option><option value="hamming">Hamming</option><option value="blackman">Blackman</option><option value="rectangular">矩形窗</option></select></label>
+          <label>分段长度<input id="stft-segment" type="number" min="8" step="1" value="64"></label>
+          <label>步进 hop<input id="stft-hop" type="number" min="1" step="1" value="32"></label>
+          <label>标度<select id="stft-scaling"><option value="amplitude">幅值</option><option value="psd">PSD</option></select></label>
+        </div>
+        <div id="correlation-settings" class="conditional" hidden>
+          <label>模式<select id="correlation-mode"><option value="auto">自相关</option><option value="cross">互相关（使用对比信号）</option></select></label>
+          <label>归一化<select id="normalization"><option value="coefficient">相关系数</option><option value="biased">有偏</option><option value="unbiased">无偏</option></select></label>
+        </div>
+        <div id="lag-settings" class="conditional" hidden>
+          <label class="checkbox" id="compare-xcorr-label"><input id="compare-xcorr" type="checkbox"> 同时计算互相关</label>
+          <label>最大滞后（样本）<input id="max-lag" type="number" min="0" max="4096" step="1" value="32"></label>
+        </div>
+        <div id="transient-settings" class="conditional" hidden>
+          <label>上升时间下限 %<input id="low-pct" type="number" min="0" max="50" step="1" value="10"></label>
+          <label>上升时间上限 %<input id="high-pct" type="number" min="50" max="100" step="1" value="90"></label>
+          <label>调节带 ±%<input id="settling-band" type="number" min="0.1" max="20" step="0.1" value="2"></label>
+        </div>
+        <div id="transform-settings" class="conditional" hidden>
+          <label>运算<select id="operation">
+            <optgroup label="逐点"><option value="abs">绝对值</option><option value="square">平方</option><option value="sqrt">平方根</option><option value="scale">比例/偏置</option></optgroup>
+            <optgroup label="双信号"><option value="add">相加</option><option value="subtract">相减</option><option value="multiply">相乘</option><option value="divide">相除</option></optgroup>
+            <optgroup label="微积分与预处理"><option value="derivative">微分</option><option value="integral">积分</option><option value="detrend">去趋势</option><option value="normalize">归一化</option></optgroup>
+            <optgroup label="滤波与重采样"><option value="filter" selected>滤波</option><option value="decimate">降采样</option><option value="upsample">升采样</option><option value="time_shift">时间平移</option></optgroup>
+          </select></label>
+          <label>参数 (JSON)<textarea id="operation-parameters" rows="4" spellcheck="false"></textarea></label>
+          <label>输出名称<input id="output-name" type="text" maxlength="64" placeholder="默认：通道名.运算"></label>
         </div>
         <div id="compare-settings" class="conditional" hidden>
           <label>对比数据集<select id="compare-dataset"></select></label>
           <label>对比通道<select id="compare-channel"></select></label>
           <label>对比起始样本<input id="compare-first" type="number" min="0" step="1" value="0"></label>
+          <label>对齐方式<select id="alignment"><option value="offset">相对偏移（逐样本）</option><option value="time">绝对时间（同一时钟）</option></select></label>
         </div>
         <button id="run-analysis" type="submit" class="primary full" disabled>运行分析</button>
       </form>
-    </section>
-    <section><h2>结果摘要</h2><dl id="metrics"></dl><div id="analysis-warning" class="supplement" aria-live="polite"></div></section>
-    <section><h2>来源追溯</h2><div id="provenance" class="supplement">尚未选择分析。</div></section>
+    </details>
+    <details data-persist="workflow">
+      <summary><h2>工作流</h2></summary>
+      <p class="analysis-muted">按顺序执行处理步骤，每步生成派生数据集，最后用上方“分析设置”中的工具分析结果。</p>
+      <label class="stack">处理步骤 (JSON 数组)<textarea id="workflow-steps" rows="6" spellcheck="false">[
+  {"operation": "filter", "parameters": {"family": "iir", "kind": "lowpass", "cutoff_hz": 50, "order": 4, "direction": "zero_phase"}}
+]</textarea></label>
+      <button id="run-workflow" type="button" class="full" disabled>运行工作流</button>
+    </details>
+    <section><h2>结果摘要</h2>
+      <div class="button-row"><button id="rerun" type="button" disabled>重新运行</button><button id="open-derived" type="button" hidden>打开派生数据集</button></div>
+      <dl id="metrics"></dl><div id="analysis-warning" class="supplement" aria-live="polite"></div></section>
+    <details data-persist="provenance" open><summary><h2>来源追溯</h2></summary><div id="provenance" class="supplement">尚未选择分析。</div></details>
   </aside>
 </main>
 <footer><span>ServoBuddy · 本地工作区</span><span>数据集分析</span></footer>
