@@ -7,7 +7,7 @@
 > - 文档版本：V1.10-Review
 > - 修订日期：2026-12-16
 > - 修订性质：在 V1.9 基线上原位完善基础数据分析工作台、数值算法规范与验收体系
-> - 当前状态：**V1.9-Review / Conditional Pass；Gate 1 已正式批准 TASK-001 开工；正式开发、模块交付和最终发布分别按 §15.3 的 Gate 1、Gate 2、Gate 3 执行；MVP-0 最终验收通过后按本版准入要求进入 MVP-1 硬件只读观测**
+> - 当前状态：**V1.10-Review / Conditional Pass；Gate 1 已正式批准 TASK-001 开工；正式开发、模块交付和最终发布分别按 §15.3 的 Gate 1、Gate 2、Gate 3 执行；MVP-0 最终验收通过后按本版准入要求进入 MVP-1 硬件只读观测**
 > - 产品决议 D01～D05：保持用户已确认状态，不擅自修改
 >
 > **重要：**本文档中的 `CONFIRMED` 仅用于用户已明确确认的决议；`PROPOSED` 为待评审建议；`VALIDATE` 为必须通过原型/测试验证的事项；`ACCEPTED` 只能在评审记录和验收证据齐备后使用。本文不会把尚未验证的性能数字或技术选型伪装成已冻结事实。
@@ -134,6 +134,7 @@ ServoBuddy 是面向伺服控制研发的通用工程平台，产品交互为 **
 - 云端团队协作和远程设备控制。
 - 完整三维数字孪生。
 - 大而全的自动辨识算法库。
+- 系统辨识与控制系统专用频率响应分析（Bode、Nyquist、Nichols、开环/闭环、灵敏度等）及控制器设计；列入后续独立规划，不属于本轮基础分析工作台。
 - 复杂可视化建模画布。
 - 未经验证的高采样率全量浏览器推流。
 
@@ -245,7 +246,7 @@ MVP-0 通过验收后，优先打通一条最小真实硬件链路，再扩展�
 | PRD-ANL-002 | 时域统计与测量 | 统计定义、单位、有效样本计数和边界行为有固定参考测试 | MVP-0 / A1 |
 | PRD-ANL-003 | 频谱分析 | FFT、幅值/相位谱、PSD、ASD、窗函数和 Welch 参数可追溯且通过数值验证 | MVP-0 / A2 |
 | PRD-ANL-004 | 数学运算与信号处理 | 微分、积分、滤波、去均值/趋势、归一化和重采样定义明确并通过参考测试 | MVP-0 / A3 |
-| PRD-ANL-005 | 信号关系与数据对比 | 自/互相关、多通道运算、时间对齐和跨 Dataset 比较可追溯 | MVP-0 / A3 |
+| PRD-ANL-005 | 信号关系与数据对比 | 自/互相关、同一 Dataset 多通道运算和时间对齐可追溯；跨 Dataset 比较在 A5 交付 | MVP-0 / A3-A5 |
 | PRD-ANL-006 | 分析工作台 | 多图表、联动游标、参数面板、结果表和布局恢复可用 | MVP-0 / A4 |
 | PRD-ANL-007 | 分析流程与结果管理 | 派生信号、AnalysisResult、Artifact 和工作流可重复执行 | MVP-0 / A5 |
 | PRD-ANL-008 | 算法准确性门禁 | 每个算法有解析/参考向量、边界测试、容差和版本记录 | MVP-0 / A1-A5 |
@@ -2484,27 +2485,9 @@ MVP-0 固定基准负载：
 
 A1～A5 是基础分析模块的分阶段交付顺序，不代表所有阶段必须在同一切片实现。每阶段按 Gate 2 验收；MVP-0 Gate 3 只验收已批准 MVP-0 范围内的交付项，不提前把未排期的后续算法伪装为已完成。
 
-**基础分析 Test ID：**
+**基础分析 Test ID 与通过条件见 §15.3 的 MVP-0 测试用例表。** §10.3 定义算法验证方法、分阶段验收和证据要求；Test ID 只在 §15.3 维护一份，避免重复编号和双重维护。
 
-| Test ID | 覆盖范围 | 测试内容 | 通过条件 |
-|---|---|---|---|
-| SB-M0-ANL-001 | Analysis Snapshot | Dataset/参数版本变化后重跑历史分析 | 任务仍引用原 Manifest Hash 和输入快照 |
-| SB-M0-ANL-002 | Statistics | 常量、对称、含无效样本序列 | 指标、定义、单位和质量计数符合固定向量 |
-| SB-M0-ANL-003 | FFT | 单频、双频、白噪声、非整周期向量 | 频率/幅值/相位误差在算法专属容差内 |
-| SB-M0-ANL-004 | Reproducibility | 同输入快照重复执行 | 结果在算法规定容差内一致 |
-| SB-M0-ANL-005 | Window Calibration | Hann/Hamming/Blackman/Flat Top 等窗函数 | coherent gain、能量归一化和 ENBW 符合参考值 |
-| SB-M0-ANL-006 | PSD/ASD | Periodogram、Welch PSD/ASD、白噪声 | 单位、功率标度和频带积分误差符合容差 |
-| SB-M0-ANL-007 | Spectral Peak | 峰值检测、谐波和 THD | 峰频、幅值、峰宽及谐波定义正确 |
-| SB-M0-ANL-008 | STFT | 时频窗口、Hop Size 和边界 | 时间/频率坐标及幅值标度正确 |
-| SB-M0-ANL-009 | Calculus | 一阶/二阶微分、定积分和累积积分 | 解析斜坡/多项式/正弦向量在容差内 |
-| SB-M0-ANL-010 | Filtering | FIR/IIR/Notch、因果与零相位 | 固定参考响应、边界状态和延迟符合定义 |
-| SB-M0-ANL-011 | Signal Math | 多信号运算、单位传播、除零和非法开方 | 合法运算正确；不兼容单位/非法输入明确拒绝 |
-| SB-M0-ANL-012 | Correlation | 自相关、互相关、协方差和滞后 | 归一化、滞后符号和幅值符合参考向量 |
-| SB-M0-ANL-013 | Resampling/Alignment | 插值、升降采样、时间偏移与抗混叠 | 时间轴正确；不支持输入明确拒绝 |
-| SB-M0-ANL-014 | Dataset Comparison | 跨通道/跨 Dataset 对齐与差值 | 输入 Hash、共同区间、单位和对齐参数完整可追溯 |
-| SB-M0-ANL-015 | Analysis Workflow | 预处理到结果的步骤链重复执行 | 每步参数/版本/引用固定；结果可复现 |
-| SB-M0-ANL-016 | Analysis Workbench | 多图表、联动游标、参数面板和布局恢复 | UI 状态正确；原始数据与计算结果不被 UI 修改 |
-| SB-M0-ANL-017 | Invalid Input | 空数据、NaN/Inf、样本不足、质量全无效、资源超限 | 返回规定错误/警告，不产生可信伪结果 |
+参考实现以固定版本 SciPy 为主，MATLAB 用于关键算法抽样复核；每个测试记录精确容差。工程数据作为补充验证集，不能替代固定向量。
 
 参考实现以固定版本 SciPy 为主，MATLAB 用于关键算法抽样复核；每个测试记录精确容差。工程数据作为补充验证集，不能替代固定向量。
 
@@ -2982,9 +2965,22 @@ Gate 1 获批后，TASK-001 是首个正式纵向切片：Simulator → DataSour
 | SB-M0-AGENT-002 | Tool Invocation | 权限拒绝、超时、失败、成功 | 每次调用有独立记录和正确终态 |
 | SB-M0-AGENT-003 | Provider Retry | Provider 重试相同工具请求 | 幂等键阻止重复副作用 |
 | SB-M0-AGENT-004 | Context Resolution | 同名资源、多 Project、Hash 不符 | 进入澄清/拒绝，不自动选最新 |
-| SB-M0-ANL-002 | Statistics | 常量、对称、含无效样本序列 | 指标按定义计算，计数和单位正确 |
-| SB-M0-ANL-003 | FFT | 单频、双频、白噪声、非整周期向量 | 频率/幅值误差在固定容差内 |
+| SB-M0-ANL-002 | Statistics | 常量、对称、含无效样本序列 | 指标、定义、单位和质量计数符合固定向量 |
+| SB-M0-ANL-003 | FFT | 单频、双频、白噪声、非整周期向量 | 频率/幅值/相位误差在算法专属容差内 |
 | SB-M0-ANL-004 | Analysis Reproducibility | 同输入快照重复执行 | 结果在算法规定容差内一致 |
+| SB-M0-ANL-005 | Window Calibration | Hann/Hamming/Blackman/Flat Top 等窗函数 | coherent gain、能量归一化和 ENBW 符合参考值 |
+| SB-M0-ANL-006 | PSD/ASD | Periodogram、Welch PSD/ASD、白噪声 | 单位、功率标度和频带积分误差符合容差 |
+| SB-M0-ANL-007 | Spectral Peak | 峰值检测、谐波和 THD | 峰频、幅值、峰宽及谐波定义正确 |
+| SB-M0-ANL-008 | STFT | 时频窗口、Hop Size 和边界 | 时间/频率坐标及幅值标度正确 |
+| SB-M0-ANL-009 | Calculus | 一阶/二阶微分、定积分和累积积分 | 解析斜坡/多项式/正弦向量在容差内 |
+| SB-M0-ANL-010 | Filtering | FIR/IIR/Notch、因果与零相位 | 固定参考响应、边界状态和延迟符合定义 |
+| SB-M0-ANL-011 | Signal Math | 多信号运算、单位传播、除零和非法开方 | 合法运算正确；不兼容单位/非法输入明确拒绝 |
+| SB-M0-ANL-012 | Correlation | 自相关、互相关、协方差和滞后 | 归一化、滞后符号和幅值符合参考向量 |
+| SB-M0-ANL-013 | Resampling/Alignment | 插值、升降采样、时间偏移与抗混叠 | 时间轴正确；不支持输入明确拒绝 |
+| SB-M0-ANL-014 | Dataset Comparison | 跨通道/跨 Dataset 对齐与差值 | 输入 Hash、共同区间、单位和对齐参数完整可追溯 |
+| SB-M0-ANL-015 | Analysis Workflow | 预处理到结果的步骤链重复执行 | 每步参数/版本/引用固定；结果可复现 |
+| SB-M0-ANL-016 | Analysis Workbench | 多图表、联动游标、参数面板和布局恢复 | UI 状态正确；原始数据与计算结果不被 UI 修改 |
+| SB-M0-ANL-017 | Invalid Input | 空数据、NaN/Inf、样本不足、质量全无效、资源超限 | 返回规定错误/警告，不产生可信伪结果 |
 | SB-M0-API-013 | Idempotency | 同 Key 同/不同请求体 | 同请求返回同资源；不同请求 409 |
 | SB-M0-API-007 | Cursor Pagination | 插入/删除数据期间翻页 | 稳定排序；游标语义明确 |
 | SB-M0-API-008 | SSE Reconnect | 断线后 Last-Event-ID 重连 | 按权限补发或明确返回 Cursor Expired |
