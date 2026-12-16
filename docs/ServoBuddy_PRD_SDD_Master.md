@@ -4,9 +4,9 @@
 > **本文档是 ServoBuddy 当前唯一受维护的产品与软件设计基线。**
 > 后续 PRD、SDD、DDD、ADR、TDD 内容均在本文件内维护，不再拆分生成其他独立设计文档。
 >
-> - 文档版本：V1.11-Review（A1 实现状态见修订记录 V1.10-A1；A0 范围批准见 §15.3）
+> - 文档版本：V1.12-Review（A0～A5 实现状态与证据见 §10.3 及修订记录 V1.12-A0A5；A0 范围批准见 §15.3）
 > - 修订日期：2026-12-16
-> - 修订性质：在 V1.10 基线上增加外部数据导入与标准化 A0，明确异构文件解析、结构映射、数据质量验证、原始来源追溯及与 Dataset/Analysis 的边界；并冻结 A0 实施决议（见 §7.11.1.0）；A1 数值核心已有实现证据，不宣称 A2～A5 完成
+> - 修订性质：在 V1.10 基线上增加外部数据导入与标准化 A0，明确异构文件解析、结构映射、数据质量验证、原始来源追溯及与 Dataset/Analysis 的边界；并冻结 A0 实施决议（见 §7.11.1.0）；V1.12-A0A5 记录 A0～A5 实现与自动化测试证据；Gate 2 模块验收仍须评审记录 ACCEPTED，不以代码存在推断验收
 > - 当前状态：**V1.11-Review / Conditional Pass；既有 Gate 1 批准范围仍为 TASK-001；A1 模块级证据见 §10.3；A0 首刀（CSV/TXT/XLSX）范围批准已记入 §15.3，允许按 §7.11.1.0 开工；模块交付和最终发布分别按 Gate 2、Gate 3 执行**
 > - 产品决议 D01～D05：保持用户已确认状态，不擅自修改
 >
@@ -82,6 +82,7 @@
 | V1.11-Review | 2026-12-16 | 新增 Data Import & Normalization A0：定义文件 Adapter、结构识别、导入预览与人工映射、单位/时间轴校验、原始来源追溯、标准 Dataset 生成条件及异步/多速率边界；增加需求、模块契约和测试门禁 |
 | V1.11-A0-Decisions | 2026-12-16 | 冻结 A0 实施决议：首刀 CSV/TXT/XLSX；复用 uniform float32 Profile + `source.type=import`；均匀容差；`dataset.import` Task；精度/单位/缺失值/时间默认策略；MAT/NPY 顺延 A0.1 |
 | V1.11-A0-Gate | 2026-12-16 | §15.3 记录 A0 首刀范围批准（产品/架构）；获准按 §7.11.1.0 正式编码 CSV/TXT/XLSX；不含 A0.1；Gate 2 仍须 SB-M0-IMP-* 证据 |
+| V1.12-A0A5 | 2026-12-16 | 记录 A0～A5 实现状态与测试证据（§10.3）：A2 窗函数/Welch/峰值/THD/频带/SNR/STFT；A3 微积分、FIR/IIR/Notch、重采样、相关、信号运算与派生 Dataset（`source.type=derived` + derivation，§7.12.4.1，待评审确认）；A4 中文工作台与导入向导；A5 时间对齐对比、误差指标、工作流与重跑。修复：常量序列偏度/峰度返回未定义、导入时间戳 float32 精度丢失。Gate 2 仍待评审 |
 
 ---
 
@@ -1087,7 +1088,7 @@ MVP-0 恢复规则：
 
 | Task 类型 | 恢复规则 |
 |---|---|
-| `analysis.statistics`、`analysis.fft` | 过期 lease 转 `retry_wait`，以新 attempt 幂等重试 |
+| `analysis.statistics`、`analysis.fft` 及 V1.12 登记的其他 `analysis.*` | 过期 lease 转 `retry_wait`，以新 attempt 幂等重试；`analysis.transform`/`analysis.workflow` 重试会生成新的派生 Dataset，旧的未引用派生 Dataset 保留为孤立数据 |
 | `artifact.create_report` | 先按幂等键检查 Artifact 是否已原子提交；已提交则任务成功，否则新 attempt 重试 |
 | Dataset 录制 | 不按分析任务重试；恢复时将 Dataset 标记 `incomplete` |
 | 未声明恢复策略的任务 | 标记 `failed`，错误码 `TASK_INTERRUPTED`，提示用户 |
@@ -1414,7 +1415,7 @@ MVP-0 最小端点：
 | Tasks | `GET /api/v1/tasks`、`GET /api/v1/tasks/{id}`、`POST /api/v1/tasks/{id}/cancel` | 任务查询和取消 |
 | Agent Runs | `POST /api/v1/agent/runs`、`GET /api/v1/agent/runs/{id}`、`POST /api/v1/agent/runs/{id}/cancel` | AI 编排、查询和取消 |
 | Tool Invocations | `GET /api/v1/agent/runs/{id}/tool-invocations`、`GET /api/v1/tool-invocations/{id}` | 工具调用审计与结果引用查询 |
-| Analysis Runs | `POST /api/v1/projects/{id}/analysis-runs`、`GET /api/v1/analysis-runs/{id}` | 创建统计/FFT 分析 Task，返回 202 |
+| Analysis Runs | `POST /api/v1/projects/{id}/analysis-runs`、`GET /api/v1/analysis-runs/{id}`、`POST /api/v1/projects/{id}/analysis-workflows`、`POST /api/v1/analysis-runs/{id}/rerun` | 创建分析/工作流 Task 或以冻结请求重跑，均需 Idempotency-Key，返回 202 + Location |
 | Event Tickets | `POST /api/v1/events/tickets` | 为已认证 Session 申请一次性 SSE Ticket |
 | Artifacts | `GET /api/v1/projects/{id}/artifacts`、`GET /api/v1/artifacts/{id}`、`GET /api/v1/artifacts/{id}/content` | 产物查询和内容下载 |
 | Events | `GET /api/v1/events/stream` | SSE 事件流 |
@@ -1746,7 +1747,7 @@ Application Use Case
 7. 需要产物时调用 Artifact Service；Artifact 完成后 Task 才可成功。
 8. Task Service 原子提交终态、Attempt 记录和 Outbox 事件。
 
-**MVP-0 Worker 类型：**`analysis.statistics`、`analysis.fft`、`artifact.create_report`、`dataset.export`、`dataset.import`。未登记类型一律拒绝，不允许模型动态创建 Worker 类型。
+**MVP-0 Worker 类型：**`analysis.statistics`、`analysis.fft`、`analysis.stft`、`analysis.compare`、`analysis.correlation`、`analysis.transient`、`analysis.transform`、`analysis.workflow`、`artifact.create_report`、`dataset.export`、`dataset.import`（V1.12-A0A5 登记 A2～A5 类型）。未登记类型一律拒绝，不允许模型动态创建 Worker 类型。
 
 ## 7.10 Artifact Service 与报告生成流程
 
@@ -1935,6 +1936,17 @@ FFT、PSD、ASD 是不同物理量，必须分别定义单位与归一化。单�
 - 单位按运算传播；例如角度对秒微分得到角速度单位，两个不兼容单位不得直接相加。
 - 两信号逐点运算前必须具有兼容时间轴；重采样/对齐策略显式记录，不自动猜测。
 
+#### 7.12.4.1 派生信号持久化（V1.12-A0A5 实现，待评审确认）
+
+每次信号处理（`analysis.transform`）的结果写为一个新的完整 Dataset，复用 `simulator.uniform.float32.v0` 存储布局，`source.type = "derived"`，并在 Manifest `source.derivation` 中记录：`derived_signal_id`、`operation` 与 `operation_version`、白名单参数、`source_refs`（源 Dataset ID、Manifest Hash、通道、起始样本与样本数，1～2 个）、`unit_rule`、`time_axis`（t0、周期与变换规则）、`details`（滤波器族/系数/方向/初始状态/群延迟等）及 `warnings`。源 Dataset 永不修改；A1/A2/对比/回放直接消费派生 Dataset，无需新的读取路径。`contracts/dataset-minimal.schema.json` 以 `allOf` 约束 `import` 必带 `provenance`、`derived` 必带 `derivation`。
+
+约定：
+- 逐点运算按 quality 传播；除零、负数开方、float32 溢出标记为 DECODE_ERROR（值 0.0）并给出警告；不兼容单位相加/相减返回 `ANALYSIS_UNIT_MISMATCH`。
+- 微分（中心差分，端点二阶单侧）、积分（梯形）、去趋势、归一化、滤波、重采样要求窗口内样本全部有效，否则 `ANALYSIS_NONCONTIGUOUS`，不跨缺失区间。
+- 滤波：FIR 为 Hamming 窗 sinc（奇数阶，≤255 taps，线性相位，群延迟 (N-1)/2 样本）；IIR 低/高通为 Butterworth（2/4/6/8 阶，双线性预畸变二阶节），带通/带阻/Notch 为 RBJ 二阶节；`direction=zero_phase` 为前后向滤波 + 奇对称延拓，明确标注非因果。
+- 降采样先执行零相位 FIR 抗混叠（截止 0.8·Nyquist/factor）；升采样为线性插值，输出上限 131072 样本。
+- 互相关滞后约定：正滞后表示第二信号滞后于第一信号；`coefficient` 归一化为有偏估计 / (σx·σy)。
+
 ### 7.12.5 相关性与数据对比
 
 支持自相关、互相关、协方差、信号差值、误差序列、同一 Dataset 多通道比较及不同 Dataset 对比。比较结果必须记录：
@@ -1944,6 +1956,8 @@ FFT、PSD、ASD 是不同物理量，必须分别定义单位与归一化。单�
 - 差值/误差的单位、参考信号和计算方向。
 
 时间轴不一致时禁止直接逐点运算；不能证明同步关系时必须显示对齐限制，不得将相关性解释为因果关系。
+
+实现约定（V1.12-A0A5）：对比与双信号运算支持两种显式对齐——`offset`（按各自选定窗口的相对样本序号配对）与 `time`（同一时钟域下按绝对时间求共同区间；要求采样周期相同且 t0 差为周期整数倍，否则 `ANALYSIS_ALIGNMENT_UNSUPPORTED`，不隐式重采样）。误差定义为 `comparison - reference`，输出平均误差、RMSE、最大绝对误差及配对数；单位不同时不计算误差指标并给出警告。
 
 ### 7.12.6 Analysis Workbench 与可视化边界
 
@@ -1969,6 +1983,8 @@ Analysis Workbench 作为独立 Feature，复用 Workspace Manager、Panel Contr
 基础工作流为：Dataset/Channel 选择 → 预处理 → 数学/信号处理 → 统计/频谱/相关性分析 → 图表与结果 → 保存/导出。工作流步骤使用白名单操作及版本化参数，不执行任意 Python、JavaScript 或 Shell 代码。
 
 每个节点记录输入引用、参数、算法版本、输出引用和警告。相同输入快照与相同版本应可重复执行；用户修改步骤必须生成新结果，不覆盖历史结果。工作流编排采用简单有向无环步骤序列，暂不引入通用可视化编程语言、任意插件执行环境或分布式计算。
+
+实现约定（V1.12-A0A5）：`analysis.workflow` Task 接收 1～8 个白名单 `transform` 步骤加一个终端分析（非 transform）；全部参数在入队前校验。每步生成派生 Dataset，节点记录输入/输出引用、参数和版本；Artifact `source_refs` 包含原始输入与全部派生 Dataset。`POST /api/v1/analysis-runs/{id}/rerun`（需 Idempotency-Key）以原冻结请求创建新的 AnalysisRun/Task，历史结果不变。
 
 ### 7.12.8 可复现性与数值约定
 
@@ -2570,21 +2586,19 @@ MVP-0 固定基准负载：
 
 | 阶段 | 覆盖算法 | 最低验收要求 |
 |---|---|---|
-| A0 | 外部导入与标准化（CSV/TXT/XLSX） | 映射向导、均匀判定、ImportAsset 隔离、来源追溯、安全上限、自家 CSV 往返通过；决议见 §7.11.1.0 |
+| A0 | 外部导入与标准化（CSV/TXT/XLSX） | 映射向导、均匀判定、ImportAsset 隔离、来源追溯、安全上限、自家 CSV 往返通过；决议见 §7.11.1.0。**实现状态（V1.12-A0A5）**：Adapter、ImportService、`dataset.import`/`dataset.export` Task、HTTP 端点与中文导入向导；时间戳按精确十进制解析。证据：`tests/test_a0_import.py`（SB-M0-IMP-001～008、CSV 往返、XLSX 提交）、`tests/web/analysis.test.mjs`。 |
 | A0.1 | MAT v4/v5/v7、NPY/NPZ Adapter | 版本矩阵与样本兼容通过；不阻塞 A0/A1 |
-| A1 | Signal Reference、质量过滤、时域统计、基础测量 | 解析向量、单位、有效样本和异常输入通过。**实现状态（V1.10-A1）**：`StoreDatasetQuery` / Signal Reference；`quality_policy.include_codes`；Mean/Median/Min/Max/Peak/P2P/RMS；总体与样本 Variance/Std；偏度 g1 与 excess kurtosis g2；`metric_entries` + Artifact。证据：`tests/test_a1_statistics.py`、`tests/test_analysis_workbench.py`、`tests/test_analysis_task.py`（SB-M0-ANL-002/004/017、API-010）。未纳入本阶段：SNR/Crest Factor/瞬态测量；SciPy 交叉对照保留为后续依赖锁定项。 |
-| A2 | FFT、幅值/相位谱、Periodogram、Welch PSD/ASD、窗函数、峰值与频带 | 单/双频、噪声、窗函数增益、PSD 标度和边界容差通过 |
-| A3 | 微积分、基础数学运算、FIR/IIR/Notch、去均值/趋势、重采样、相关性和时间对齐 | 解析信号、滤波参考响应、单位传播和对齐规则通过 |
-| A4 | Analysis Workbench、联动图表、游标、参数和结果表 | UI/E2E 交互正确；计算结果仍由后端提供 |
-| A5 | 多 Dataset 比较、工作流、历史结果与 Artifact | 输入来源、算法参数、结果版本可追溯且可重复执行 |
+| A1 | Signal Reference、质量过滤、时域统计、基础测量 | 解析向量、单位、有效样本和异常输入通过。**实现状态（V1.10-A1）**：`StoreDatasetQuery` / Signal Reference；`quality_policy.include_codes`；Mean/Median/Min/Max/Peak/P2P/RMS；总体与样本 Variance/Std；偏度 g1 与 excess kurtosis g2；`metric_entries` + Artifact。证据：`tests/test_a1_statistics.py`、`tests/test_analysis_workbench.py`、`tests/test_analysis_task.py`（SB-M0-ANL-002/004/017、API-010）。V1.12 补充：Crest Factor、阶跃/瞬态测量（上升/下降时间、超调、峰值时间、调节时间，`tests/test_a3_processing.py::StepMetrics`、`tests/test_a5_workflow.py::test_transient_tool`）；常量序列偏度/峰度改为未定义（0/0 不以 0 伪装）。SciPy 交叉对照保留为后续依赖锁定项。 |
+| A2 | FFT、幅值/相位谱、Periodogram、Welch PSD/ASD、窗函数、峰值与频带 | 单/双频、噪声、窗函数增益、PSD 标度和边界容差通过。**实现状态（V1.12-A0A5）**：`spectral_analysis.py`（a2-spectral/1）——5 种周期余弦和窗、coherent gain/ENBW、Periodogram/Welch 线性功率平均、PSD/ASD/相位、显式零填充与真实分辨率、峰值（显著度/半高宽）、谐波/THD、频带功率/RMS、SNR/SINAD/噪声 RMS、STFT（帧×频点上限）。证据：`tests/test_a2_spectral.py`、`tests/test_analysis_workbench.py`、`tests/test_a5_workflow.py::SpectralAdditions`（SB-M0-ANL-003/005/006/007/008）。 |
+| A3 | 微积分、基础数学运算、FIR/IIR/Notch、去均值/趋势、重采样、相关性和时间对齐 | 解析信号、滤波参考响应、单位传播和对齐规则通过。**实现状态（V1.12-A0A5）**：`signal_processing.py`、`transforms.py`（a3-processing/1），派生 Dataset 见 §7.12.4.1。证据：`tests/test_a3_processing.py`（SB-M0-ANL-009/010/011/012/013 及派生 Manifest Schema 校验）。 |
+| A4 | Analysis Workbench、联动图表、游标、参数和结果表 | UI/E2E 交互正确；计算结果仍由后端提供。**实现状态（V1.12-A0A5）**：中文工作台——导入向导、全部分析工具参数面板、幅值/PSD/ASD/相位图与联动游标读数、频谱特征表、STFT 热图、相关函数图、派生信号预览与导航、工作流与重跑、可折叠面板及布局恢复。证据：`tests/web/analysis.test.mjs`、`tests/web/monitor.test.mjs`（SB-M0-ANL-016）。未实现：图表复制/分屏、撤销/重做、独立 Y 轴多单位叠加。 |
+| A5 | 多 Dataset 比较、工作流、历史结果与 Artifact | 输入来源、算法参数、结果版本可追溯且可重复执行。**实现状态（V1.12-A0A5）**：`offset`/`time` 对齐、误差指标与可选互相关；`analysis.workflow` Task；重跑端点；Artifact 追溯原始与派生 Dataset。证据：`tests/test_a5_workflow.py`（SB-M0-ANL-001/012/014/015/017 及 HTTP 工作流/重跑）。 |
 
 A0～A5 是基础分析相关能力的分阶段交付顺序，不代表所有阶段必须在同一切片实现。每阶段按 Gate 2 验收；MVP-0 Gate 3 只验收已批准范围内的交付项，不提前把未排期项伪装为已完成。
 
 **基础分析 Test ID 与通过条件见 §15.3 的 MVP-0 测试用例表。** §10.3 定义算法验证方法、分阶段验收和证据要求；Test ID 只在 §15.3 维护一份，避免重复编号和双重维护。
 
-参考实现以固定版本 SciPy 为主，MATLAB 用于关键算法抽样复核；每个测试记录精确容差。工程数据作为补充验证集，不能替代固定向量。
-
-参考实现以固定版本 SciPy 为主，MATLAB 用于关键算法抽样复核；每个测试记录精确容差。工程数据作为补充验证集，不能替代固定向量。
+参考实现以固定版本 SciPy 为主，MATLAB 用于关键算法抽样复核；每个测试记录精确容差。工程数据作为补充验证集，不能替代固定向量。当前（V1.12-A0A5）证据为解析向量与直接 DFT 对照，SciPy/MATLAB 交叉对照尚未执行。
 
 ---
 
