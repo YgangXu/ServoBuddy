@@ -3,7 +3,7 @@
 import {$} from "./util.js";
 
 const LAYOUT_KEY = "servobuddy.workbench.layout.v1";
-const DEFAULTS = {nav: 225, insp: 260, dock: 200, leftTab: "data", bottomTab: "results", dockCollapsed: false};
+const DEFAULTS = {nav: 225, insp: 240, dock: 240, leftTab: "data", bottomTab: "results", dockCollapsed: false};
 
 function readLayout() {
   try {

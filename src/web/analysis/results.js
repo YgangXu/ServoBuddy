@@ -26,6 +26,7 @@ export function clearResult() {
   state.result = null;
   state.series = [];
   $("metrics").replaceChildren();
+  if ($("metrics-empty")) $("metrics-empty").hidden = false;
   for (const id of ["spectral", "comparison-chart", "stft-panel", "features", "open-derived"]) {
     $(id).hidden = true;
   }
@@ -37,20 +38,35 @@ export function clearResult() {
   renderResultTable();
 }
 
+const META_METRIC_KEYS = new Set([
+  "algorithm_version", "implementation_version", "dependency_versions", "variance_mode",
+]);
+const TIME_DOMAIN_KEYS = new Set([
+  "mean", "median", "minimum", "maximum", "peak", "peak_to_peak", "rms",
+  "variance", "standard_deviation", "skewness", "kurtosis_excess", "crest_factor",
+  "total_samples", "valid_samples", "excluded_samples", "variance_mode",
+]);
+const PREFERRED_ORDER = [
+  "mean", "median", "minimum", "maximum", "peak", "peak_to_peak", "rms",
+  "variance", "standard_deviation", "skewness", "kurtosis_excess", "crest_factor",
+  "dominant_frequency_hz", "dominant_amplitude", "snr_db", "sinad_db", "thd_ratio",
+  "noise_rms", "frequency_resolution_hz", "true_resolution_hz", "enbw_hz", "total_psd_power",
+  "pearson_r", "spearman_rho", "rmse", "max_abs_error", "best_lag_s", "best_lag_samples",
+  "rise_time_s", "overshoot_pct", "settling_time_s",
+  "total_samples", "valid_samples", "excluded_samples", "segment_count", "frame_count",
+];
+
 function collectEntries(saved) {
-  const preferred = [
-    "mean", "median", "minimum", "maximum", "peak", "peak_to_peak", "rms",
-    "variance", "standard_deviation", "skewness", "kurtosis_excess", "crest_factor",
-    "total_samples", "valid_samples", "excluded_samples", "variance_mode",
-  ];
-  const timeDomainOnly = !["statistics"].includes(saved.tool);
-  const entries = saved.metric_entries?.length
+  // Non-statistics tools should not surface the raw time-domain summary block again.
+  const skipTimeDomain = !["statistics"].includes(saved.tool);
+  let entries = saved.metric_entries?.length
     ? saved.metric_entries.map(item => [item.name, item.value, item.unit])
-    : timeDomainOnly ? [] : preferred.filter(key => key in saved.metrics)
+    : skipTimeDomain ? [] : PREFERRED_ORDER.filter(key => key in saved.metrics)
       .map(key => [key, saved.metrics[key], saved.metric_units?.[key]]);
   for (const [key, value] of Object.entries(saved.metrics)) {
     if (value !== null && typeof value === "object") continue;
-    if (timeDomainOnly && preferred.includes(key) && !["valid_samples", "excluded_samples"].includes(key)) continue;
+    if (META_METRIC_KEYS.has(key) || key.endsWith("_version")) continue;
+    if (skipTimeDomain && TIME_DOMAIN_KEYS.has(key) && !["valid_samples", "excluded_samples"].includes(key)) continue;
     if (!entries.some(item => item[0] === key)) entries.push([key, value, saved.metric_units?.[key]]);
   }
   if (saved.metrics.output) {
@@ -58,6 +74,12 @@ function collectEntries(saved) {
       if (typeof value !== "object") entries.push([`output_${key}`, value, saved.metrics.derived?.unit]);
     }
   }
+  entries = entries.filter(([key]) => !META_METRIC_KEYS.has(key) && !key.endsWith("_version"));
+  entries.sort((a, b) => {
+    const ai = PREFERRED_ORDER.indexOf(a[0].replace(/^output_/, ""));
+    const bi = PREFERRED_ORDER.indexOf(b[0].replace(/^output_/, ""));
+    return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
+  });
   return entries;
 }
 
@@ -69,10 +91,12 @@ export function renderMetrics(saved) {
     label.append(node("span", key.replaceAll("_", " ")));
     const chinese = METRIC_LABEL[key] || METRIC_LABEL[key.replace(/^output_/, "")];
     if (chinese) label.append(node("small", key.startsWith("output_") ? `输出${chinese}` : chinese));
-    const suffix = unit && typeof value === "number" ? ` ${unit}` : "";
+    const prettyUnit = unit && unit !== "1" ? unitLabel(unit) : unit === "1" ? "无量纲" : "";
+    const suffix = prettyUnit && typeof value === "number" ? ` ${prettyUnit}` : "";
     row.append(label, node("dd", `${number(value)}${suffix}`));
     return row;
   }));
+  if ($("metrics-empty")) $("metrics-empty").hidden = entries.length > 0;
 }
 
 export function showFeatures(metrics) {
@@ -93,7 +117,7 @@ export function showFeatures(metrics) {
     return row;
   }));
   $("features").hidden = !rows.length;
-  if (rows.length) showBottomTab("features");
+  // Keep the results tab (with 结果摘要) in view; features stay available as a sibling tab.
 }
 
 async function readSeries(saved) {
