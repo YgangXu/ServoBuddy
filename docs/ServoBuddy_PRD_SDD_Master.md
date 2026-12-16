@@ -4,9 +4,9 @@
 > **本文档是 ServoBuddy 当前唯一受维护的产品与软件设计基线。**
 > 后续 PRD、SDD、DDD、ADR、TDD 内容均在本文件内维护，不再拆分生成其他独立设计文档。
 >
-> - 文档版本：V1.10-Review
+> - 文档版本：V1.11-Review
 > - 修订日期：2026-12-16
-> - 修订性质：在 V1.9 基线上原位完善基础数据分析工作台、数值算法规范与验收体系
+> - 修订性质：在 V1.10 基线上增加外部数据导入与标准化 A0，明确异构文件解析、结构映射、数据质量验证、原始来源追溯及与 Dataset/Analysis 的边界
 > - 当前状态：**V1.10-Review / Conditional Pass；Gate 1 已正式批准 TASK-001 开工；正式开发、模块交付和最终发布分别按 §15.3 的 Gate 1、Gate 2、Gate 3 执行；MVP-0 最终验收通过后按本版准入要求进入 MVP-1 硬件只读观测**
 > - 产品决议 D01～D05：保持用户已确认状态，不擅自修改
 >
@@ -78,6 +78,7 @@
 | V1.8-Review | 2026-12-16 | 补齐 TaskAttempt 持久化结构与优先级/取消字段；完善 AnalysisRun 与 Task 一对一快照关系；补齐 Analysis Run、Tool Invocation、SSE Ticket API 及请求/响应契约；扩展对应 API 自动化验收用例和 Schema 冻结清单 |
 | V1.9-Review | 2026-12-16 | 完成前端工作区与交互体系设计：前端分层和 Feature 边界、Workspace/Panel/Layout Contract、状态所有权、导航与恢复、Design System、Chat UI Command、Artifact Viewer/Task Center、Monitor DisplayFrame/Renderer、Live/Replay 交互语义；增加 UI P0 需求、NFR、ADR、未决项和 E2E 测试门禁 |
 | V1.10-Review | 2026-12-16 | 原位扩展基础数据分析工作台：统一 Signal/DerivedSignal/AnalysisResult 语义，补齐时域统计、FFT/PSD/ASD、数学运算、滤波、相关性、重采样和数据对比；明确分析工作台布局、算法参考测试、数值容差、分阶段交付与 Gate 2 验收；暂缓 AI 实现优先级但保留产品范围 |
+| V1.11-Review | 2026-12-16 | 新增 Data Import & Normalization A0：定义文件 Adapter、结构识别、导入预览与人工映射、单位/时间轴校验、原始来源追溯、标准 Dataset 生成条件及异步/多速率边界；增加需求、模块契约和测试门禁 |
 
 ---
 
@@ -124,7 +125,7 @@ ServoBuddy 是面向伺服控制研发的通用工程平台，产品交互为 **
 
 现阶段暂停 AI Chat / Agent 的新增业务功能开发，不删除其 MVP-0 产品需求、契约或最终验收要求。当前优先完成 Data Engine / Dataset / Monitor 的可靠性，并将基础 Analysis Service 与 Analysis Workbench 作为紧随其后的重点开发方向。AI Provider、Agent 工作流和报告自动生成待基础分析能力稳定后再推进；不得为等待 AI 而阻塞独立的分析模块开发。
 
-基础分析按 A1～A5 分阶段交付，先验证数值核心，再完善频谱、数学处理、数据比较和工作台体验。各阶段通过对应 Gate 2 后再进入依赖阶段；不得把所有后续能力一次性塞入首个编码切片。
+基础分析按 A0～A5 分阶段交付：A0 外部数据导入与标准化是 A1 的前置能力；A1 时域统计；A2 频谱；A3 数学与信号处理；A4 分析工作台；A5 数据比较与工作流。A0 是新增范围提案，不因写入文档而自动取得 Gate 1 批准；实施前须在 §15.3 记录产品与架构批准。
 
 **MVP-0 明确不做：**
 
@@ -213,6 +214,7 @@ MVP-0 通过验收后，优先打通一条最小真实硬件链路，再扩展�
 - `PRD-NFR-NNN`：非功能需求。
 - `PRD-UI-NNN`：前端工作区、交互面板和可视化体验。
 - `PRD-ANL-NNN`：基础数据分析、数值计算、信号处理和分析工作台。
+- `PRD-IMP-NNN`：外部文件导入、结构识别、映射、标准化与来源追溯。
 
 ## 2.2 MVP-0 P0 需求清单
 
@@ -250,6 +252,14 @@ MVP-0 通过验收后，优先打通一条最小真实硬件链路，再扩展�
 | PRD-ANL-006 | 分析工作台 | 多图表、联动游标、参数面板、结果表和布局恢复可用 | MVP-0 / A4 |
 | PRD-ANL-007 | 分析流程与结果管理 | 派生信号、AnalysisResult、Artifact 和工作流可重复执行 | MVP-0 / A5 |
 | PRD-ANL-008 | 算法准确性门禁 | 每个算法有解析/参考向量、边界测试、容差和版本记录 | MVP-0 / A1-A5 |
+| PRD-IMP-001 | 常见工程文件导入 | CSV/TXT、XLSX、MAT v4/v5/v7、NPY/NPZ 受控解析，按版本矩阵验证 | MVP-0 / A0（范围待批准） |
+| PRD-IMP-002 | 非规范结构识别 | 编码、分隔符、表头、数据区域、Sheet、行列方向及候选时间列识别 | MVP-0 / A0（范围待批准） |
+| PRD-IMP-003 | 导入预览与人工映射 | 用户可确认数据区域、时间列、通道列、单位、dtype 和转置 | MVP-0 / A0（范围待批准） |
+| PRD-IMP-004 | 时间轴与采样校验 | 识别均匀/非均匀、重复/倒序/缺失时间戳和多速率分组，不擅自重采样 | MVP-0 / A0（范围待批准） |
+| PRD-IMP-005 | 单位与数值类型 | 保留原始单位，显式执行确认过的兼容单位转换 | MVP-0 / A0（范围待批准） |
+| PRD-IMP-006 | 来源追溯与复现 | 原文件 Hash、映射快照、Adapter 版本和导入诊断可追溯 | MVP-0 / A0（范围待批准） |
+| PRD-IMP-007 | 标准 Dataset 生成 | 仅兼容既有 Dataset Profile 的数据可生成 complete Dataset | MVP-0 / A0（范围待批准） |
+| PRD-IMP-008 | 导入安全与资源控制 | 文件、路径、压缩比、维度、内存和解析时间受控；不执行宏/脚本 | MVP-0 / A0（范围待批准） |
 
 ## 2.3 MVP-1 / 后续需求
 
@@ -652,6 +662,10 @@ Design System v0 只冻结基础规范，不冻结最终品牌视觉：
 | HardwareSession | 一次设备连接/调试会话及能力快照 | Project / 运行时 |
 | VariableDefinition | 变量名称、类型、地址/符号引用、单位和访问能力 | Firmware / Device Revision |
 | DataSource | 统一数据源及连接配置引用 | Project 或运行时 |
+| ImportJob | 一次文件导入执行、配置快照和诊断结果 | Project |
+| ImportSource | 原始文件不可变来源记录、Hash 和存储引用 | Project |
+| ImportProfile | 可复用、版本化的解析与列映射配置 | Project / 全局模板 |
+| ImportPreview | 候选数据区域、结构、时间轴和单位的临时识别结果 | Import Service |
 | Stream | 一段实时数据订阅及采集会话 | Project / 运行时 |
 | Signal | 对原始或派生样本窗口的不可变分析引用，携带时间基准、单位和质量策略 | Analysis 引用，不拥有原始样本 |
 | DerivedSignal | 由明确数学/信号处理操作生成的派生信号及其来源链 | Analysis Service |
@@ -677,6 +691,7 @@ Design System v0 只冻结基础规范，不冻结最终品牌视觉：
 | Hardware & Firmware | Device Profile/Instance、Probe 能力、Hardware Session、固件登记、符号发现 | Device、FirmwareImage、Probe Capability、HardwareSession、VariableDefinition | 波形缓存、Dataset 写盘、UI 绘图 |
 | DataSource & Data Engine | DataSource 生命周期、变量绑定、采样调度、时间基准、质量码、缓冲、流控制 | DataSource、Stream、Acquisition State | Probe 厂商协议、Dataset 最终持久化、UI 绘图 |
 | Dataset & Experiment | 实验运行追溯、原始样本持久化、Manifest、完整性、回放与导出 | Experiment、ExperimentRun、Dataset、Dataset Manifest | 设备连接、波形绘制 |
+| Data Import | 外部文件探测、解析、预览、映射、校验和标准化提交 | ImportJob、ImportSource、ImportProfile | 分析算法、修改原始 Dataset、静默猜测时间轴/单位 |
 | Monitor & Analysis | 实时显示会话、视图配置、基础数值分析、频谱、数学处理、数据对比及结果 | Monitor View/Session、Signal Reference、DerivedSignal、AnalysisRun/Result | 直接连接硬件、持有原始样本事实、修改 Dataset 原始样本 |
 | Agent & Tool Registry | Agent 编排、工具注册、权限策略执行、上下文与审计关联 | AgentRun、Tool Invocation、Tool Registry | 直接访问 Repository、Probe SDK 或设备内存 |
 | Task Service | 后台任务排队、租约、重试、取消和恢复 | Task、Task Attempt、Task Lease | 业务分析算法和资源领域数据 |
@@ -1745,6 +1760,62 @@ Artifact Service 是派生产物的唯一创建入口。任何模块不得直接
 
 ## 7.11 Agent Orchestrator 执行细节
 
+## 7.11.1 Data Import & Normalization（A0 外部数据导入与标准化）
+
+Data Import 位于外部文件与 Dataset/Analysis 之间，是独立的导入应用能力。它负责解析、结构解释、校验和标准化，不负责分析算法。统一流程：文件探测 → 有限预览 → 用户确认映射 → 全量校验 → 标准化 → 原子提交。自动识别只提供候选建议，不能替代用户对关键语义的确认。
+
+### 7.11.1.1 格式范围
+
+**A0 首批候选格式（需单独批准并以真实样本验证）：**
+- CSV/TXT：编码、分隔符、引号/转义、注释行、十进制符号。
+- XLSX：多 Sheet、区域选择、多行表头、空行和合并单元格诊断。
+- MAT v4/v5/v7（暂不含 v7.3）：多变量、数组和独立时间向量。
+- NPY/NPZ：多键数组、dtype、维度和轴选择。
+
+**后续 Adapter：**旧式 XLS、MAT v7.3/HDF5、TDMS、MDF/MF4、厂商专有 Binary。只有在真实样本、格式版本矩阵、依赖许可和测试通过后才加入支持清单。不得仅凭扩展名宣称兼容；应优先检查文件内容/签名。
+
+### 7.11.1.2 导入流程与映射
+
+1. **Source**：用户明确选择文件；记录文件名、大小、探测类型和 SHA-256。原始文件只读保留。
+2. **Probe**：Adapter 探测格式版本、编码/分隔符、Sheet/变量/数组、候选表头和数据区域。
+3. **Preview**：展示有限样本、行列数、空行/非数值计数、候选时间列/通道/单位；大文件不得整体载入内存。
+4. **Map**：用户确认数据起止区域、Sheet/变量/数组键、表头行、行列方向、时间列/向量、通道列/数组轴、名称、dtype、单位和缺失值策略。
+5. **Validate**：分块校验全量数据，检查行宽、类型、时间戳、缺失值、NaN/Inf、单位兼容和资源限制。
+6. **Normalize**：只执行用户确认的确定性操作，如列映射、行列转置和显式单位换算；不得自动插值、滤波、去趋势、重采样或填补缺失值。
+7. **Commit**：仅符合既有 Dataset Profile 的数据可经 Dataset Application API staging/finalize 后成为 complete Dataset。失败或不兼容数据保留为 Import Asset/诊断记录，不得伪造 complete Dataset。
+
+支持多行标题/表头、前置说明行、单位行、尾部说明、空行、注释行、有/无表头、任意时间列、一列时间加多列通道、按行/列组织、多个 Sheet/变量/数组键。多文件合并仅在时间基准兼容且用户明确选择时允许。列名缺失/重复时先生成导入作用域内的临时显示名，确认后再生成稳定 channel_id；列名不得直接充当全局 ID。
+
+自动识别需给出置信度和诊断。时间列、单位、维度方向、采样率等影响数据语义的字段，必须在提交前由用户确认。ImportProfile 可保存映射模板；复用时若文件结构不匹配，必须重新预览确认，不能盲目套用。
+
+### 7.11.1.3 时间轴与 Dataset Profile 边界
+
+时间信息只可来自用户指定时间列/向量、文件明确记录的采样率/起始时间，或用户明确输入；不得按行数或变量名猜测采样率。
+
+- **Uniform**：时间单调，采样间隔在明确容差内一致。
+- **Non-uniform**：时间戳有效但间隔不一致，保留原时间戳和诊断。
+- **Invalid**：时间缺失、重复、倒序或无法解析；需修正映射/数据或保留为不可分析 Import Asset。
+- **Multi-rate**：通道具有不同采样率/时间轴，按独立时间组保留，不能拼成单一同步矩阵。
+
+现有 MVP-0 Dataset Minimal Profile 仍只接受其契约规定的同步、等速率输入。A0 不修改 Binary v0 和 quality code 枚举，也不强制重采样。不兼容数据保留原文件、ImportJob 和映射为 Import Asset，标记 profile_incompatible / analysis_not_ready；未经明确重采样/对齐，不得进入要求均匀采样的 FFT/PSD。后续 A3 的重采样/对齐必须生成新的 DerivedSignal/Derived Dataset，保留来源和参数，不得覆盖原始数据。
+
+### 7.11.1.4 单位、类型、缺失值和安全
+
+- 同时保留原始列名、原始单位字符串、原始 dtype 和规范单位。单位换算必须由用户确认并记录规则/比例/偏置；量纲不兼容则拒绝。
+- 日期时间、相对时间、Unix 时间必须明确 time_base、epoch 和时区；不得把本地时间默认当 UTC。
+- 空值、文本、NaN、Inf、饱和值分别计数；不得默认填 0。非数值列可作为元数据，不自动变成数值 Signal。
+- Excel 公式不执行，只读取已有缓存值；无缓存值标记不可用。禁止执行 VBA、宏、脚本、外部链接、MATLAB 代码或嵌入内容。
+- 只处理用户明确选择的文件；路径限制在授权 Workspace/暂存区。限制文件大小、解压后大小、压缩比、维度、行列数、Sheet/数组数量、解析时间和内存；阈值由 Benchmark/NFR 实测批准。
+- XLSX/NPZ 等容器须防 Zip Slip、压缩炸弹和异常目录项。大文件分块解析；预览与正式导入必须共用解析语义。
+
+### 7.11.1.5 追溯与输出
+
+每次 ImportJob 固定 source SHA-256、Adapter 名称/版本、ImportProfile ID/版本或映射快照、数据区域、Sheet/变量/数组键、行列方向、时间轴、通道映射、单位转换、异常计数和校验摘要，并关联目标 Dataset ID/Manifest Hash 或失败原因。Profile 更新不得改变历史 ImportJob 的解释。
+
+A0 输出：不可变 ImportSource、ImportJob、ImportProfile、ImportReport，以及符合既有 Profile 时生成的标准 Dataset。A1 只消费已完成且符合 Dataset Profile 的 Dataset，不直接读取原始文件或不兼容 Import Asset。来源 Hash 与映射快照进入 Dataset provenance。
+
+A0 是 V1.11 新增范围提案，不自动继承 TASK-001 的 Gate 1 批准。正式实施前须在 §15.3 单独记录 A0 产品范围和架构批准，并确认首批格式版本、依赖许可和资源限制。
+
 Agent Orchestrator 采用状态驱动编排，不把模型对话历史当作事务状态。
 
 **执行阶段：**
@@ -1765,7 +1836,7 @@ Agent Orchestrator 采用状态驱动编排，不把模型对话历史当作事�
 
 ## 7.12 基础 Analysis Service 与 Analysis Workbench 详细设计
 
-Analysis Service 是独立的数值计算领域服务，不连接 DataSource、不操作 UI、不直接写 Artifact。它通过 Dataset Query Port 获取已验证、有界的原始样本窗口，计算结果以统一 AnalysisResult / DerivedSignal 契约返回。浏览器只负责交互与绘制，不承担权威科学计算。
+基础分析按 A0→A1→A2→A3→A4→A5 依赖顺序交付。A0 将外部文件解析并标准化为符合既有 Dataset Profile 的 Dataset；A1 及后续分析只通过 Dataset Query Port 读取已完成 Dataset。Analysis Service 不直接解析用户文件、不连接 DataSource、不操作 UI、不直接写 Artifact。它读取已验证、有界的样本窗口，返回统一 AnalysisResult / DerivedSignal。浏览器只负责交互与绘制，不承担权威数值计算。
 
 ### 7.12.0 AnalysisRun 与 Task 的关系
 
@@ -1887,7 +1958,13 @@ Analysis Workbench 作为独立 Feature，复用 Workspace Manager、Panel Contr
 
 同一 Dataset Hash、通道、样本窗口、质量策略、参数、算法版本和依赖版本必须产生可比较结果。每个算法定义绝对/相对误差、频率/相位容差或序列误差度量；不同算法不得套用单一容差。浮点结果不要求跨硬件逐位一致，但必须满足固定容差。所有随机算法（若未来引入）必须记录种子。
 
-## 8.9 Analysis Service 输入边界与验收数据
+## 8.9 Data Import 输入边界与验收数据
+
+A0 固定测试样本覆盖 CSV/TXT 的不同编码、分隔符、十进制符号、前置说明、多行表头、无表头、空行和转义；XLSX 多 Sheet、合并单元格及公式缓存值缺失；MAT 支持版本的多变量/独立时间向量；NPY/NPZ 多键、多维数组和 dtype。还需覆盖行列转置、任意时间列、重复/倒序/缺失时间戳、非均匀/多速率、缺失值、NaN/Inf、混合类型、重复列名、未知/不兼容单位及人工映射覆盖自动建议。
+
+安全测试覆盖 ZIP 路径穿越、压缩炸弹限制、异常数组维度、超大文件、解析超时及宏/公式/脚本不执行。必须验证相同源 Hash + 映射快照 + Adapter 版本得到可比较结果；失败不产生伪 complete Dataset；不兼容数据保留为 Import Asset 并阻止进入不支持的分析算法；原文件和原 Dataset 不被覆盖。
+
+## 8.10 Analysis Service 输入边界与验收数据
 
 Analysis Service 通过 Dataset Query Port 获取有界窗口，不允许直接访问 Dataset 文件路径、SQLite 表或 Data Engine 内部缓冲。
 
@@ -2221,7 +2298,7 @@ Monitor View 配置与原始 Dataset 分离，至少包括：
 - 测试 Dataset Manifest Hash、测试代码 Commit 和报告位置。
 
 ---
-## 8.10 Monitor UI 与 Visualization Runtime
+## 8.11 Monitor UI 与 Visualization Runtime
 
 Monitor UI 只消费经过 Data Engine 生成的 DisplayFrame 或 Dataset 有界样本窗口。它不直接订阅 Adapter 内部对象，不直接读取 Dataset 文件，也不向 DataSource 回写数据。
 
@@ -2300,7 +2377,7 @@ ValidatedSampleBatch
 - 每个 Panel 关闭时释放 Renderer、Worker、Buffer 和事件订阅；由后端管理的 Stream/Recording 生命周期保持不变。
 - 绘制帧目标沿用 §10.1 的 30 FPS 基线；60 FPS 仅作为常规交互争取目标，必须在固定硬件和数据负载下测量。
 
-## 8.11 Dataset Replay UI
+## 8.12 Dataset Replay UI
 
 Replay UI 与 Live Monitor 共用相同的绘图和通道显示组件，但必须显式标识数据来源为 Dataset Replay。
 
@@ -2811,6 +2888,7 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | Q19 | Workspace Layout 的本地存储与多 Workspace 策略 | 前端工作区 | MVP-0 先按 Workspace ID 保存单份版本化 Layout | 重启恢复、布局迁移和并发保存测试 |
 | Q20 | 高频 Renderer 最终技术组合 | Monitor UI | 保留 Canvas/WebGL/ECharts 候选，不在未测前冻结 | 同一固定负载的帧率、交互延迟、内存和尖峰保真基准 |
 | Q21 | Chat / Monitor 默认空间布局与断点策略 | UI 体验 | 提供默认布局原型，允许用户调整，不冻结像素级尺寸 | 桌面目标分辨率原型评审和可用性测试 |
+| Q22 | A0 外部数据导入首批格式与 Gate 1 范围批准 | Data Import / Analysis A0 | 本版提出 CSV/TXT、XLSX、MAT v4/v5/v7、NPY/NPZ；实现前确认格式版本、依赖许可、资源限制和批准范围 | 产品/架构批准记录、真实样本兼容矩阵、Adapter 契约与安全测试 |
 
 ## 15.2 P0 关闭矩阵
 
@@ -2876,6 +2954,7 @@ Gate 1 获批后，TASK-001 是首个正式纵向切片：Simulator → DataSour
 | Data Engine / Dataset | 批次校验与原子性、实际采集与写盘解耦、队列背压、Stream 与 Recording 生命周期、Finalize、重启恢复、回放 |
 | Monitor | 多订阅、降采样、显示隔离、浏览器断连、控制语义、质量状态和 Renderer 资源释放 |
 | Task / Agent | Lease fencing、原子领取、取消、恢复、重试、权限、幂等和输入快照 |
+| Data Import | A0 文件 Adapter、结构映射、时间轴/单位校验、来源追溯、原子导入与安全限制 |
 | Analysis Core | A1～A3 数值算法参考向量、质量策略、单位传播、结果可复现和资源限制 |
 | Analysis Workbench | A4～A5 图表联动、参数面板、数据比较、工作流和结果追溯 |
 | Artifact / Event | 不可变、派生写入权限、引用和内容完整性、原子提交与恢复、Transactional Outbox 和幂等消费 |
@@ -2895,6 +2974,7 @@ Gate 1 获批后，TASK-001 是首个正式纵向切片：Simulator → DataSour
 - [ ] Task / Agent Run / Artifact / Event / Error Contract 机器可校验；Task 崩溃恢复、Agent Run 取消和 Transactional Outbox 故障注入测试通过。
 - [ ] Worker Lease fencing、原子领取、重试分类、取消竞态和 Artifact 文件原子提交/恢复测试通过（§5.4、§5.7、§7.9～§7.11）。
 - [ ] Agent Plan、ToolInvocation、Context Resolver 和 Provider 幂等测试通过；模型不能绕过 Tool Registry。
+- [ ] A0 外部文件导入按已批准格式矩阵通过 §8.9 与 §15.3 对应测试；不兼容数据被隔离，不生成伪 complete Dataset。
 - [ ] 已批准交付阶段的基础分析算法通过 §10.3 对应 Test ID；数值定义、质量过滤、单位、专属容差和可复现性均有执行证据。A1～A5 未排期项不得标记完成或作为当前模块的通过证据。
 - [ ] API Idempotency、Cursor、SSE Ticket/重连、统一错误响应和 OpenAPI 端到端契约测试通过（§11.1）。
 - [ ] Artifact 不可变、派生资产写入权限和引用结构通过 Contract Test。
@@ -2949,6 +3029,14 @@ Gate 1 获批后，TASK-001 是首个正式纵向切片：Simulator → DataSour
 | SB-M0-UI-011 | Renderer Performance | 固定负载下多通道显示 | 达到批准的 FPS/交互延迟门槛，Recording 无额外丢样 |
 | SB-M0-UI-012 | UI Resource Leak | 面板反复开关、切换 Project、断线重连 | 订阅、Worker、缓存可释放，无持续单调增长 |
 | SB-M0-REPLAY-001 | Replay Cursor | 暂停、快进、回退和变速回放 | 原始 sample_index/time_ns 不变 |
+| SB-M0-IMP-001 | Import Probe | CSV/TXT/XLSX/MAT/NPY/NPZ 代表性文件探测 | 识别格式版本和候选结构；未知/不支持版本明确拒绝 |
+| SB-M0-IMP-002 | Table Mapping | 多行表头、前置说明、无表头、空行、转置和多 Sheet | 人工确认的区域/列映射准确应用；自动建议不覆盖人工选择 |
+| SB-M0-IMP-003 | Timebase Validation | 均匀、非均匀、重复、倒序、缺失时间戳 | 分类正确；不静默排序、补点或重采样 |
+| SB-M0-IMP-004 | Unit & Type | 单位转换、未知单位、混合类型、NaN/Inf | 仅执行确认的兼容转换；保留原始单位并报告异常 |
+| SB-M0-IMP-005 | Provenance & Repeatability | 同源文件、映射快照和 Adapter 版本重复导入 | 来源 Hash、配置版本和结果可追溯、可比较 |
+| SB-M0-IMP-006 | Profile Compatibility | 非均匀/多速率数据导入 | 保留 Import Asset 并标记不兼容，不伪造 complete Dataset |
+| SB-M0-IMP-007 | Import Security | ZIP 路径穿越、压缩炸弹、宏/公式/脚本、超大维度 | 越权路径拒绝；可执行内容不运行；资源上限生效 |
+| SB-M0-IMP-008 | Atomic Import | 导入中断、解析失败、磁盘错误 | 不产生部分 complete Dataset；原始来源可诊断恢复 |
 | SB-M0-ANL-001 | Analysis Snapshot | Dataset/参数版本变化后重跑历史分析 | 任务仍引用原 Manifest Hash 和输入快照 |
 
 | SB-M0-REC-003 | Dataset Recovery | pending Dataset 在进程重启后恢复 | 标记 incomplete，不自动续录 |
