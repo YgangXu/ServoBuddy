@@ -1,0 +1,144 @@
+"""Offline Dataset gate prototype. No application or recorder integration."""
+
+import hashlib
+import json
+import math
+import re
+import struct
+import zlib
+from pathlib import Path
+
+import rfc8785
+from jsonschema import Draft202012Validator, FormatChecker
+
+
+HEADER = struct.Struct("<8sHHIQIHHQI4s")
+SAMPLE = struct.Struct("<fB")
+MAGIC = b"SBDSCH0\0"
+PROFILE = "simulator.uniform.float32.v0"
+SCHEMA_PATH = Path(__file__).resolve().parents[1] / "contracts/dataset-minimal.schema.json"
+
+
+def require_uniform(rates_hz, clock_domains, regular):
+    if (
+        not regular
+        or not rates_hz
+        or len(rates_hz) != len(clock_domains)
+        or len(set(rates_hz)) != 1
+        or not math.isfinite(rates_hz[0])
+        or rates_hz[0] <= 0
+        or len(set(clock_domains)) != 1
+    ):
+        raise ValueError("DATASET_PROFILE_UNSUPPORTED")
+
+
+def validate_sample(value, quality):
+    if quality not in range(5) or not math.isfinite(value):
+        raise ValueError("Invalid sample")
+    if quality in (1, 3) and value != 0.0:
+        raise ValueError("Missing and decode-error samples must contain zero")
+
+
+def encode_chunk(index, first, rows):
+    channels = len(rows[0]) if rows else 0
+    if not channels or any(len(row) != channels for row in rows):
+        raise ValueError("Chunk rows must have the same nonzero channel count")
+    payload = bytearray()
+    for row in rows:
+        for value, quality in row:
+            validate_sample(value, quality)
+            payload.extend(SAMPLE.pack(value, quality))
+    return HEADER.pack(
+        MAGIC, 0, HEADER.size, index, first, len(rows), channels, 0,
+        len(payload), zlib.crc32(payload), bytes(4),
+    ) + payload
+
+
+def decode_chunk(chunk):
+    if len(chunk) < HEADER.size:
+        raise ValueError("Truncated header")
+    magic, version, size, index, first, count, channels, flags, length, crc, reserved = (
+        HEADER.unpack_from(chunk)
+    )
+    if (magic, version, size, flags, reserved) != (MAGIC, 0, HEADER.size, 0, bytes(4)):
+        raise ValueError("Invalid header")
+    payload = memoryview(chunk)[HEADER.size:]
+    if not count or not channels or length != count * channels * SAMPLE.size or len(payload) != length:
+        raise ValueError("Invalid payload length")
+    if zlib.crc32(payload) != crc:
+        raise ValueError("Invalid payload CRC")
+    samples = list(SAMPLE.iter_unpack(payload))
+    for value, quality in samples:
+        validate_sample(value, quality)
+    return index, first, count, channels, crc, samples
+
+
+def manifest_hash(manifest):
+    hash_input = dict(manifest)
+    hash_input["manifest_hash"] = {"algorithm": manifest["manifest_hash"]["algorithm"]}
+    return hashlib.sha256(rfc8785.dumps(hash_input)).hexdigest()
+
+
+def validate_complete(manifest, directory):
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    Draft202012Validator(schema, format_checker=FormatChecker()).validate(manifest)
+    if manifest["manifest_hash"]["value"] != manifest_hash(manifest):
+        raise ValueError("Manifest hash mismatch")
+
+    channels = manifest["channels"]
+    if [channel["layout_index"] for channel in channels] != list(range(len(channels))):
+        raise ValueError("Invalid channel order")
+    if len({channel["channel_id"] for channel in channels}) != len(channels):
+        raise ValueError("Duplicate channel")
+    counts = [[0] * 5 for _ in channels]
+    paths = set()
+    total_samples = total_bytes = 0
+    for index, entry in enumerate(manifest["chunks"]):
+        relative = entry["relative_path"]
+        parts = relative.split("/")
+        if any(not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", part) for part in parts):
+            raise ValueError("Invalid relative Chunk path")
+        path = (directory / relative).resolve()
+        if not path.is_relative_to(directory.resolve()) or path in paths:
+            raise ValueError("Unsafe or duplicate Chunk path")
+        paths.add(path)
+        chunk = path.read_bytes()
+        actual_index, first, count, width, crc, samples = decode_chunk(chunk)
+        if (actual_index, first, count, width, crc, len(chunk)) != (
+            index, total_samples, entry["sample_count"], len(channels),
+            entry["payload_crc32"], entry["byte_size"],
+        ) or (entry["chunk_index"], entry["first_sample_index"]) != (index, total_samples):
+            raise ValueError("Chunk metadata mismatch")
+        for position, (_, quality) in enumerate(samples):
+            counts[position % width][quality] += 1
+        total_samples += count
+        total_bytes += len(chunk)
+    integrity = manifest["integrity"]
+    if (total_samples, total_bytes, len(paths)) != (
+        integrity["total_sample_count"], integrity["total_bytes"], integrity["total_chunk_count"],
+    ):
+        raise ValueError("Manifest totals mismatch")
+    quality_fields = ("missing_count", "saturated_count", "decode_error_count", "clock_uncertain_count")
+    for channel, quality_counts in zip(channels, counts, strict=True):
+        if channel["sample_count"] != total_samples or [
+            channel[field] for field in quality_fields
+        ] != quality_counts[1:]:
+            raise ValueError("Channel counts mismatch")
+
+
+def finalize_fixture(manifest, staging, destination, commit_metadata):
+    """Exercise the rename/metadata boundary in a disposable test directory."""
+    import os
+
+    validate_complete(manifest, staging)
+    if destination.exists() or staging.parent.resolve() != destination.parent.resolve():
+        raise ValueError("Expected a fresh destination beside staging")
+    for entry in manifest["chunks"]:
+        with (staging / entry["relative_path"]).open("r+b") as file:
+            os.fsync(file.fileno())
+    with (staging / "manifest.json").open("xb") as file:
+        file.write(rfc8785.dumps(manifest))
+        file.flush()
+        os.fsync(file.fileno())
+    staging.rename(destination)
+    commit_metadata(manifest)

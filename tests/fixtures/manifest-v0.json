@@ -1,0 +1,73 @@
+{
+    "schema_version":  "1.0",
+    "profile_id":  "simulator.uniform.float32.v0",
+    "format_version":  0,
+    "dataset_id":  "2ce35d40-9108-47fd-b970-c88759187aac",
+    "project_id":  "6eee54aa-4635-4cb2-9f5a-1fe3169b4c51",
+    "experiment_run_id":  "f0ce9ddc-ce98-426d-81c2-05fc60ee4140",
+    "source":  {
+                   "type":  "simulator",
+                   "source_id":  "baf61fa8-b984-49a2-89b5-974bc4c527e2",
+                   "source_version":  "string"
+               },
+    "created_at":  "2026-12-16T00:00:00Z",
+    "finalized_at":  "2026-12-16T00:00:01Z",
+    "time_base":  {
+                      "kind":  "monotonic",
+                      "unit":  "ns",
+                      "t0_ns":  0,
+                      "period_ns":  1000000,
+                      "clock_domain":  "simulator"
+                  },
+    "sampling":  {
+                     "rate_hz":  1000
+                 },
+    "channels":  [
+                     {
+                         "channel_id":  "341b63eb-4400-46e4-ae46-26755be42c2b",
+                         "name":  "axis_yaw.speed",
+                         "dtype":  "float32",
+                         "unit":  "rad/s",
+                         "layout_index":  0,
+                         "sample_count":  1,
+                         "missing_count":  0,
+                         "saturated_count":  0,
+                         "decode_error_count":  0,
+                         "clock_uncertain_count":  0
+                     }
+                 ],
+    "storage":  {
+                    "container":  "binary-chunked",
+                    "container_layout":  "multi_file",
+                    "byte_order":  "little-endian",
+                    "chunk_header_bytes":  48,
+                    "chunk_payload_layout":  "sample-major:value-f32-quality-u8"
+                },
+    "chunks":  [
+                   {
+                       "chunk_index":  0,
+                       "relative_path":  "chunks/00000000.bin",
+                       "byte_size":  53,
+                       "first_sample_index":  0,
+                       "sample_count":  1,
+                       "payload_crc32":  2143930017
+                   }
+               ],
+    "integrity":  {
+                      "status":  "complete",
+                      "total_sample_count":  1,
+                      "total_chunk_count":  1,
+                      "dropped_sample_count":  0,
+                      "sequence_error_count":  0,
+                      "duplicate_sample_count":  0,
+                      "source_restart_count":  0,
+                      "integrity_events":  [
+
+                                           ],
+                      "total_bytes":  53
+                  },
+    "manifest_hash":  {
+                          "algorithm":  "sha256",
+                          "value":  "5cab710e7f7e3bed8acf89bd9a1a36b9850164f7e56fff74132797a63daa7594"
+                      }
+}

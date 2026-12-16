@@ -29,22 +29,25 @@ It must be copied verbatim from the latest user-approved source document. Do not
 
 ## TASK-000 local checks
 
-Run these commands from the repository root using Python 3.14:
+Run these commands from the repository root using Python 3.14 in a virtual environment and Node.js:
 
 ```sh
+python -m pip install -r tests/requirements.txt
+node tests/fixtures/verify-manifest.mjs
 python -m compileall -q -f src tests
 python -m unittest discover -s tests -v
 ```
 
-The workflow runs the same commands on Windows and Linux. The Python
-standard library is sufficient for these checks. The compile step verifies
-the scaffold and test sources.
+The workflow runs the same commands on Windows and Linux. The test requirements are scoped to the offline Dataset prototype.
 
 - `src/servobuddy/` holds the service scaffold.
 - `src/web/` reserves the web application source location.
-- `contracts/` reserves the machine-readable contract prototype location.
+- `contracts/` holds the complete Dataset Manifest schema prototype.
 - `tests/fixtures/` holds deterministic fixtures derived from the master document.
 
 The binary fixture checks a 48-byte header, one little-endian float32 sample
 with its quality byte, and the payload CRC. The CRC standard vector runs
-independently. See the master document for the full MVP-0 gate.
+independently. The Dataset prototype also validates a complete uniform
+Manifest, checks the canonical SHA-256 in Python and JavaScript, and
+exercises the file publication boundary with an injected metadata failure.
+See the master document for the full MVP-0 gate.
