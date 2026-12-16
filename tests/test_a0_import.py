@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import struct
+import sys
 import tempfile
 import time
 import unittest
@@ -12,6 +13,8 @@ import zipfile
 from pathlib import Path
 from uuid import uuid4
 from xml.etree.ElementTree import Element, SubElement, tostring
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from servobuddy.analysis_job import AnalysisJobs
 from servobuddy.analysis_workbench import AnalysisWorkbench
