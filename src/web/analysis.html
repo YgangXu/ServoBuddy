@@ -42,26 +42,27 @@
     </div>
     <div class="cmd-group cmd-tools" role="group" aria-label="分析工具">
       <span class="cmd-label">分析</span>
-      <button type="button" data-tool="statistics" aria-pressed="false">统计</button>
-      <button type="button" data-tool="fft" aria-pressed="false">FFT</button>
-      <button type="button" data-tool="stft" aria-pressed="false">STFT</button>
-      <button type="button" data-tool="correlation" aria-pressed="false">相关</button>
-      <button type="button" data-tool="transient" aria-pressed="false">瞬态</button>
-      <button type="button" data-tool="compare" aria-pressed="false">对比</button>
+      <button type="button" data-tool="statistics" aria-pressed="false" title="选择后点运行">统计</button>
+      <button type="button" data-tool="fft" aria-pressed="false" title="选择后点运行">FFT</button>
+      <button type="button" data-tool="stft" aria-pressed="false" title="选择后点运行">STFT</button>
+      <button type="button" data-tool="correlation" aria-pressed="false" title="选择后点运行">相关</button>
+      <button type="button" data-tool="transient" aria-pressed="false" title="选择后点运行">瞬态</button>
+      <button type="button" data-tool="compare" aria-pressed="false" title="选择后点运行">对比</button>
     </div>
     <div class="cmd-group" role="group" aria-label="信号处理">
       <span class="cmd-label">处理</span>
-      <button type="button" data-operation="filter" aria-pressed="false">滤波</button>
-      <button type="button" data-operation="derivative" aria-pressed="false">微分</button>
-      <button type="button" data-operation="integral" aria-pressed="false">积分</button>
-      <button type="button" data-operation="detrend" aria-pressed="false">去趋势</button>
-      <button type="button" data-tool="transform" aria-pressed="false">更多</button>
+      <button type="button" data-operation="filter" aria-pressed="false" title="选择滤波，再点运行">滤波</button>
+      <button type="button" data-operation="derivative" aria-pressed="false" title="选择微分，再点运行">微分</button>
+      <button type="button" data-operation="integral" aria-pressed="false" title="选择积分，再点运行">积分</button>
+      <button type="button" data-operation="detrend" aria-pressed="false" title="选择去趋势，再点运行">去趋势</button>
+      <button type="button" data-tool="transform" aria-pressed="false" title="其他处理运算（在右侧选）">更多</button>
     </div>
     <div class="cmd-group">
       <span class="cmd-label">视图</span>
       <button id="cmd-fit" type="button">适应</button>
       <button id="cmd-export" type="button">导出</button>
     </div>
+    <span id="cmd-current" class="cmd-current" aria-live="polite">当前：统计 · 点「运行」执行</span>
     <button id="cmd-run" type="button" class="primary cmd-run" disabled>运行</button>
   </div>
 

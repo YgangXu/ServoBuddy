@@ -18,7 +18,8 @@
 .cmd-label{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;margin-right:2px}
 .command-bar button{min-height:26px;padding:2px 8px;font-size:12px}
 .command-bar button[aria-pressed="true"]{background:#e3eeff;border-color:var(--blue);color:var(--blue)}
-.cmd-run{margin-left:auto}
+.cmd-current{margin-left:auto;font-size:11px;color:var(--muted);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmd-run{margin-left:8px;flex:0 0 auto}
 
 .nav-dock{grid-area:nav;background:var(--paper);border-right:0;min-width:0;overflow:auto;display:flex;flex-direction:column}
 .canvas-dock{grid-area:canvas;padding:12px 14px;min-width:0;overflow:auto}
