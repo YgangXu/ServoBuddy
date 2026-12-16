@@ -666,6 +666,8 @@ Design System v0 只冻结基础规范，不冻结最终品牌视觉：
 | ImportSource | 原始文件不可变来源记录、Hash 和存储引用 | Project |
 | ImportProfile | 可复用、版本化的解析与列映射配置 | Project / 全局模板 |
 | ImportPreview | 候选数据区域、结构、时间轴和单位的临时识别结果 | Import Service |
+| ImportAsset | 暂不符合 Dataset Profile、但已保留来源和解析诊断的导入资产 | Project |
+| ImportReport | 一次导入的结构化识别、校验、警告和提交结果 | Import Service |
 | Stream | 一段实时数据订阅及采集会话 | Project / 运行时 |
 | Signal | 对原始或派生样本窗口的不可变分析引用，携带时间基准、单位和质量策略 | Analysis 引用，不拥有原始样本 |
 | DerivedSignal | 由明确数学/信号处理操作生成的派生信号及其来源链 | Analysis Service |
