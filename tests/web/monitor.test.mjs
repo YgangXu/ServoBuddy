@@ -10,7 +10,7 @@ import {chromium} from "playwright";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
-test("browser connects, monitors, refreshes during recording and replays a Dataset", {timeout: 45000}, async () => {
+test("browser records, replays, inspects, analyzes and reopens a saved result", {timeout: 45000}, async () => {
   const workspace = await mkdtemp(resolve(tmpdir(), "servobuddy-web-"));
   const server = spawn(process.env.SERVOBUDDY_TEST_PYTHON || "python",
     ["-m", "servobuddy.web_server", "--port", "0", "--workspace", workspace], {
@@ -87,6 +87,29 @@ test("browser connects, monitors, refreshes during recording and replays a Datas
     await page.getByText("LIVE", {exact: true}).waitFor();
     await page.getByRole("button", {name: "Stop Stream", exact: true}).click();
     await page.getByRole("button", {name: "Start Stream", exact: true}).waitFor();
+
+    await page.getByRole("link", {name: "Analysis", exact: true}).click();
+    await page.getByRole("button", {name: /^Dataset [a-f0-9]+ complete$/}).first().click();
+    await page.getByText("Verified complete", {exact: true}).waitFor();
+    await page.locator("#sample-rows tr").first().waitFor();
+    await page.getByLabel("Sample count").fill("16");
+    await page.getByRole("button", {name: "Run analysis"}).click();
+    await page.getByText("rms", {exact: true}).waitFor();
+    await page.locator("#tool").selectOption("fft");
+    await page.locator("#nfft").selectOption("32");
+    await page.getByRole("button", {name: "Run analysis"}).click();
+    await page.getByText("Power spectral density", {exact: true}).waitFor();
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", {name: "Export JSON"}).click();
+    assert.match((await download).suggestedFilename(), /^servobuddy-.*\.json$/);
+    await page.locator("#tool").selectOption("compare");
+    await page.locator("#compare-channel").selectOption({label: "current (A)"});
+    await page.getByRole("button", {name: "Run analysis"}).click();
+    await page.getByText("pearson r", {exact: true}).waitFor();
+    await page.getByRole("button", {name: "Close Dataset"}).click();
+    await page.getByText("No dataset open", {exact: true}).waitFor();
+    await page.getByRole("button", {name: /^FFT [a-f0-9]+ succeeded$/}).first().click();
+    await page.getByText("Power spectral density", {exact: true}).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     if (browser) await browser.close();

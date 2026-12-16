@@ -14,12 +14,16 @@ from uuid import uuid4
 
 from .display import MAX_MESSAGE_BYTES
 from .monitor_application import MonitorApplication
+from .signal_analysis import AnalysisError
 
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 STATIC = {"/": ("index.html", "text/html"), "/monitor.css": ("monitor.css", "text/css"),
           "/monitor.js": ("monitor.js", "text/javascript"),
-          "/waveform.js": ("waveform.js", "text/javascript")}
+          "/waveform.js": ("waveform.js", "text/javascript"),
+          "/analysis": ("analysis.html", "text/html"),
+          "/analysis.js": ("analysis.js", "text/javascript"),
+          "/analysis.css": ("analysis.css", "text/css")}
 DATASET_ID = r"[0-9a-f-]{36}"
 
 
@@ -127,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
         if get and path in STATIC:
             name, mime = STATIC[path]
             payload = (WEB / name).read_bytes()
-            if path == "/":
+            if path in ("/", "/analysis"):
                 payload = payload.replace(b"BOOTSTRAP_TOKEN", server.bootstrap().encode())
             self.respond(200, payload, f"{mime}; charset=utf-8")
             return
@@ -160,6 +164,17 @@ class Handler(BaseHTTPRequestHandler):
                     raise LookupError("Display buffer expired")
             elif path == f"{project}/datasets":
                 result = app.datasets()
+            elif path == "/api/v1/workbench/runs":
+                result = app.analysis.list_runs()
+            elif match := re.fullmatch(rf"/api/v1/datasets/({DATASET_ID})/inspection", path):
+                result = app.analysis.inspect(match[1])
+            elif match := re.fullmatch(rf"/api/v1/workbench/runs/({DATASET_ID})(/series)?", path):
+                if match[2]:
+                    query = parse_qs(route.query)
+                    result = app.analysis.get_series(match[1], int(query.get("offset", ["0"])[0]),
+                                                     int(query.get("count", ["512"])[0]))
+                else:
+                    result = app.analysis.get_result(match[1])
             else:
                 query = parse_qs(route.query)
                 match = re.fullmatch(rf"/api/v1/datasets/({DATASET_ID})(/display|/cursor|/samples)?", path)
@@ -194,7 +209,10 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     raise LookupError("Resource unavailable")
         else:
-            self.body()
+            body = self.body()
+            if path == f"{project}/workbench/runs":
+                self.respond(201, app.analysis.run(body))
+                return
             if path == f"{source}/connect":
                 app.connect()
             elif path == f"{source}/disconnect":
@@ -222,6 +240,9 @@ class Handler(BaseHTTPRequestHandler):
             self.error(401, "INVALID_SESSION", "authentication", "Session missing or expired")
         except LookupError:
             self.error(404, "NOT_FOUND", "not_found", "Resource unavailable or expired")
+        except AnalysisError as exc:
+            self.error(409 if exc.code == "ANALYSIS_BUSY" else 422, exc.code,
+                       "conflict" if exc.code == "ANALYSIS_BUSY" else "validation", str(exc))
         except ValueError as exc:
             self.error(422, "REQUEST_REJECTED", "validation", str(exc))
         except OSError:

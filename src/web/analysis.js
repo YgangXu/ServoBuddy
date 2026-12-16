@@ -1,0 +1,342 @@
+import {Waveform} from "/waveform.js";
+
+const $ = id => document.getElementById(id);
+const datasetPath = id => `/api/v1/datasets/${id}`;
+const colors = ["#1765cc", "#c65a19"];
+const quality = ["Valid", "Missing", "Saturated", "Decode error", "Clock uncertain"];
+let token, project, inspection, comparison, channel, result;
+let datasets = [], rowStart = 0, busy = false, generation = 0, rowRequest = 0, fftBins = [];
+let spacing = 1, primaryPeriod = 1;
+const waveform = new Waveform($("analysis-waveform"), index => syncTime(index), index =>
+  (index * primaryPeriod / 1e6).toFixed(2));
+const compared = new Waveform($("comparison-waveform"), index => syncTime(index), index =>
+  (index * primaryPeriod / 1e6).toFixed(2));
+const amplitude = new Waveform($("amplitude-chart"), index => syncFrequency(index), index =>
+  `${(index * spacing).toPrecision(4)} Hz`);
+const psd = new Waveform($("psd-chart"), index => syncFrequency(index), index =>
+  `${(index * spacing).toPrecision(4)} Hz`);
+
+function syncTime(index) {
+  for (const chart of [waveform, compared]) { chart.cursor = index; chart.draw(); }
+  const original = result?.tool === "compare" ? result.sources[0].first + index : index;
+  if (inspection && original >= inspection.first && original < inspection.end) {
+    loadRows(original).catch(error => notice(error.message));
+  }
+}
+function syncFrequency(index) {
+  for (const chart of [amplitude, psd]) { chart.cursor = index; chart.draw(); }
+}
+function node(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+const text = (id, value) => { $(id).textContent = value; };
+const notice = message => text("analysis-notice", message);
+const number = value => value === null ? "Undefined" : Number(value).toPrecision(6);
+
+async function request(path, {method = "GET", input, binary = false} = {}) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (input) headers["Content-Type"] = "application/json";
+  const response = await fetch(path, {method, headers, body: input ? JSON.stringify(input) : undefined});
+  if (!response.ok) {
+    const problem = await response.json();
+    throw new Error(problem.error?.message || "Request failed");
+  }
+  return binary ? response.arrayBuffer() : response.json();
+}
+
+async function command(operation) {
+  if (busy) return;
+  busy = true; $("run-analysis").disabled = true;
+  try { notice(""); await operation(); }
+  catch (error) { notice(error.message); }
+  finally { busy = false; $("run-analysis").disabled = !inspection; }
+}
+
+function selection(title, detail, action, active = false, disabled = false) {
+  const button = node("button", title, "selection");
+  button.append(node("small", detail));
+  button.setAttribute("aria-current", active ? "true" : "false");
+  button.disabled = disabled; button.onclick = action;
+  return button;
+}
+
+async function refreshDatasets() {
+  datasets = await request(`/api/v1/projects/${project.id}/datasets`);
+  renderDatasets();
+}
+function renderDatasets() {
+  $("dataset-list").replaceChildren(...datasets.map(item => selection(
+    `Dataset ${item.dataset_id.slice(0, 8)}`, item.status,
+    () => command(() => openDataset(item.dataset_id)), inspection?.dataset_id === item.dataset_id,
+    item.status !== "complete",
+  )));
+  if (!datasets.length) text("dataset-list", "No recordings. Record a Dataset in Monitor.");
+  const previous = $("compare-dataset").value;
+  $("compare-dataset").replaceChildren(...datasets.filter(item => item.status === "complete").map(item => {
+    const option = node("option", `Dataset ${item.dataset_id.slice(0, 8)}`);
+    option.value = item.dataset_id;
+    return option;
+  }));
+  if (previous) $("compare-dataset").value = previous;
+}
+async function refreshRuns() {
+  const rows = await request("/api/v1/workbench/runs");
+  $("runs").replaceChildren(...rows.map(row => selection(
+    `${row.tool.toUpperCase()} ${row.id.slice(0, 8)}`, row.status,
+    () => command(async () => {
+      const saved = await request(`/api/v1/workbench/runs/${row.id}`);
+      if (inspection?.dataset_id !== saved.sources[0].dataset_id) {
+        await openDataset(saved.sources[0].dataset_id, saved.sources[0].channel_id);
+      }
+      await showResult(saved);
+    }), result?.analysis_result_id === row.id, row.status !== "succeeded",
+  )));
+  if (!rows.length) text("runs", "No saved analyses");
+}
+
+function showInspection() {
+  const item = inspection, qualityCounts = item.integrity;
+  const detail = [
+    ["Integrity", "Verified complete"], ["Sample rate", `${item.rate_hz} Hz`],
+    ["Samples", qualityCounts.total_sample_count], ["Duration", `${(item.duration_ns / 1e9).toFixed(3)} s`],
+    ["First / last sample", `${item.first} / ${item.end - 1}`],
+    ["Time range", `${(item.start_time_ns / 1e6).toFixed(3)} to ${(item.end_time_ns / 1e6).toFixed(3)} ms`],
+    ["Created UTC", item.created_at], ["Finalized UTC", item.finalized_at],
+    ["Clock", item.time_base.clock_domain], ["Missing source samples", qualityCounts.dropped_sample_count],
+    ["Synchronization", item.synchronization], ["Source", `${item.source.type} ${item.source.source_version}`],
+  ];
+  $("dataset-details").replaceChildren(...detail.map(([label, value]) => {
+    const cell = node("div", undefined, "detail");
+    cell.append(node("small", label), node("strong", value));
+    return cell;
+  }));
+  $("dataset-details").hidden = false;
+  text("dataset-subtitle", `Dataset ${item.dataset_id.slice(0, 8)} · ${item.channels.length} channels`);
+  $("analysis-channels").replaceChildren(...item.channels.map(c => selection(
+    c.name, `${c.unit || "Unknown unit"} · ${c.dtype} · ${c.sample_count} samples · ` +
+      `${c.missing_count} missing / ${c.saturated_count} saturated / ${c.decode_error_count} decode errors / ${c.clock_uncertain_count} uncertain`,
+    () => command(() => showChannel(c)), channel?.channel_id === c.channel_id,
+  )));
+}
+
+async function openDataset(id, channelId) {
+  inspection = await request(`${datasetPath(id)}/inspection`);
+  renderDatasets();
+  $("close-dataset").disabled = false;
+  $("raw-panel").hidden = false;
+  $("first").min = inspection.first;
+  $("first").max = inspection.end - 1;
+  $("first").value = inspection.first;
+  $("count").value = Math.min(256, inspection.end - inspection.first);
+  $("compare-dataset").value = id;
+  await updateComparison();
+  await showChannel(inspection.channels.find(item => item.channel_id === channelId) || inspection.channels[0]);
+}
+
+async function updateComparison() {
+  const id = $("compare-dataset").value;
+  if (!id) return;
+  comparison = id === inspection?.dataset_id ? inspection : await request(`${datasetPath(id)}/inspection`);
+  $("compare-channel").replaceChildren(...comparison.channels.map(item => {
+    const option = node("option", `${item.name} (${item.unit || "unknown unit"})`);
+    option.value = item.channel_id; return option;
+  }));
+  const sameName = comparison.channels.find(item => item.name === channel?.name);
+  if (sameName) $("compare-channel").value = sameName.channel_id;
+  $("compare-first").min = comparison.first;
+  $("compare-first").max = comparison.end - 1;
+  $("compare-first").value = comparison.first;
+}
+
+async function loadRows(first) {
+  if (!inspection || !channel) return;
+  const stamp = generation, requestId = ++rowRequest;
+  first = Math.min(inspection.end - 1, Math.max(inspection.first, first));
+  const count = Math.min(12, inspection.end - first);
+  const buffer = await request(`${datasetPath(inspection.dataset_id)}/samples?from_sample_index=${first}&sample_count=${count}&channel_ids=${channel.channel_id}`, {binary: true});
+  if (stamp !== generation || requestId !== rowRequest) return;
+  const data = new DataView(buffer);
+  rowStart = first;
+  $("sample-rows").replaceChildren(...Array.from({length: count}, (_, i) => {
+    const row = node("tr");
+    const index = first + i;
+    const time = (inspection.time_base.t0_ns + index * inspection.time_base.period_ns) / 1e6;
+    for (const value of [index, number(time), number(data.getFloat32(i * 5, true)), quality[data.getUint8(i * 5)]]) {
+      row.append(node("td", value));
+    }
+    return row;
+  }));
+  $("previous-rows").disabled = rowStart <= inspection.first;
+  $("next-rows").disabled = rowStart + 12 >= inspection.end;
+}
+
+async function showChannel(nextChannel) {
+  channel = nextChannel;
+  generation++;
+  clearResult();
+  showInspection();
+  await loadRows(Number($("first").value));
+  const first = Number($("first").value);
+  const frame = await request(`${datasetPath(inspection.dataset_id)}/display?first=${first}&count=${Math.min(2048, inspection.end - first)}`);
+  const frames = await request(`/api/v1/monitor/buffers/${frame.values_ref}`);
+  primaryPeriod = inspection.time_base.period_ns;
+  waveform.cursor = null; waveform.fit();
+  waveform.update(frame, frames.filter(item => item.channel_id === channel.channel_id)
+    .map(item => ({...item, color: colors[0]})));
+  $("analysis-empty").hidden = true;
+  text("waveform-title", `Time domain · ${channel.name} (${channel.unit || "unknown unit"})`);
+}
+
+function clearResult() {
+  result = null; fftBins = [];
+  $("metrics").replaceChildren();
+  $("spectral").hidden = true; $("comparison-chart").hidden = true;
+  $("export").disabled = true;
+  text("provenance", "No analysis selected.");
+  text("analysis-warning", "");
+}
+
+function snapshot(item, channelId, first) {
+  return {dataset_id: item.dataset_id, manifest_hash: item.manifest_hash, channel_id: channelId, first};
+}
+async function analyze() {
+  const first = Number($("first").value), count = Number($("count").value), tool = $("tool").value;
+  const input = {
+    tool, count, input: snapshot(inspection, channel.channel_id, first),
+  };
+  if (tool === "fft") {
+    Object.assign(input, {nfft: Number($("nfft").value), window: $("window-function").value,
+                          remove_dc: $("remove-dc").checked});
+  } else if (tool === "compare") {
+    input.comparison = snapshot(comparison, $("compare-channel").value, Number($("compare-first").value));
+  }
+  const saved = await request(`/api/v1/projects/${project.id}/workbench/runs`, {method: "POST", input});
+  await showResult(saved);
+  await refreshRuns();
+}
+
+async function readSeries(saved) {
+  const bins = [];
+  for (let offset = 0; offset < saved.series_count; offset += 512) {
+    const page = await request(`${saved.series_ref}?offset=${offset}&count=512`);
+    bins.push(...page.bins);
+  }
+  return bins;
+}
+
+function showWaveform(chart, preview, source, color, relative) {
+  const offset = relative ? source.first : 0;
+  const frame = {...preview.frame, first_sample_index: preview.frame.first_sample_index - offset,
+                 last_sample_index: preview.frame.last_sample_index - offset};
+  const series = preview.channels.map(item => ({
+    color, points: item.points.map(point => ({...point, sample_index: point.sample_index - offset})),
+  }));
+  chart.cursor = null; chart.fit(); chart.update(frame, series);
+}
+
+function showSpectrum(chart, bins, column, color) {
+  const width = Math.max(1, Math.ceil(bins.length / 512));
+  const points = [];
+  for (let offset = 0; offset < bins.length; offset += width) {
+    const values = bins.slice(offset, offset + width).map(bin => bin[column]);
+    points.push({sample_index: offset, min: Math.min(...values), max: Math.max(...values)});
+  }
+  chart.cursor = null; chart.fit();
+  chart.update({first_sample_index: 0, last_sample_index: bins.length - 1,
+                time_start_ns: 0, time_end_ns: 1,
+                decimation: {source_samples: bins.length, display_points: points.length}},
+               [{points, color}]);
+}
+
+async function showResult(saved) {
+  clearResult();
+  result = saved;
+  const firstSource = saved.sources[0];
+  channel = inspection.channels.find(item => item.channel_id === firstSource.channel_id);
+  $("first").value = firstSource.first;
+  $("count").value = firstSource.count;
+  primaryPeriod = firstSource.time_base.period_ns;
+  showInspection();
+  await loadRows(firstSource.first);
+  $("comparison-chart").hidden = saved.tool !== "compare";
+  showWaveform(waveform, saved.previews[0], firstSource, colors[0], saved.tool === "compare");
+  text("waveform-title", `Time domain · ${firstSource.channel_name} (${firstSource.unit || "unknown unit"})`);
+  text("axes-note", saved.tool === "compare" ? "Relative sample time · ms" : "Sample time · ms");
+  if (saved.tool === "compare") {
+    const other = saved.sources[1];
+    text("comparison-title", `${other.channel_name} · Dataset ${other.dataset_id.slice(0, 8)} (${other.unit || "unknown unit"})`);
+    showWaveform(compared, saved.previews[1], other, colors[1], true);
+  }
+  $("analysis-empty").hidden = true;
+  const metrics = Object.entries(saved.metrics).filter(([, value]) => ["number", "string"].includes(typeof value) || value === null);
+  $("metrics").replaceChildren(...metrics.map(([key, value]) => {
+    const row = node("div");
+    const unit = saved.metric_units[key];
+    row.append(node("dt", key.replaceAll("_", " ")), node("dd", `${typeof value === "string" ? value : number(value)}${unit ? " " + unit : ""}`));
+    return row;
+  }));
+  const harmonics = saved.metrics.harmonics?.map(item => `H${item.order}: ${number(item.frequency_hz)} Hz`) || [];
+  text("analysis-warning", [...saved.warnings, ...saved.limitations, ...harmonics].join(" "));
+  $("provenance").replaceChildren(
+    node("p", `Result ${saved.analysis_result_id} · ${saved.algorithm_version}`),
+    ...saved.sources.map(item => node("p", `Dataset ${item.dataset_id} · ${item.channel_name} · samples ${item.first}–${item.first + item.count - 1} · SHA-256 ${item.manifest_hash}`)),
+  );
+  if (saved.series_ref) {
+    fftBins = await readSeries(saved);
+    spacing = saved.metrics.frequency_resolution_hz;
+    text("amplitude-unit", firstSource.unit || "Unit unspecified");
+    text("psd-unit", firstSource.unit ? `${firstSource.unit}²/Hz` : "Unit unspecified");
+    $("spectral").hidden = false;
+    showSpectrum(amplitude, fftBins, 1, colors[0]);
+    showSpectrum(psd, fftBins, 2, colors[1]);
+  }
+  $("export").disabled = false;
+}
+
+$("analysis-form").onsubmit = event => { event.preventDefault(); command(analyze); };
+$("tool").onchange = () => {
+  $("fft-settings").hidden = $("tool").value !== "fft";
+  $("compare-settings").hidden = $("tool").value !== "compare";
+};
+$("compare-dataset").onchange = () => command(updateComparison);
+$("reload").onclick = () => command(async () => { await refreshDatasets(); await refreshRuns(); });
+$("analysis-fit").onclick = () => { waveform.fit(); compared.fit(); };
+$("previous-rows").onclick = () => command(() => loadRows(rowStart - 12));
+$("next-rows").onclick = () => command(() => loadRows(rowStart + 12));
+$("first").onchange = () => { if (inspection) command(() => showChannel(channel)); };
+$("close-dataset").onclick = () => {
+  generation++;
+  inspection = null; channel = null; clearResult();
+  waveform.update(null, []);
+  for (const id of ["dataset-details", "raw-panel"]) $(id).hidden = true;
+  $("close-dataset").disabled = true; $("run-analysis").disabled = true;
+  $("analysis-empty").hidden = false;
+  text("dataset-subtitle", "Select a completed recording");
+  text("waveform-title", "Time domain");
+  text("analysis-channels", "Open a dataset to inspect its channels.");
+  renderDatasets();
+};
+$("export").onclick = () => {
+  const file = new Blob([JSON.stringify({...result, bins: fftBins}, null, 2)], {type: "application/json"});
+  const url = URL.createObjectURL(file);
+  const link = node("a");
+  link.href = url; link.download = `servobuddy-${result.analysis_result_id}.json`; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+addEventListener("pagehide", () => [waveform, compared, amplitude, psd].forEach(chart => chart.close()));
+addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+
+async function boot() {
+  const meta = document.querySelector('meta[name="servobuddy-bootstrap"]');
+  const bootstrap_token = meta.content; meta.remove();
+  ({token} = await request("/api/v1/session/exchange", {method: "POST", input: {bootstrap_token}}));
+  [project] = await request("/api/v1/projects");
+  text("project-name", project.name);
+  await refreshDatasets(); await refreshRuns();
+  text("service-status", "Local service online"); $("service-dot").classList.add("online");
+}
+boot().catch(error => notice(error.message));

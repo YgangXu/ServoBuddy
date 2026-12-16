@@ -103,3 +103,37 @@ npm --prefix tests/web test
 CI executes the existing Dataset suite, the HTTP and DisplayFrame tests,
 and the browser flow on Windows and Ubuntu. Those checks do not constitute
 the target-machine throughput benchmark.
+
+## Dataset Inspector and Analysis Workbench
+
+Open **Analysis** from the Monitor header or visit
+`http://127.0.0.1:8765/analysis` after starting the same local service.
+Open a completed Dataset to verify its Manifest and Chunk integrity,
+inspect time and channel metadata, and page through original sample values
+and quality codes. Original samples remain read-only.
+
+The time-domain tool reports population variance and standard deviation,
+absolute peak, peak-to-peak, RMS, and min/max. It includes only quality code 0
+with finite values. A three-standard-deviation outlier count is descriptive.
+The FFT uses a contiguous valid window, optional mean removal, and a periodic
+Hann, Hamming, or rectangular window. Interior one-sided bins are doubled;
+DC and Nyquist are not. Amplitude corrects for coherent gain. The periodogram
+uses the sampling rate and sum of squared window weights, in channel units
+squared per Hz. Harmonics are nearest detected peaks above a relative
+amplitude threshold; noise floor is the median remaining PSD after excluding
+DC and neighborhoods of the dominant and detected harmonic peaks.
+Comparison pairs samples by relative offset from the selected interval starts,
+requires equal sampling periods, and reports pairwise-valid Pearson r.
+
+Analyses are capped at 32,768 samples per selection and NFFT at 8,192.
+Results and input snapshots are saved separately in the workspace, including
+Dataset ID, Manifest Hash, channel, sample interval, parameters, algorithm
+version, task ID and correlation ID. Open a saved run or export its JSON
+with the referenced spectrum. Spectrum pages are limited to 512 bins.
+The browser displays bounded envelopes using the same waveform renderer as Monitor.
+
+The local Workbench has its own synchronous API and execution records.
+The master document's asynchronous AnalysisRun/Task API and Artifact
+integration remain Gate 2 work. TASK-002's SSE, final DisplayFrame transport
+encoding, full local API security suite, target-machine benchmark and Workspace
+layout restore also remain at their applicable module or release gates.

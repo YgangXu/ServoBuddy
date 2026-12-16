@@ -1,8 +1,9 @@
 export class Waveform {
-  constructor(canvas, onCursor) {
+  constructor(canvas, onCursor, axisLabel = null) {
     this.canvas = canvas;
     this.context = canvas.getContext("2d");
     this.onCursor = onCursor;
+    this.axisLabel = axisLabel;
     this.zoom = 1;
     this.offset = 0;
     this.cursor = null;
@@ -82,7 +83,7 @@ export class Waveform {
           Math.max(1, this.frame.last_sample_index - this.frame.first_sample_index);
         const ms = (this.frame.time_start_ns + (index - this.frame.first_sample_index) * rate) / 1e6;
         g.textAlign = i === 8 ? "right" : "center";
-        g.fillText(ms.toFixed(1), px, top + h + 20);
+        g.fillText(this.axisLabel ? this.axisLabel(index) : ms.toFixed(1), px, top + h + 20);
       }
     }
     for (let i = 0; i <= 6; i++) {

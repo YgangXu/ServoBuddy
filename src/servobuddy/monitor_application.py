@@ -4,6 +4,7 @@ from queue import Empty
 from threading import Event, Lock, Thread
 from uuid import NAMESPACE_URL, uuid5
 
+from .analysis_workbench import AnalysisWorkbench
 from .data_engine import Simulator, Stream
 from .dataset import DatasetStore
 from .display import DisplayHistory, FrameBuffers, WINDOW
@@ -13,6 +14,7 @@ class MonitorApplication:
     def __init__(self, workspace):
         self.store = DatasetStore(workspace)
         self.store.recover()
+        self.analysis = AnalysisWorkbench(self.store)
         self.project_id = str(uuid5(NAMESPACE_URL, str(self.store.workspace)))
         self.source = Simulator()
         self.connected = False
