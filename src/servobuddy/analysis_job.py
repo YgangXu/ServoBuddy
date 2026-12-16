@@ -6,7 +6,7 @@ import json
 from threading import Event, Thread
 from uuid import uuid4
 
-from .analysis_workbench import Selection, normalize_analysis_request
+from .analysis_workbench import TOOLS, Selection, normalize_analysis_request
 from .artifact_service import ArtifactService
 from .dataset_export import export_csv_sidecar
 from .errors import AppError
@@ -18,12 +18,12 @@ from .task_engine import TaskEngine
 # Compatibility alias used by existing tests and HTTP layer.
 JobError = AppError
 
-_TOOL_TYPES = {
-    "statistics": "analysis.statistics",
-    "fft": "analysis.fft",
-    "compare": "analysis.compare",
+_TOOL_TYPES = {tool: f"analysis.{tool}" for tool in TOOLS}
+_ARTIFACT_TYPES = {
+    "statistics": "table", "fft": "spectrum", "stft": "spectrum", "compare": "table",
+    "correlation": "table", "transient": "table", "transform": "table", "workflow": "table",
 }
-_ARTIFACT_TYPES = {"statistics": "table", "fft": "spectrum", "compare": "table"}
+ANALYSIS_TASK_TYPES = (*_TOOL_TYPES.values(), "analysis.workflow")
 WORKER_ID = "local-analysis-worker-1"
 
 
@@ -66,6 +66,35 @@ class AnalysisJobs:
             idempotency_key=idempotency_key,
             analysis_run_id=analysis_run_id,
         )
+
+    def submit_workflow(self, request, idempotency_key):
+        plan = self.workbench.workflow_snapshot(request)
+        selection = Selection.parse(plan["input"])
+        snapshot = {
+            "tool": "workflow", "analysis_type": "workflow", "workflow": plan,
+            "sources": [_source(selection, plan["count"])], "schema_version": 2,
+        }
+        return self.tasks.create(
+            task_type="analysis.workflow",
+            snapshot=snapshot,
+            request=request,
+            idempotency_key=idempotency_key,
+            analysis_run_id=str(uuid4()),
+        )
+
+    def rerun(self, analysis_run_id, idempotency_key):
+        """Submit a new run from a previous run's frozen request; the old result is untouched."""
+        with self.tasks.connection() as connection:
+            row = connection.execute(
+                "SELECT task_type, request_json FROM tasks WHERE analysis_run_id=? AND project_id=?",
+                (analysis_run_id, self.project_id),
+            ).fetchone()
+        if row is None or row["task_type"] not in ANALYSIS_TASK_TYPES:
+            raise LookupError("Analysis run unavailable")
+        request = json.loads(row["request_json"])
+        if row["task_type"] == "analysis.workflow":
+            return self.submit_workflow(request, idempotency_key)
+        return self.submit(request, idempotency_key)
 
     def submit_report(self, request, idempotency_key):
         if not isinstance(request, dict):
@@ -156,8 +185,7 @@ class AnalysisJobs:
     def list_runs(self):
         listed = []
         for task in self.tasks.list_tasks(task_types=(
-            "analysis.statistics", "analysis.fft", "analysis.compare", "artifact.create_report",
-            "dataset.import", "dataset.export",
+            *ANALYSIS_TASK_TYPES, "artifact.create_report", "dataset.import", "dataset.export",
         )):
             tool = task["task_type"].rsplit(".", 1)[-1]
             if task["task_type"] == "artifact.create_report":
@@ -207,6 +235,8 @@ class AnalysisJobs:
                 artifact_id = self._run_import(task, claimed["snapshot"])
             elif task["task_type"] == "dataset.export":
                 artifact_id = self._run_export(task, claimed["snapshot"])
+            elif task["task_type"] == "analysis.workflow":
+                artifact_id = self._run_analysis(task, request, workflow=True)
             else:
                 artifact_id = self._run_analysis(task, request)
             self.tasks.complete(
@@ -231,8 +261,9 @@ class AnalysisJobs:
             )
         return True
 
-    def _run_analysis(self, task, request):
-        summary = self.workbench.run(
+    def _run_analysis(self, task, request, workflow=False):
+        execute = self.workbench.run_workflow if workflow else self.workbench.run
+        summary = execute(
             request,
             result_id=task["analysis_run_id"],
             task_id=task["task_id"],
@@ -247,10 +278,26 @@ class AnalysisJobs:
             "type": "dataset", "id": source["dataset_id"], "version": None,
             "content_hash": source["manifest_hash"],
         } for source in summary["sources"]]
+        derived = summary["metrics"].get("derived")
+        if derived:
+            source_refs.append({"type": "dataset", "id": derived["dataset_id"], "version": None,
+                                "content_hash": derived["manifest_hash"]})
+        if workflow:
+            origin = summary["workflow"]["request"]["input"]
+            source_refs.insert(0, {"type": "dataset", "id": origin["dataset_id"], "version": None,
+                                   "content_hash": origin["manifest_hash"]})
+            source_refs.extend(
+                {"type": "dataset", "id": node["output"]["dataset_id"], "version": None,
+                 "content_hash": node["output"]["manifest_hash"]}
+                for node in summary["workflow"]["nodes"] if "output" in node)
+        unique = {}
+        for ref in source_refs:
+            unique.setdefault(ref["id"], ref)
+        source_refs = list(unique.values())
         artifact = self.artifacts.commit(
             content=content,
-            artifact_type=_ARTIFACT_TYPES[tool],
-            title=f"{tool} {task['analysis_run_id']}",
+            artifact_type=_ARTIFACT_TYPES["workflow" if workflow else tool],
+            title=f"{'workflow→' if workflow else ''}{tool} {task['analysis_run_id']}",
             media_type="application/json",
             source_refs=source_refs,
             generator={"name": tool, "version": VERSION, "parameters": summary["parameters"]},

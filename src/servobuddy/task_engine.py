@@ -18,8 +18,9 @@ from .errors import AppError
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _KEY = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 WORKER_TYPES = frozenset({
-    "analysis.statistics", "analysis.fft", "analysis.compare", "artifact.create_report",
-    "dataset.import", "dataset.export",
+    "analysis.statistics", "analysis.fft", "analysis.stft", "analysis.compare",
+    "analysis.correlation", "analysis.transient", "analysis.transform", "analysis.workflow",
+    "artifact.create_report", "dataset.import", "dataset.export",
 })
 LEASE_TTL_SECONDS = 15
 MAX_ATTEMPTS = 3

@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from math import fsum, sqrt
 from contextlib import closing
 from dataclasses import dataclass
 from threading import BoundedSemaphore
@@ -10,12 +11,29 @@ from uuid import uuid4
 from .dataset import utc_now
 from .dataset_query import StoreDatasetQuery
 from .display import display_frame
+from . import signal_processing as dsp
+from . import transforms
 from .signal_analysis import (
     AnalysisError, IMPLEMENTATION_VERSION, MAX_FFT, MAX_SAMPLES, VERSION,
-    correlation, normalize_quality_policy, spectrum, statistics,
+    correlation, normalize_quality_policy, spectrum, statistics, valid_value,
+)
+from .spectral_analysis import SPECTRAL_VERSION, stft
+
+TOOLS = ("statistics", "fft", "stft", "compare", "correlation", "transient", "transform")
+ALIGNMENTS = ("offset", "time")
+WORKFLOW_VERSION = "a5-workflow/1"
+MAX_WORKFLOW_STEPS = 8
+_STEP_KEYS = ("operation", "parameters", "output_name", "comparison", "alignment")
+_ANALYSIS_KEYS = (
+    "tool", "variance_mode", "comparison", "alignment", "max_lag", "normalization", "scaling", "hop",
+    "initial", "final", "reference_samples", "low_pct", "high_pct", "settling_band_pct",
+    "nfft", "window", "remove_dc", "method", "segment_length", "overlap", "detrend",
+    "zero_pad", "bands", "peak_count", "peak_min_relative_height",
 )
 
-TOOLS = ("statistics", "fft", "compare")
+
+def _pick(body, keys):
+    return {key: body[key] for key in keys if key in body}
 
 
 @dataclass(frozen=True)
@@ -71,6 +89,78 @@ _SPECTRAL_KEYS = (
     "nfft", "window", "remove_dc", "method", "segment_length", "overlap", "detrend",
     "zero_pad", "bands", "peak_count", "peak_min_relative_height",
 )
+
+
+def _contiguous(samples, quality_policy):
+    if any(not valid_value(value, quality, quality_policy) for value, quality in samples):
+        raise AnalysisError("ANALYSIS_NONCONTIGUOUS",
+                            "This analysis requires a contiguous window of valid samples")
+    return [float(value) for value, _ in samples]
+
+
+def _error_metrics(reference, comparison, quality_policy):
+    errors = [b - a for (a, aq), (b, bq) in zip(reference, comparison, strict=True)
+              if valid_value(a, aq, quality_policy) and valid_value(b, bq, quality_policy)]
+    if not errors:
+        return {"mean_error": None, "rmse": None, "max_abs_error": None, "error_pairs": 0}
+    return {
+        "error_definition": "comparison - reference, paired by alignment",
+        "mean_error": fsum(errors) / len(errors),
+        "rmse": sqrt(fsum(value * value for value in errors) / len(errors)),
+        "max_abs_error": max(abs(value) for value in errors),
+        "error_pairs": len(errors),
+    }
+
+
+def _tool_options(tool, body):
+    if tool == "statistics":
+        variance_mode = body.get("variance_mode")
+        if variance_mode not in ("population", "sample"):
+            raise ValueError("statistics requires variance_mode 'population' or 'sample'")
+        return {"variance_mode": variance_mode}
+    if tool == "fft":
+        return _spectral_options(body)
+    if tool == "stft":
+        options = {"window": body.get("window", "hann"), "segment_length": body.get("segment_length"),
+                   "hop": body.get("hop"), "zero_pad": body.get("zero_pad", False),
+                   "detrend_mode": body.get("detrend", "constant"),
+                   "scaling": body.get("scaling", "amplitude")}
+        if body.get("nfft") is not None:
+            options["nfft"] = body["nfft"]
+        if type(options["zero_pad"]) is not bool:
+            raise ValueError("zero_pad must be a boolean")
+        return options
+    if tool == "correlation":
+        max_lag = body.get("max_lag")
+        if type(max_lag) is not int:
+            raise ValueError("correlation requires integer max_lag")
+        return {"max_lag": max_lag, "normalization": body.get("normalization", "coefficient")}
+    if tool == "compare":
+        max_lag = body.get("max_lag")
+        if max_lag is not None and type(max_lag) is not int:
+            raise ValueError("max_lag must be an integer")
+        return {"max_lag": max_lag}
+    if tool == "transient":
+        allowed = ("initial", "final", "reference_samples", "low_pct", "high_pct", "settling_band_pct")
+        options = {key: body[key] for key in allowed if body.get(key) is not None}
+        for key, value in options.items():
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                raise ValueError(f"{key} must be a number")
+        return options
+    operation, parameters = body.get("operation"), body.get("parameters", {})
+    if operation not in transforms.OPERATIONS:
+        raise ValueError(f"operation must be one of {', '.join(transforms.OPERATIONS)}")
+    try:
+        transforms.check_parameters(operation, parameters)
+    except AnalysisError as exc:
+        raise ValueError(str(exc)) from exc
+    output_name = body.get("output_name")
+    if output_name is not None and (not isinstance(output_name, str) or not 1 <= len(output_name) <= 64):
+        raise ValueError("output_name must be 1..64 characters")
+    options = {"operation": operation, "parameters": parameters}
+    if output_name:
+        options["output_name"] = output_name
+    return options
 
 
 def _spectral_options(body):
@@ -172,18 +262,22 @@ class AnalysisWorkbench:
         body = normalize_analysis_request(request)
         tool, count = body.get("tool"), body.get("count")
         if tool not in TOOLS or type(count) is not int or not 1 <= count <= MAX_SAMPLES:
-            raise ValueError("Choose a supported tool and a sample count from 1 to 32768")
+            raise ValueError(f"Choose a supported tool ({', '.join(TOOLS)}) and a sample count from 1 to 32768")
         primary = Selection.parse(body.get("input"))
-        secondary = Selection.parse(body.get("comparison")) if tool == "compare" else None
+        needs_second = tool == "compare" or (tool == "transform" and body.get("operation") in transforms.BINARY)
+        allows_second = needs_second or tool == "correlation"
+        secondary = None
+        if allows_second and body.get("comparison") is not None:
+            secondary = Selection.parse(body["comparison"])
+        elif needs_second:
+            raise ValueError(f"{tool} requires a comparison signal")
         quality_policy = normalize_quality_policy(body.get("quality_policy"))
-        options = {}
-        if tool == "statistics":
-            variance_mode = body.get("variance_mode")
-            if variance_mode not in ("population", "sample"):
-                raise ValueError("statistics requires variance_mode 'population' or 'sample'")
-            options["variance_mode"] = variance_mode
-        if tool == "fft":
-            options.update(_spectral_options(body))
+        options = _tool_options(tool, body)
+        if secondary is not None:
+            alignment = body.get("alignment", "offset")
+            if alignment not in ALIGNMENTS:
+                raise ValueError("alignment must be 'offset' or 'time'")
+            options["alignment"] = alignment
         resource_limits = body.get("resource_limits")
         if resource_limits is not None and not isinstance(resource_limits, dict):
             raise ValueError("resource_limits must be an object")
@@ -199,6 +293,8 @@ class AnalysisWorkbench:
             comparison_pairs = None
             comparisons = None
             if secondary:
+                if options.get("alignment") == "time":
+                    secondary = self._time_aligned(source, secondary, count)
                 other, comparisons, comparison_pairs = self._read(secondary, count, quality_policy)
                 if source["time_base"]["period_ns"] != other["time_base"]["period_ns"]:
                     raise AnalysisError("ANALYSIS_RATE_MISMATCH", "Comparison requires matching sample periods")
@@ -209,6 +305,21 @@ class AnalysisWorkbench:
             )
         finally:
             self.capacity.release()
+
+    def _time_aligned(self, source, secondary, count):
+        info = self.inspect(secondary.dataset_id)
+        period = info["time_base"]["period_ns"]
+        if period != source["time_base"]["period_ns"]:
+            raise AnalysisError("ANALYSIS_RATE_MISMATCH", "Time alignment requires matching sample periods")
+        offset = source["time_start_ns"] - info["time_base"]["t0_ns"]
+        if offset % period:
+            raise AnalysisError("ANALYSIS_ALIGNMENT_UNSUPPORTED",
+                                "Sample grids are offset by a fraction of a period; resample explicitly first")
+        first = offset // period
+        if first < info["first"] or first + count > info["end"]:
+            raise AnalysisError("ANALYSIS_ALIGNMENT_UNSUPPORTED",
+                                "Comparison Dataset does not cover the selected time interval")
+        return Selection(secondary.dataset_id, secondary.channel_id, first, secondary.manifest_hash)
 
     def _execute(
         self, tool, options, sources, rows, pairs, comparisons, comparison_pairs,
@@ -244,7 +355,7 @@ class AnalysisWorkbench:
                 for item in sources
             ],
             "schema_version": 2,
-            "parameter_schema_version": 1,
+            "parameter_schema_version": 2,
             "algorithm_version": VERSION,
             "implementation_version": IMPLEMENTATION_VERSION,
             "quality_policy": quality_policy,
@@ -258,22 +369,23 @@ class AnalysisWorkbench:
         try:
             source = sources[0]
             unit = source["unit"]
-            if tool == "statistics":
-                metrics = statistics(
-                    pairs, variance_mode=options["variance_mode"],
-                    quality_policy=quality_policy, unit=unit,
-                )
-            else:
-                # FFT / compare still need base quality filtering for time-domain summary.
-                metrics = statistics(
-                    pairs, variance_mode="population",
-                    quality_policy=quality_policy, unit=unit,
-                )
-            metrics_list = list(metrics.get("metrics") or [])
+            metrics = statistics(
+                pairs, variance_mode=options.get("variance_mode", "population"),
+                quality_policy=quality_policy, unit=unit,
+            )
+            metrics_list = list(metrics.get("metrics") or []) if tool == "statistics" else []
             panels = [self._preview(result_id, source, rows)]
             bins = None
             warnings = []
             limitations = []
+            units = {key: unit for key in (
+                "mean", "median", "rms", "peak", "peak_to_peak", "standard_deviation",
+                "minimum", "maximum",
+            )}
+            units.update(variance=f"{unit}²" if unit else None, skewness=None, kurtosis_excess=None,
+                         crest_factor=None)
+            dt = source["time_base"]["period_ns"] / 1e9
+
             if tool == "fft":
                 spectral, bins = spectrum(pairs, source["rate_hz"], **options)
                 metrics.update(spectral)
@@ -283,36 +395,98 @@ class AnalysisWorkbench:
                                        f"{spectral['true_resolution_hz']:.6g} Hz.")
                 if spectral["unused_tail_samples"]:
                     warnings.append(f"Welch left {spectral['unused_tail_samples']} tail samples unused.")
-            if comparison_pairs is not None:
-                metrics.update(correlation(pairs, comparison_pairs))
-                panels.append(self._preview(result_id, sources[1], comparisons))
-                limitations.append("Pairs aligned by relative offset within each selected interval; no resampling.")
-                if sources[0]["unit"] != sources[1]["unit"]:
-                    warnings.append("Channel units differ; comparison uses independent waveforms.")
-                if metrics["pearson_r"] is None:
-                    warnings.append("Pearson correlation is undefined for a constant channel.")
-            if metrics["excluded_samples"]:
-                warnings.append("Time-domain statistics exclude flagged or nonfinite samples.")
-            if metrics.get("skewness") is None and tool == "statistics":
-                warnings.append("Skewness requires at least 3 valid samples with nonzero variance.")
-            if metrics.get("kurtosis_excess") is None and tool == "statistics":
-                warnings.append("Excess kurtosis requires at least 4 valid samples with nonzero variance.")
-
-            units = {key: unit for key in (
-                "mean", "median", "rms", "peak", "peak_to_peak", "standard_deviation",
-                "minimum", "maximum",
-            )}
-            units.update(variance=f"{unit}²" if unit else None, skewness=None, kurtosis_excess=None)
-            if bins is not None:
                 units.update(dominant_frequency_hz="Hz", dominant_amplitude=unit,
                              frequency_resolution_hz="Hz", true_resolution_hz="Hz", enbw_hz="Hz",
-                             thd_ratio=None,
+                             thd_ratio=None, snr_db="dB", sinad_db="dB", noise_rms=unit,
+                             signal_power=f"{unit}²" if unit else None,
                              noise_floor_psd=f"{unit}²/Hz" if unit else None,
                              total_psd_power=f"{unit}²" if unit else None)
                 metrics["series_columns"] = ["frequency_hz", "amplitude", "psd", "asd", "phase_rad"]
                 metrics["series_units"] = [
                     "Hz", unit, f"{unit}²/Hz" if unit else None, f"{unit}/√Hz" if unit else None, "rad",
                 ]
+            elif tool == "stft":
+                spectral, bins = stft(pairs, source["rate_hz"], **options)
+                metrics.update(spectral)
+                units.update(frequency_resolution_hz="Hz", true_resolution_hz="Hz", time_resolution_s="s")
+                metrics["series_columns"] = ["time_s", "values"]
+                metrics["series_units"] = ["s", unit if spectral["scaling"] == "amplitude"
+                                           else (f"{unit}²/Hz" if unit else None)]
+                if spectral["unused_tail_samples"]:
+                    warnings.append(f"STFT left {spectral['unused_tail_samples']} tail samples unused.")
+            elif tool == "correlation":
+                left = _contiguous(pairs, quality_policy)
+                right = _contiguous(comparison_pairs, quality_policy) if comparison_pairs is not None else left
+                result, series = dsp.cross_correlation(left, right, options["max_lag"], options["normalization"])
+                metrics.update(result)
+                metrics["mode"] = "cross" if comparison_pairs is not None else "auto"
+                metrics["best_lag_s"] = result["best_lag_samples"] * dt
+                bins = [[lag, value] for lag, value in series]
+                metrics["series_columns"] = ["lag_samples", "value"]
+                units.update(best_lag_s="s")
+                if comparison_pairs is not None:
+                    other_unit = sources[1]["unit"]
+                    units["covariance_population"] = f"{unit}·{other_unit}" if unit and other_unit else None
+                    limitations.append("Correlation does not establish causation; synchronisation is assumed "
+                                       f"from the '{options['alignment']}' alignment.")
+                    if comparisons is not None:
+                        panels.append(self._preview(result_id, sources[1], comparisons))
+                else:
+                    units["covariance_population"] = f"{unit}²" if unit else None
+            elif tool == "transient":
+                values = _contiguous(pairs, quality_policy)
+                metrics.update(dsp.step_metrics(values, dt, **options))
+                units.update({key: "s" for key in ("rise_time_s", "fall_time_s", "peak_time_s",
+                                                    "settling_time_s")})
+                units.update(initial_value=unit, final_value=unit, step_size=unit, peak_value=unit,
+                             overshoot_pct="%")
+                if metrics["settling_time_s"] is None:
+                    warnings.append("Signal never settles inside the band before the window ends.")
+            elif tool == "transform":
+                derived, derived_rows, outcome = self._transform(
+                    options, sources, pairs, comparison_pairs, quality_policy,
+                )
+                derived_values = [pair for _, _, (pair,) in derived_rows]
+                output_stats = statistics(derived_values, variance_mode="population",
+                                          quality_policy=quality_policy, unit=outcome["unit"])
+                metrics["output"] = {key: output_stats[key] for key in (
+                    "mean", "rms", "minimum", "maximum", "peak_to_peak", "valid_samples",
+                    "excluded_samples", "quality_counts")}
+                metrics["derived"] = derived
+                metrics["details"] = outcome["details"]
+                warnings.extend(outcome["warnings"])
+                panels.append(self._preview(result_id, {"channel_id": derived["channel_id"]}, derived_rows))
+
+            if comparison_pairs is not None and tool == "compare":
+                metrics.update(correlation(pairs, comparison_pairs))
+                panels.append(self._preview(result_id, sources[1], comparisons))
+                other = sources[1]
+                metrics["alignment"] = options["alignment"]
+                limitations.append(
+                    "Pairs aligned on a shared absolute time grid." if options["alignment"] == "time"
+                    else "Pairs aligned by relative offset within each selected interval; no resampling.")
+                if source["unit"] != other["unit"]:
+                    warnings.append("Channel units differ; error metrics are not computed.")
+                else:
+                    metrics.update(_error_metrics(pairs, comparison_pairs, quality_policy))
+                    units.update(mean_error=unit, rmse=unit, max_abs_error=unit)
+                if options.get("max_lag") is not None:
+                    left = _contiguous(pairs, quality_policy)
+                    right = _contiguous(comparison_pairs, quality_policy)
+                    result, series = dsp.cross_correlation(left, right, options["max_lag"], "coefficient")
+                    metrics["cross_correlation"] = result
+                    bins = [[lag, value] for lag, value in series]
+                    metrics["series_columns"] = ["lag_samples", "value"]
+                if metrics["pearson_r"] is None:
+                    warnings.append("Pearson correlation is undefined for a constant channel.")
+                limitations.append("Correlation does not establish causation.")
+            if metrics["excluded_samples"]:
+                warnings.append("Time-domain statistics exclude flagged or nonfinite samples.")
+            if tool == "statistics":
+                if metrics.get("skewness") is None:
+                    warnings.append("Skewness requires at least 3 valid samples with nonzero variance.")
+                if metrics.get("kurtosis_excess") is None:
+                    warnings.append("Excess kurtosis requires at least 4 valid samples with nonzero variance.")
 
             summary = {
                 **snapshot,
@@ -332,6 +506,8 @@ class AnalysisWorkbench:
                 "dependency_versions": {
                     "signal_analysis": VERSION,
                     "implementation": IMPLEMENTATION_VERSION,
+                    "spectral": SPECTRAL_VERSION,
+                    "processing": dsp.PROCESSING_VERSION,
                 },
                 "sample_window": {
                     "from_sample_index": source["first"],
@@ -349,6 +525,104 @@ class AnalysisWorkbench:
             self._finish(result_id, "failed", {"error": str(exc) if isinstance(exc, ValueError)
                                                else "Analysis failed"}, None)
             raise
+
+    def _transform(self, options, sources, pairs, comparison_pairs, quality_policy):
+        source = sources[0]
+        outcome = transforms.apply(
+            options["operation"], options["parameters"], source, pairs,
+            other=sources[1] if len(sources) > 1 else None,
+            other_samples=comparison_pairs, quality_policy=quality_policy,
+        )
+        derivation = transforms.derivation(options["operation"], options["parameters"], sources, outcome)
+        manifest = self.store.open_replay(source["dataset_id"]).manifest
+        name = options.get("output_name") or f"{source['channel_name']}.{options['operation']}"
+        channel = {"channel_id": str(uuid4()), "name": name, "unit": outcome["unit"]}
+        if outcome["period_ns"] < 1:
+            raise AnalysisError("ANALYSIS_INVALID_PARAMETERS", "Derived sample period must be >= 1 ns")
+        writer = self.store.begin_derived(
+            project_id=manifest["project_id"], channels=[channel], period_ns=outcome["period_ns"],
+            source={"type": "derived", "source_id": derivation["derived_signal_id"],
+                    "source_version": transforms.TRANSFORM_VERSION, "derivation": derivation},
+            t0_ns=outcome["t0_ns"], clock_domain=manifest["time_base"]["clock_domain"],
+        )
+        values = outcome["values"]
+        for start in range(0, len(values), 4096):
+            writer.append_rows([[pair] for pair in values[start:start + 4096]])
+        written = writer.finish()
+        rows = [(index, outcome["t0_ns"] + index * outcome["period_ns"], (pair,))
+                for index, pair in enumerate(values)]
+        derived = {
+            "dataset_id": written["dataset_id"], "manifest_hash": written["manifest_hash"],
+            "channel_id": channel["channel_id"], "channel_name": name, "unit": outcome["unit"],
+            "sample_count": written["total_sample_count"], "period_ns": outcome["period_ns"],
+            "t0_ns": outcome["t0_ns"], "derived_signal_id": derivation["derived_signal_id"],
+            "operation": options["operation"], "unit_rule": outcome["unit_rule"],
+            "time_axis": outcome["time_axis"],
+        }
+        return derived, rows, outcome
+
+    def workflow_snapshot(self, request):
+        if not isinstance(request, dict):
+            raise ValueError("Workflow request must be an object")
+        steps, analysis = request.get("steps"), request.get("analysis")
+        if not isinstance(steps, list) or not 1 <= len(steps) <= MAX_WORKFLOW_STEPS:
+            raise ValueError(f"Workflow requires 1..{MAX_WORKFLOW_STEPS} transform steps")
+        if any(not isinstance(step, dict) for step in steps):
+            raise ValueError("Workflow steps must be objects")
+        if not isinstance(analysis, dict) or analysis.get("tool") in (None, "transform"):
+            raise ValueError("Workflow requires a terminal analysis other than transform")
+        base = {"input": request.get("input"), "count": request.get("count"),
+                "quality_policy": request.get("quality_policy")}
+        for step in steps:
+            self._snapshot({**_pick(step, _STEP_KEYS), **base, "tool": "transform"})
+        self._snapshot({**_pick(analysis, _ANALYSIS_KEYS), **base})
+        primary = Selection.parse(request["input"])
+        return {
+            "workflow_version": WORKFLOW_VERSION,
+            "input": {"dataset_id": primary.dataset_id, "channel_id": primary.channel_id,
+                      "first": primary.first, "manifest_hash": primary.manifest_hash},
+            "count": request["count"],
+            "quality_policy": normalize_quality_policy(request.get("quality_policy")),
+            "steps": [_pick(step, _STEP_KEYS) for step in steps],
+            "analysis": _pick(analysis, _ANALYSIS_KEYS),
+        }
+
+    def run_workflow(self, request, *, result_id=None, task_id=None, correlation_id=None):
+        plan = self.workflow_snapshot(request)
+        correlation_id = correlation_id or str(uuid4())
+        current, count = plan["input"], plan["count"]
+        nodes = []
+        for index, step in enumerate(plan["steps"]):
+            summary = self.run({**step, "tool": "transform", "input": current, "count": count,
+                                "quality_policy": plan["quality_policy"]}, correlation_id=correlation_id)
+            derived = summary["metrics"]["derived"]
+            output = {"dataset_id": derived["dataset_id"], "channel_id": derived["channel_id"],
+                      "manifest_hash": derived["manifest_hash"], "first": 0}
+            nodes.append({
+                "node": index, "tool": "transform", "operation": step["operation"],
+                "analysis_result_id": summary["analysis_result_id"], "parameters": summary["parameters"],
+                "input": {**current, "count": count}, "output": {**output, "count": derived["sample_count"]},
+                "unit": derived["unit"], "version": transforms.TRANSFORM_VERSION,
+                "warnings": summary["warnings"],
+            })
+            current, count = output, derived["sample_count"]
+        if count > MAX_SAMPLES:
+            raise AnalysisError("ANALYSIS_RESOURCE_LIMIT",
+                                f"Workflow output has {count} samples; terminal analysis allows {MAX_SAMPLES}")
+        final = self.run({**plan["analysis"], "input": current, "count": count,
+                          "quality_policy": plan["quality_policy"]},
+                         result_id=result_id, task_id=task_id, correlation_id=correlation_id)
+        nodes.append({
+            "node": len(plan["steps"]), "tool": final["tool"],
+            "analysis_result_id": final["analysis_result_id"], "parameters": final["parameters"],
+            "input": {**current, "count": count}, "version": SPECTRAL_VERSION if final["tool"] in (
+                "fft", "stft") else VERSION,
+        })
+        final["workflow"] = {"workflow_version": WORKFLOW_VERSION, "request": plan, "nodes": nodes}
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute("UPDATE analysis_runs SET summary=? WHERE id=?",
+                               (json.dumps(final, allow_nan=False), final["analysis_result_id"]))
+        return final
 
     def _preview(self, result_id, source, rows):
         frame, channels = display_frame(result_id, 0, (source["channel_id"],), rows, None)

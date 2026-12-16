@@ -235,9 +235,17 @@ class Handler(BaseHTTPRequestHandler):
         else:
             import_source_path = f"{project}/imports/sources"
             large = path in (import_source_path,)
-            body = self.body(max_bytes=2_500_000 if large else 4096)
+            body = self.body(max_bytes=2_500_000 if large else 16384)
             if path == f"{project}/analysis-runs":
                 accepted = app.jobs.submit(body, self.headers.get("Idempotency-Key", ""))
+                self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
+                return
+            if path == f"{project}/analysis-workflows":
+                accepted = app.jobs.submit_workflow(body, self.headers.get("Idempotency-Key", ""))
+                self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
+                return
+            if match := re.fullmatch(rf"/api/v1/analysis-runs/({DATASET_ID})/rerun", path):
+                accepted = app.jobs.rerun(match[1], self.headers.get("Idempotency-Key", ""))
                 self.respond(202, accepted, headers={"Location": f"/api/v1/tasks/{accepted['task_id']}"})
                 return
             if path == f"{project}/reports":

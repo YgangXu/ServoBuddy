@@ -277,6 +277,8 @@ def spectrum(samples, rate_hz, *, nfft, window, remove_dc=None, method="periodog
             excluded.update(range(max(1, frequency_bin - 2), frequency_bin + 3))
     baseline = [bins[index][2] for index in range(len(bins)) if index not in excluded]
     used = starts[-1] + segment
+    quality = _snr(bins, spacing, dominant, harmonics, window,
+                   lobe_scale=nfft // segment)
     return {
         "spectral_version": SPECTRAL_VERSION,
         "method": method,
@@ -305,5 +307,93 @@ def spectrum(samples, rate_hz, *, nfft, window, remove_dc=None, method="periodog
         "bands": _bands(bins, spacing, bands, rate_hz / 2),
         "noise_floor_psd": _median(baseline) if baseline else None,
         "total_psd_power": fsum(item[2] for item in bins) * spacing,
+        **quality,
         "definitions": DEFINITIONS,
     }, bins
+
+
+_LOBE_HALF_WIDTH = {"rectangular": 1, "hann": 2, "hamming": 2, "blackman": 3, "flattop": 5}
+
+
+def _snr(bins, spacing, dominant, harmonics, window, *, lobe_scale):
+    empty = {"snr_db": None, "sinad_db": None, "noise_rms": None, "signal_power": None}
+    if dominant is None:
+        return empty
+    width = _LOBE_HALF_WIDTH[window] * max(1, lobe_scale)
+    last = len(bins) - 1
+
+    def lobe(centre):
+        return set(range(max(0, centre - width), min(last, centre + width) + 1))
+
+    fundamental = lobe(dominant)
+    harmonic_bins = set()
+    for item in harmonics:
+        harmonic_bins |= lobe(round(item["frequency_hz"] / spacing))
+    harmonic_bins -= fundamental
+    dc = lobe(0) - fundamental
+
+    def power(indices):
+        return fsum(bins[index][2] for index in indices) * spacing
+
+    signal = power(fundamental)
+    distortion = power(harmonic_bins)
+    noise = power(set(range(last + 1)) - fundamental - harmonic_bins - dc)
+    if noise <= 0 or signal <= 0:
+        return {**empty, "signal_power": signal}
+    from math import log10
+    return {
+        "snr_db": 10 * log10(signal / noise),
+        "sinad_db": 10 * log10(signal / (noise + distortion)),
+        "noise_rms": sqrt(noise),
+        "signal_power": signal,
+    }
+
+
+MAX_STFT_FRAMES = 512
+MAX_STFT_CELLS = 262144
+
+
+def stft(samples, rate_hz, *, window, segment_length, hop, nfft=None, zero_pad=False,
+         detrend_mode="constant", scaling="amplitude"):
+    """Return (metrics, frames); frames are [centre_time_s, [value per bin]]."""
+    nfft = segment_length if nfft is None else nfft
+    if type(hop) is not int or not 1 <= hop <= (segment_length if type(segment_length) is int else 0):
+        raise AnalysisError("ANALYSIS_INVALID_FFT", "hop must be an integer in 1..segment_length")
+    if scaling not in ("amplitude", "psd"):
+        raise AnalysisError("ANALYSIS_INVALID_FFT", "scaling must be 'amplitude' or 'psd'")
+    size = len(samples)
+    segment, _ = _validate(size, rate_hz, nfft=nfft, window=window, method="welch",
+                           segment_length=segment_length, overlap=0, detrend_mode=detrend_mode,
+                           zero_pad=zero_pad)
+    if any(not valid_value(value, quality) for value, quality in samples):
+        raise AnalysisError("ANALYSIS_NONCONTIGUOUS", "STFT requires a contiguous window of valid samples")
+    starts = list(range(0, size - segment + 1, hop))
+    half = nfft // 2
+    if len(starts) > MAX_STFT_FRAMES or len(starts) * (half + 1) > MAX_STFT_CELLS:
+        raise AnalysisError("ANALYSIS_RESOURCE_LIMIT",
+                            f"STFT exceeds {MAX_STFT_FRAMES} frames or {MAX_STFT_CELLS} cells; increase hop")
+    values = [float(value) for value, _ in samples]
+    weights = window_weights(window, segment)
+    weight_sum = fsum(weights)
+    weight_power = fsum(weight * weight for weight in weights)
+    frames = []
+    for start in starts:
+        components = _segment_spectrum(detrend(values[start:start + segment], detrend_mode), weights, nfft)
+        row = []
+        for index, component in enumerate(components):
+            sides = 1 if index in (0, half) else 2
+            magnitude_sq = component.real ** 2 + component.imag ** 2
+            row.append(sides * sqrt(magnitude_sq) / weight_sum if scaling == "amplitude"
+                       else sides * magnitude_sq / (rate_hz * weight_power))
+        frames.append([(start + segment / 2) / rate_hz, row])
+    return {
+        "spectral_version": SPECTRAL_VERSION,
+        "method": "stft", "window": window, "segment_length": segment, "hop": hop, "nfft": nfft,
+        "zero_padded": nfft > segment, "detrend": detrend_mode, "scaling": scaling,
+        "frame_count": len(frames), "bin_count": half + 1, "rate_hz": rate_hz,
+        "frequency_resolution_hz": rate_hz / nfft, "true_resolution_hz": rate_hz / segment,
+        "time_resolution_s": hop / rate_hz,
+        "time_reference": "frame centre, seconds from window start",
+        "unused_tail_samples": size - (starts[-1] + segment),
+        "valid_samples": size, "excluded_samples": 0,
+    }, frames

@@ -18,6 +18,17 @@ CONTIGUOUS = ("derivative", "integral", "detrend", "normalize", "filter", "decim
 TIME = ("time_shift",)
 OPERATIONS = UNARY_POINTWISE + BINARY + CONTIGUOUS + TIME
 MAX_OUTPUT_SAMPLES = 131072
+PARAMETERS = {
+    "scale": ("scale", "offset", "unit"),
+    "time_shift": ("shift_ns",),
+    "derivative": ("order",),
+    "integral": ("initial",),
+    "detrend": ("mode",),
+    "normalize": ("mode",),
+    "decimate": ("factor", "taps"),
+    "upsample": ("factor",),
+    "filter": ("family", "kind", "direction", "initial", "cutoff_hz", "taps", "order", "q"),
+}
 _FAILED = (1, 3)
 
 
@@ -75,12 +86,19 @@ def _check_compatible(left_source, right_source, left, right):
         raise _error("Binary operations require equal-length windows")
 
 
+def check_parameters(operation, parameters):
+    if not isinstance(parameters, dict):
+        raise _error("parameters must be an object")
+    unknown = sorted(set(parameters) - set(PARAMETERS.get(operation, ())))
+    if unknown:
+        raise _error(f"Unknown parameters for {operation}: {', '.join(unknown)}")
+
+
 def apply(operation, parameters, source, samples, *, other=None, other_samples=None, quality_policy=None):
     """Return dict(values=[(v, q)], unit, t0_ns, period_ns, unit_rule, time_axis, details, warnings)."""
     if operation not in OPERATIONS:
         raise _error(f"Unsupported operation: {operation}")
-    if not isinstance(parameters, dict):
-        raise _error("parameters must be an object")
+    check_parameters(operation, parameters)
     unit = _unit(source["unit"])
     period_ns = source["time_base"]["period_ns"]
     t0_ns = source["time_start_ns"]
