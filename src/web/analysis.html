@@ -42,28 +42,28 @@
     </div>
     <div class="cmd-group cmd-tools" role="group" aria-label="分析工具">
       <span class="cmd-label">分析</span>
-      <button type="button" data-tool="statistics" aria-pressed="false" title="选择后点运行">统计</button>
-      <button type="button" data-tool="fft" aria-pressed="false" title="选择后点运行">FFT</button>
-      <button type="button" data-tool="stft" aria-pressed="false" title="选择后点运行">STFT</button>
-      <button type="button" data-tool="correlation" aria-pressed="false" title="选择后点运行">相关</button>
-      <button type="button" data-tool="transient" aria-pressed="false" title="选择后点运行">瞬态</button>
-      <button type="button" data-tool="compare" aria-pressed="false" title="选择后点运行">对比</button>
+      <button type="button" data-tool="statistics" aria-pressed="false" title="出指标，不新建通道">统计</button>
+      <button type="button" data-tool="fft" aria-pressed="false" title="出频谱，不新建通道">FFT</button>
+      <button type="button" data-tool="stft" aria-pressed="false" title="出时频图，不新建通道">STFT</button>
+      <button type="button" data-tool="correlation" aria-pressed="false" title="出相关函数，不新建通道">相关</button>
+      <button type="button" data-tool="transient" aria-pressed="false" title="出瞬态指标，不新建通道">瞬态</button>
+      <button type="button" data-tool="compare" aria-pressed="false" title="对比两路信号，不新建通道">对比</button>
     </div>
-    <div class="cmd-group" role="group" aria-label="信号处理">
-      <span class="cmd-label">处理</span>
-      <button type="button" data-operation="filter" aria-pressed="false" title="选择滤波，再点运行">滤波</button>
-      <button type="button" data-operation="derivative" aria-pressed="false" title="选择微分，再点运行">微分</button>
-      <button type="button" data-operation="integral" aria-pressed="false" title="选择积分，再点运行">积分</button>
-      <button type="button" data-operation="detrend" aria-pressed="false" title="选择去趋势，再点运行">去趋势</button>
-      <button type="button" data-tool="transform" aria-pressed="false" title="其他处理运算（在右侧选）">更多</button>
+    <div class="cmd-group" role="group" aria-label="派生通道">
+      <span class="cmd-label">派生</span>
+      <button type="button" data-operation="filter" aria-pressed="false" title="生成滤波派生通道，不改原始">滤波</button>
+      <button type="button" data-operation="derivative" aria-pressed="false" title="生成微分派生通道，不改原始">微分</button>
+      <button type="button" data-operation="integral" aria-pressed="false" title="生成积分派生通道，不改原始">积分</button>
+      <button type="button" data-operation="detrend" aria-pressed="false" title="生成去趋势派生通道，不改原始">去趋势</button>
+      <button type="button" data-tool="transform" aria-pressed="false" title="其他派生运算（右侧选择）">更多</button>
     </div>
     <div class="cmd-group">
       <span class="cmd-label">视图</span>
-      <button id="cmd-fit" type="button">适应</button>
-      <button id="cmd-export" type="button">导出</button>
+      <button id="cmd-fit" type="button" title="适应窗口">适应</button>
+      <button id="cmd-export" type="button" title="导出当前分析结果 JSON">导出</button>
     </div>
     <span id="cmd-current" class="cmd-current" aria-live="polite">当前：统计 · 点「运行」执行</span>
-    <button id="cmd-run" type="button" class="primary cmd-run" disabled>运行</button>
+    <button id="cmd-run" type="button" class="primary cmd-run" disabled>运行分析</button>
   </div>
 
   <aside class="nav-dock" aria-label="数据导航">
@@ -73,6 +73,7 @@
       <button type="button" role="tab" data-tab-group="left" data-tab="history" aria-selected="false">历史</button>
     </div>
     <div class="dock-body" data-tab-panel-group="left" data-tab-panel="data">
+      <p class="nav-hint">勾选通道 = 上排<strong>叠加</strong>显示。命令条「派生」会<strong>新建</strong>数据集，不改原始。</p>
       <div class="list-tools">
         <select id="dataset-filter" aria-label="数据集来源"><option value="">全部来源</option><option value="recording">录制</option><option value="import">导入</option><option value="derived">派生</option></select>
         <input id="dataset-search" type="search" placeholder="搜索名称/文件" aria-label="搜索数据集">
@@ -116,8 +117,8 @@
       <div class="scope-bottom"><span id="axes-note">样本时间 · ms</span><button id="analysis-fit" type="button">适应窗口</button></div>
     </section>
     <section id="comparison-chart" class="scope analysis-graph comparison-chart" hidden>
-      <div class="scope-top"><strong id="comparison-title">处理结果</strong><span id="comparison-note">滤波 / 微分等派生信号</span></div>
-      <div class="plot"><canvas id="comparison-waveform" aria-label="处理结果波形" tabindex="0"></canvas></div>
+      <div class="scope-top"><strong id="comparison-title">派生预览</strong><span id="comparison-note">新通道预览（已写入左侧数据树）</span></div>
+      <div class="plot"><canvas id="comparison-waveform" aria-label="派生通道波形" tabindex="0"></canvas></div>
     </section>
     <section id="spectral" class="spectral" hidden>
       <div class="scope analysis-graph"><div class="scope-top"><strong id="first-chart-title">幅度谱</strong><span id="amplitude-unit"></span></div>
@@ -143,7 +144,7 @@
           <option value="statistics">时域统计</option><option value="fft">FFT 与功率谱</option>
           <option value="stft">时频分析 STFT</option><option value="compare">对比与相关</option>
           <option value="correlation">自/互相关</option><option value="transient">阶跃/瞬态特征</option>
-          <option value="transform">信号处理（生成派生信号）</option>
+          <option value="transform">派生通道（生成新数据集）</option>
         </select></label>
         <fieldset class="range-box">
           <legend>分析范围 <small>（总览条或下方数值）</small></legend>
@@ -210,9 +211,9 @@
       </form>
     </details>
     <details data-persist="workflow">
-      <summary><h2>工作流</h2></summary>
-      <p class="analysis-muted">按顺序执行处理步骤，每步生成派生数据集，最后用上方“分析设置”中的工具分析结果。</p>
-      <label class="stack">处理步骤 (JSON 数组)<textarea id="workflow-steps" rows="6" spellcheck="false">[
+      <summary><h2>预处理工作流</h2></summary>
+      <p class="analysis-muted">多步派生流水线：每步生成派生数据集，最后一步必须是「分析」工具（统计/FFT 等），不能以派生运算结尾。</p>
+      <label class="stack">派生步骤 (JSON 数组)<textarea id="workflow-steps" rows="6" spellcheck="false">[
   {"operation": "filter", "parameters": {"family": "iir", "kind": "lowpass", "cutoff_hz": 50, "order": 4, "direction": "zero_phase"}}
 ]</textarea></label>
       <button id="run-workflow" type="button" class="full" disabled>运行工作流</button>

@@ -130,9 +130,9 @@ function currentHint(tool = $("tool").value) {
       add: "相加", subtract: "相减", multiply: "相乘", divide: "相除",
       normalize: "归一化", decimate: "降采样", upsample: "升采样", time_shift: "时间平移",
     };
-    return `当前：处理 · ${labels[op] || op} · 点「运行」后上排原始、下排结果`;
+    return `当前：派生 · ${labels[op] || op} · 点「运行」生成新通道（上排原始 / 下排预览）`;
   }
-  return `当前：${TOOL_LABEL[tool] || tool} · 再点同一按钮取消，或点「运行」执行`;
+  return `当前：分析 · ${TOOL_LABEL[tool] || tool} · 点「运行」出指标/结果图（不新建通道）`;
 }
 
 export function syncCommandBar(tool = $("tool").value) {
@@ -151,6 +151,9 @@ export function syncCommandBar(tool = $("tool").value) {
   }
   const hint = $("cmd-current");
   if (hint) hint.textContent = currentHint(tool);
+  const runLabel = tool === "transform" ? "生成派生" : "运行分析";
+  if ($("cmd-run")) $("cmd-run").textContent = runLabel;
+  if ($("run-analysis")) $("run-analysis").textContent = runLabel;
 }
 
 export function selectTool(tool) {

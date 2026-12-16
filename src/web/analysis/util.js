@@ -31,7 +31,7 @@ export const STATUS_LABEL = {
 
 export const TOOL_LABEL = {
   statistics: "统计", fft: "FFT", stft: "STFT", compare: "对比", correlation: "相关",
-  transient: "瞬态", transform: "处理", workflow: "工作流", report: "报告", import: "导入", export: "导出",
+  transient: "瞬态", transform: "派生", workflow: "工作流", report: "报告", import: "导入", export: "导出",
 };
 
 export const METRIC_LABEL = {
