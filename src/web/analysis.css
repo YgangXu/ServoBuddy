@@ -67,8 +67,10 @@
 .dataset-details[hidden],.raw-panel[hidden],.spectral[hidden],.conditional[hidden],#features[hidden],#dataset-info-panel[hidden]{display:none}
 .detail{padding:5px 8px;min-width:0}.detail small,.detail strong{display:block;overflow-wrap:anywhere}.detail small{margin-bottom:3px}.detail strong{font-size:12px}
 
-.analysis-graph .plot{height:clamp(180px,28vh,340px)}
+.analysis-graph .plot{height:clamp(160px,26vh,300px)}
+.canvas-dock:has(#comparison-chart:not([hidden])) .analysis-graph .plot{height:clamp(140px,22vh,240px)}
 .overview-wrap{height:36px;border-top:1px solid var(--grid);background:#f4f7fb}
+.comparison-chart{margin-top:8px}
 #overview-strip{display:block;width:100%;height:36px;cursor:ew-resize;touch-action:none}
 .analysis-graph .scope-bottom button{min-height:25px}
 .spectral{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}.spectral .plot{height:190px}
@@ -103,7 +105,7 @@ details>summary h2{margin:0;flex:1}
 form textarea,.stack textarea{width:100%;min-width:0;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);resize:vertical;box-sizing:border-box}
 .stack{display:grid;gap:4px;margin-bottom:9px;font-size:11px;color:var(--muted);font-weight:600}
 .button-row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.button-row button{min-height:27px;font-size:12px}
-.comparison-chart{margin-top:10px}.comparison-chart[hidden]{display:none}
+.comparison-chart[hidden]{display:none}
 [hidden]{display:none!important}
 
 .list-tools{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-bottom:6px}

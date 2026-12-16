@@ -160,10 +160,13 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
     await page.getByLabel("参数 (JSON)").fill(JSON.stringify({family: "iir", kind: "lowpass", cutoff_hz: 80, order: 4, direction: "zero_phase"}));
     await page.getByLabel("输出名称").fill("current_lp80");
     await run();
-    await page.getByText(/派生 · current_lp80/).waitFor();
+    await page.locator("#waveform-title").getByText(/^原始 ·/).waitFor();
+    await page.locator("#comparison-title").getByText(/处理结果 · 滤波 · current_lp80/).waitFor();
+    await page.getByRole("button", {name: /^派生 .+ 已完成 · filter$/}).waitFor();
     await click(page.getByRole("button", {name: "打开派生数据集"}));
     await page.locator("#dataset-subtitle").getByText(/^派生 /).waitFor();
-    await page.getByRole("button", {name: /^派生 .+ 已完成 · filter$/}).waitFor();
+    await page.locator("#comparison-chart").waitFor({state: "visible"});
+    await page.locator("#comparison-title").getByText(/处理结果|派生/).waitFor();
     await shot("03-derived");
 
     // A2 STFT on the derived signal
