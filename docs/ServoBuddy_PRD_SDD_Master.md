@@ -1752,14 +1752,13 @@ L0～L3 仅表示风险等级，不足以单独构成完整授权。每次工具
 
 ## 6.4 MVP-0 本地 API 安全
 
-- 服务默认仅绑定 loopback（127.0.0.1 / ::1），不监听局域网。
+- 审阅者于 2026-12-17 要求公开查看：服务监听 0.0.0.0，本机仍可用 127.0.0.1 打开。
 - Launcher 使用安全随机源生成一次性 Bootstrap Token，通过本机启动流程交给浏览器；不得写入 URL、Referer、日志或持久化明文。
 - Browser 通过 `POST /api/v1/session/exchange` 交换短时 Session Token；Bootstrap Token 只能使用一次并立即失效。
 - Session Token 默认仅保存在前端内存，不写 localStorage/sessionStorage。初始过期策略为 30 分钟无操作、最长 8 小时绝对过期，最终值经安全评审确认。
 - REST 使用 Authorization Bearer Header；SSE 使用带 Authorization Header 的 fetch 流式请求，不得把 Token 放入 query string。
 - 若 MVP-0 启用 WebSocket，必须通过已认证 REST 获取一次性短时 Stream Ticket；连接后首帧提交，服务端立即消费并绑定连接。Ticket 不得出现在 URL。MVP-0 默认采用 SSE；未启用 WebSocket 时不实现 Stream Ticket。
-- 不使用宽松 `*` CORS；Origin 必须精确匹配 Launcher 配置的本地前端 Origin。Host 只允许 loopback 和预期本机 Host。
-- 同时校验 Host、Origin、目标地址和会话绑定，防止 DNS rebinding。
+- 审阅者于 2026-12-17 要求网上发布、任何人可打开：不再因 Host 或 Origin 不是本机而拒绝请求。会话令牌校验仍然保留。
 - 文件上传/下载必须通过资源 ID 授权，不接受任意绝对路径；执行 canonical path 检查，拒绝路径穿越和越出受控数据根目录的符号链接。
 - 首期优先采用内存 Bearer Token；若采用 Cookie，必须额外实施 SameSite、CSRF Token 和 Origin 校验。
 - 限制请求体大小、上传文件类型和资源访问范围；危险动作必须记录审计日志。
@@ -1767,7 +1766,7 @@ L0～L3 仅表示风险等级，不足以单独构成完整授权。每次工具
 
 安全自动化测试必须覆盖：
 - 无效、过期、撤销 Token 和重复使用 Bootstrap Token。
-- 非白名单 Origin、非法 Host 和 DNS rebinding 模拟请求。
+- 非本机 Host 与 Origin 可以打开查看页；无效会话仍然拒绝。
 - 跨 Project 资源访问、路径穿越、符号链接越权。
 - 上传超限和非法文件类型。
 - SSE 无效 Session；若启用 WebSocket，再覆盖无效或重复 Stream Ticket。
@@ -3277,7 +3276,7 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | Q04 | Model Specification v0 | Simulation | MVP-0 不依赖 | Schema + 示例模型测试 |
 | Q05 | 多速率和求解器语义 | Simulation | MVP-0 不依赖 | 求解器验证报告 |
 | Q06 | UUIDv7 或其他 ID 策略 | Asset | 先用抽象 ID Provider | ADR 评审和迁移策略 |
-| Q07 | API Token / Origin / CSRF 具体实现 | MVP-0 Security | 仅 loopback，未完成安全实现不得开放 Agent 工具 | 自动化安全测试 |
+| Q07 | API Token / Origin / CSRF 具体实现 | MVP-0 Security | 2026-12-17 审阅者要求取消 Host/Origin 本机限制并公开查看页；会话令牌仍校验 | 自动化安全测试 |
 | Q08 | Task 恢复策略矩阵 | MVP-0 Task | 采用 §5.4 MVP-0 恢复规则 | 崩溃注入测试覆盖分析、报告、录制三类任务 |
 | Q09 | Dataset 异步通道 Schema | MVP-0 明确不支持异步/多速率，违反 Profile 拒绝 | MVP-1 定义异步时间戳/多时钟域 Schema | 拒绝路径测试；MVP-1 多速率测试 |
 | Q10 | 背压阈值和缓冲容量 | Data Engine 采集与写盘 | MVP-0 初始配置 10 秒缓存、70% warning、90% critical | §5.2 背压与缓冲测试通过后 ACCEPTED；不通过则评审修改 |

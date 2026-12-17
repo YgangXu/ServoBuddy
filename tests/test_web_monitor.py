@@ -124,6 +124,6 @@ class LocalHTTPMonitorTests(unittest.TestCase):
         self.json("/api/v1/monitor/status", expected=401)
         bootstrap = self.login()
         self.json("/api/v1/session/exchange", "POST", {"bootstrap_token": bootstrap}, expected=401)
-        self.json("/api/v1/monitor/status", expected=403, headers={"Host": "example.invalid"})
-        self.json("/api/v1/monitor/status", expected=403, headers={"Origin": "http://example.invalid"})
+        self.json("/api/v1/monitor/status", headers={"Host": "example.invalid"})
+        self.json("/api/v1/monitor/status", headers={"Origin": "http://example.invalid"})
         self.json("/api/v1/monitor/unknown", expected=404)
