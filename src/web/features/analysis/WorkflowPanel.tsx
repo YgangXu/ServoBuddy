@@ -4,7 +4,7 @@ import {useState} from "react";
 
 const DEFAULT_STEPS = `[
   {"operation": "detrend", "parameters": {"mode": "linear"}},
-  {"operation": "filter", "parameters": {"family": "iir", "kind": "lowpass", "cutoff_hz": 50, "order": 4, "phase": "zero_phase"}}
+  {"operation": "filter", "parameters": {"family": "iir", "kind": "lowpass", "cutoff_hz": 50, "order": 4, "direction": "zero_phase"}}
 ]`;
 
 interface Props {

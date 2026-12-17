@@ -2,6 +2,7 @@
 
 import type {ToolDefinition} from "./registry";
 import type {ParameterField, ParameterSchema} from "./schema";
+import {fftCrossValidate, filterCrossValidate} from "./schema";
 
 const WINDOW_OPTIONS = [
   {value: "hann", label: "Hann"},
@@ -49,7 +50,16 @@ const fftSchema: ParameterSchema = {
       default: "hann",
       options: WINDOW_OPTIONS,
     },
-    {key: "nfft", label: "NFFT", type: "number", default: 2048, min: 16, max: 8192},
+    {
+      key: "nfft",
+      label: "NFFT",
+      type: "integer",
+      default: 2048,
+      min: 16,
+      max: 8192,
+      powerOfTwo: true,
+      description: "必须是 2 的幂，且不超过后端 MAX_FFT",
+    },
     {
       key: "detrend",
       label: "去趋势",
@@ -63,7 +73,15 @@ const fftSchema: ParameterSchema = {
       ],
     },
     {key: "zero_pad", label: "零填充", type: "boolean", default: true, advanced: true},
-    {key: "peak_count", label: "峰值数量", type: "number", default: 5, min: 1, max: 32, advanced: true},
+    {
+      key: "peak_count",
+      label: "峰值数量",
+      type: "integer",
+      default: 5,
+      min: 1,
+      max: 32,
+      advanced: true,
+    },
     {
       key: "bands",
       label: "频带 (Hz)",
@@ -75,9 +93,10 @@ const fftSchema: ParameterSchema = {
     {
       key: "segment_length",
       label: "段长",
-      type: "number",
+      type: "integer",
       default: 1024,
       min: 16,
+      powerOfTwo: true,
       advanced: true,
       when: {field: "method", equals: "welch"},
     },
@@ -93,6 +112,7 @@ const fftSchema: ParameterSchema = {
       when: {field: "method", equals: "welch"},
     },
   ],
+  crossValidate: fftCrossValidate,
 };
 
 const stftSchema: ParameterSchema = {
@@ -100,8 +120,15 @@ const stftSchema: ParameterSchema = {
   version: "1",
   fields: [
     {key: "window", label: "窗函数", type: "enum", default: "hann", options: WINDOW_OPTIONS},
-    {key: "segment_length", label: "窗长", type: "number", default: 256, min: 16},
-    {key: "hop", label: "Hop", type: "number", default: 128, min: 1},
+    {
+      key: "segment_length",
+      label: "窗长",
+      type: "integer",
+      default: 256,
+      min: 16,
+      powerOfTwo: true,
+    },
+    {key: "hop", label: "Hop", type: "integer", default: 128, min: 1},
     {
       key: "scaling",
       label: "标度",
@@ -112,6 +139,19 @@ const stftSchema: ParameterSchema = {
         {value: "psd", label: "PSD"},
       ],
     },
+    {
+      key: "detrend",
+      label: "去趋势",
+      type: "enum",
+      default: "constant",
+      advanced: true,
+      options: [
+        {value: "none", label: "无"},
+        {value: "constant", label: "去均值"},
+        {value: "linear", label: "线性"},
+      ],
+    },
+    {key: "zero_pad", label: "零填充", type: "boolean", default: false, advanced: true},
   ],
 };
 
@@ -226,10 +266,12 @@ const FILTER_KIND_OPTIONS = [
   {value: "highpass", label: "高通"},
   {value: "bandpass", label: "带通"},
   {value: "bandstop", label: "带阻"},
+  {value: "notch", label: "陷波"},
 ];
 const FILTER_DIRECTION_OPTIONS = [
   {value: "zero_phase", label: "零相位（双向）"},
-  {value: "forward", label: "正向"},
+  // Backend apply_filter accepts causal | zero_phase only (not "forward").
+  {value: "causal", label: "正向（因果）"},
 ];
 const DETREND_MODE_OPTIONS = [
   {value: "linear", label: "线性"},
@@ -271,16 +313,113 @@ function transformParameterFields(
         min: 0,
         step: 0.1,
         required: true,
+        when: {field: "kind", equals: "lowpass"},
+      },
+      {
+        key: "cutoff_hz",
+        label: "截止频率",
+        type: "number",
+        unit: "Hz",
+        default: Number(defaults.cutoff_hz ?? 50),
+        min: 0,
+        step: 0.1,
+        required: true,
+        when: {field: "kind", equals: "highpass"},
+      },
+      {
+        key: "cutoff_hz",
+        label: "陷波频率",
+        type: "number",
+        unit: "Hz",
+        default: Number(defaults.cutoff_hz ?? 50),
+        min: 0,
+        step: 0.1,
+        required: true,
+        when: {field: "kind", equals: "notch"},
+      },
+      {
+        key: "q",
+        label: "品质因数 Q",
+        type: "number",
+        default: Number(defaults.q ?? 10),
+        min: 0.1,
+        max: 1000,
+        step: 0.1,
+        required: true,
+        when: {field: "kind", equals: "notch"},
+        description: "陷波仅支持 IIR，阶数固定为 2",
+      },
+      {
+        key: "cutoff_low_hz",
+        label: "低截止频率",
+        type: "number",
+        unit: "Hz",
+        default: Number(defaults.cutoff_low_hz ?? 20),
+        min: 0,
+        step: 0.1,
+        required: true,
+        when: {field: "kind", equals: "bandpass"},
+      },
+      {
+        key: "cutoff_high_hz",
+        label: "高截止频率",
+        type: "number",
+        unit: "Hz",
+        default: Number(defaults.cutoff_high_hz ?? 80),
+        min: 0,
+        step: 0.1,
+        required: true,
+        when: {field: "kind", equals: "bandpass"},
+      },
+      {
+        key: "cutoff_low_hz",
+        label: "低截止频率",
+        type: "number",
+        unit: "Hz",
+        default: Number(defaults.cutoff_low_hz ?? 20),
+        min: 0,
+        step: 0.1,
+        required: true,
+        when: {field: "kind", equals: "bandstop"},
+      },
+      {
+        key: "cutoff_high_hz",
+        label: "高截止频率",
+        type: "number",
+        unit: "Hz",
+        default: Number(defaults.cutoff_high_hz ?? 80),
+        min: 0,
+        step: 0.1,
+        required: true,
+        when: {field: "kind", equals: "bandstop"},
       },
       {
         key: "order",
-        label: "阶数",
-        type: "number",
-        default: Number(defaults.order ?? 4),
-        min: 1,
-        max: 20,
-        step: 1,
+        label: "IIR 阶数",
+        type: "enum",
+        default: String(defaults.order ?? 4),
+        options: [
+          {value: "2", label: "2"},
+          {value: "4", label: "4"},
+          {value: "6", label: "6"},
+          {value: "8", label: "8"},
+        ],
         required: true,
+        when: {field: "family", equals: "iir"},
+        description: "低通/高通可选 2/4/6/8；带通/带阻由后端固定为 2 阶",
+      },
+      {
+        key: "taps",
+        label: "FIR taps",
+        type: "integer",
+        default: Number(defaults.taps ?? 63),
+        min: 3,
+        max: 255,
+        step: 2,
+        odd: true,
+        required: true,
+        when: {field: "family", equals: "fir"},
+        description: "奇数，范围 3..255",
       },
       {
         key: "direction",
@@ -288,6 +427,19 @@ function transformParameterFields(
         type: "enum",
         default: String(defaults.direction ?? "zero_phase"),
         options: FILTER_DIRECTION_OPTIONS,
+      },
+    ];
+  }
+  if (operation === "time_shift") {
+    return [
+      {
+        key: "shift_ns",
+        label: "时间平移",
+        type: "integer",
+        unit: "ns",
+        default: Number(defaults.shift_ns ?? 0),
+        required: true,
+        description: "平移后 t0 不得小于 0",
       },
     ];
   }
@@ -381,6 +533,7 @@ function transformSchema(operation: string, defaults: Record<string, unknown>): 
       ...transformParameterFields(operation, defaults),
       {key: "output_name", label: "输出名称", type: "string", default: ""},
     ],
+    crossValidate: operation === "filter" ? filterCrossValidate : undefined,
   };
 }
 
@@ -388,11 +541,44 @@ function collectTransformParameters(
   operation: string,
   values: Record<string, unknown>,
 ): Record<string, unknown> {
-  const keys = transformParameterFields(operation, {}).map(field => field.key);
+  if (operation === "filter") {
+    const family = String(values.family || "iir");
+    const kind = String(values.kind || "lowpass");
+    const parameters: Record<string, unknown> = {
+      family,
+      kind,
+      direction: values.direction || "zero_phase",
+    };
+    if (kind === "notch") {
+      parameters.family = "iir";
+      parameters.order = 2;
+      parameters.q = Number(values.q);
+      parameters.cutoff_hz = Number(values.cutoff_hz);
+      return parameters;
+    }
+    if (kind === "bandpass" || kind === "bandstop") {
+      parameters.cutoff_hz = [Number(values.cutoff_low_hz), Number(values.cutoff_high_hz)];
+    } else if (values.cutoff_hz !== undefined && values.cutoff_hz !== "") {
+      parameters.cutoff_hz = Number(values.cutoff_hz);
+    }
+    if (family === "fir") {
+      parameters.taps = Math.trunc(Number(values.taps));
+    } else if (kind === "bandpass" || kind === "bandstop") {
+      // Backend band IIR is a single second-order section.
+      parameters.order = 2;
+    } else {
+      parameters.order = Math.trunc(Number(values.order));
+    }
+    return parameters;
+  }
+  const keys = [...new Set(transformParameterFields(operation, {}).map(field => field.key))];
   const parameters: Record<string, unknown> = {};
   for (const key of keys) {
     if (values[key] === undefined || values[key] === null || values[key] === "") continue;
     parameters[key] = values[key];
+  }
+  if (operation === "time_shift" && parameters.shift_ns !== undefined) {
+    parameters.shift_ns = Math.trunc(Number(parameters.shift_ns));
   }
   return parameters;
 }
@@ -439,8 +625,14 @@ function transformTool(
       createDerivedSignal: true,
       allowedOverrides: ["stack", "overlay", "metrics"],
     },
+    execution: {mode: "server", handler: "transform"},
     backendTool: "transform",
     operation,
+    capabilities: {
+      requiresChannel: true,
+      requiresSecondChannel: ["add", "subtract", "multiply", "divide"].includes(operation),
+      createsDerivedSignal: true,
+    },
     buildRequest: values => {
       const body: Record<string, unknown> = {
         tool: "transform",
@@ -466,13 +658,23 @@ function pairedTool(mode: "bode" | "nyquist" | "scatter", name:string): ToolDefi
     parametersSchema: {
       schemaId: mode + "_parameters", version: "1",
       fields: response ? [
-        {key: "segment_length", label: "分段长度", type: "number", min:16, max:8192, default:256},
+        {
+          key: "segment_length",
+          label: "分段长度",
+          type: "integer",
+          min: 16,
+          max: 8192,
+          powerOfTwo: true,
+          default: 256,
+        },
         {key: "window", label: "窗函数", type: "enum", default:"hann", options: WINDOW_OPTIONS},
         {key: "open_loop", label: "已确认开环传递比（估算裕度）", type:"boolean", default:false},
       ] : [],
     },
     presentation: {defaultLayout:"focus", chartType:mode, metricsPanel:true,
       createDerivedSignal:false, allowedOverrides:["focus","stack","metrics"]},
+    execution: {mode: "server", handler: backendTool},
+    capabilities: {requiresChannel: true, requiresSecondChannel: true},
     buildRequest: values => response ? {tool:backendTool, segment_length:Number(values.segment_length),
       window:values.window, open_loop:Boolean(values.open_loop), view:mode} : {tool:backendTool},
   };
@@ -495,7 +697,9 @@ export const ANALYSIS_TOOLS: ToolDefinition[] = [
       createDerivedSignal: false,
       allowedOverrides: ["metrics", "stack"],
     },
+    execution: {mode: "server", handler: "statistics"},
     backendTool: "statistics",
+    capabilities: {requiresChannel: true, metricsOnly: true},
     buildRequest: values => ({
       tool: "statistics",
       variance_mode: values.variance_mode || "population",
@@ -518,21 +722,23 @@ export const ANALYSIS_TOOLS: ToolDefinition[] = [
       createDerivedSignal: false,
       allowedOverrides: ["focus", "grid", "metrics"],
     },
+    execution: {mode: "server", handler: "fft"},
     backendTool: "fft",
+    capabilities: {requiresChannel: true},
     buildRequest: values => {
       const body: Record<string, unknown> = {
         tool: "fft",
         method: values.method,
-        nfft: Number(values.nfft),
+        nfft: Math.trunc(Number(values.nfft)),
         window: values.window,
         detrend: values.detrend,
         zero_pad: Boolean(values.zero_pad),
-        peak_count: Number(values.peak_count),
+        peak_count: Math.trunc(Number(values.peak_count)),
       };
       const bands = parseBands(values.bands);
       if (bands) body.bands = bands;
       if (values.method === "welch") {
-        body.segment_length = Number(values.segment_length);
+        body.segment_length = Math.trunc(Number(values.segment_length));
         body.overlap = Number(values.overlap);
       }
       return body;
@@ -542,6 +748,8 @@ export const ANALYSIS_TOOLS: ToolDefinition[] = [
     id: "analysis.psd", name:"PSD 功率谱密度", category:"spectral", version:"1",
     input:{resource:"uniform_time_signal", domains:["time"]}, parametersSchema:fftSchema,
     outputs:["frequency_series","scalar_metrics"], backendTool:"fft",
+    execution: {mode: "server", handler: "fft"},
+    capabilities: {requiresChannel: true},
     presentation:{defaultLayout:"focus",chartType:"spectrum",metricsPanel:true,
       createDerivedSignal:false,allowedOverrides:["focus","grid","metrics"]},
     buildRequest: values => ({...ANALYSIS_TOOLS.find(item => item.id === "analysis.fft")!.buildRequest(values), view:"psd"}),
@@ -565,13 +773,17 @@ export const ANALYSIS_TOOLS: ToolDefinition[] = [
       createDerivedSignal: false,
       allowedOverrides: ["focus", "grid", "metrics"],
     },
+    execution: {mode: "server", handler: "stft"},
     backendTool: "stft",
+    capabilities: {requiresChannel: true},
     buildRequest: values => ({
       tool: "stft",
       window: values.window,
-      segment_length: Number(values.segment_length),
-      hop: Number(values.hop),
+      segment_length: Math.trunc(Number(values.segment_length)),
+      hop: Math.trunc(Number(values.hop)),
       scaling: values.scaling,
+      detrend: values.detrend,
+      zero_pad: Boolean(values.zero_pad),
     }),
   },
   {
@@ -590,11 +802,13 @@ export const ANALYSIS_TOOLS: ToolDefinition[] = [
       createDerivedSignal: false,
       allowedOverrides: ["focus", "stack", "metrics"],
     },
+    execution: {mode: "server", handler: "correlation"},
     backendTool: "correlation",
+    capabilities: {requiresChannel: true},
     buildRequest: values => {
       const body: Record<string, unknown> = {
         tool: "correlation",
-        max_lag: Number(values.max_lag),
+        max_lag: Math.trunc(Number(values.max_lag)),
         normalization: values.normalization,
       };
       if (values.mode === "cross") body.alignment = values.alignment;
@@ -616,7 +830,9 @@ export const ANALYSIS_TOOLS: ToolDefinition[] = [
       createDerivedSignal: false,
       allowedOverrides: ["metrics", "stack"],
     },
+    execution: {mode: "server", handler: "transient"},
     backendTool: "transient",
+    capabilities: {requiresChannel: true, metricsOnly: true},
     buildRequest: values => ({
       tool: "transient",
       low_pct: Number(values.low_pct),
@@ -640,13 +856,15 @@ export const ANALYSIS_TOOLS: ToolDefinition[] = [
       createDerivedSignal: false,
       allowedOverrides: ["stack", "overlay", "metrics"],
     },
+    execution: {mode: "server", handler: "compare"},
     backendTool: "compare",
+    capabilities: {requiresChannel: true, requiresSecondChannel: true},
     buildRequest: values => {
       const body: Record<string, unknown> = {
         tool: "compare",
         alignment: values.alignment,
       };
-      if (values.compare_xcorr) body.max_lag = Number(values.max_lag);
+      if (values.compare_xcorr) body.max_lag = Math.trunc(Number(values.max_lag));
       return body;
     },
   },
@@ -663,6 +881,7 @@ export const ANALYSIS_TOOLS: ToolDefinition[] = [
   transformTool("analysis.square", "平方", "square", {}),
   transformTool("analysis.sqrt", "平方根", "sqrt", {}),
   transformTool("analysis.scale", "缩放偏置", "scale", {scale: 1, offset: 0}),
+  transformTool("analysis.time_shift", "时间平移", "time_shift", {shift_ns: 0}),
   transformTool("analysis.add", "两信号相加", "add", {}),
   transformTool("analysis.subtract", "两信号相减", "subtract", {}),
   transformTool("analysis.multiply", "两信号相乘", "multiply", {}),

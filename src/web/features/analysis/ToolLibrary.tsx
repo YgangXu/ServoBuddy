@@ -13,6 +13,7 @@ const CATEGORIES: Array<{id: ToolCategory; label: string}> = [
   {id: "signal", label: "信号处理"},
   {id: "math", label: "数学运算"},
   {id: "compare", label: "数据比较"},
+  {id: "engineering", label: "工程计算"},
 ];
 
 ensureCatalogLoaded();

@@ -16,10 +16,13 @@ interface Props {
 }
 
 function toolHint(tool: ToolDefinition): string {
+  if (tool.execution?.mode === "client" || tool.input.resource === "none") {
+    return "工程计算工具：填写参数后直接运行，无需选择通道。";
+  }
   const binary = Boolean(
     tool.operation && ["add", "subtract", "multiply", "divide"].includes(tool.operation),
   );
-  const paired = ["response", "scatter"].includes(tool.backendTool);
+  const paired = ["response", "scatter"].includes(tool.backendTool || tool.execution?.handler || "");
   if (binary || paired || tool.input.resource === "two_uniform_time_signals") {
     return "左侧单击主通道，Ctrl/⌘ 单击第二个通道。勾选只控制图上显隐，不决定分析对象。";
   }
@@ -78,8 +81,13 @@ export function ParamsPane({
     : inspection;
 
   const clientErrors = useMemo(
-    () => (tool ? validateClient(tool.parametersSchema, draft) : []),
-    [draft, tool],
+    () => (tool
+      ? validateClient(tool.parametersSchema, draft, {
+        rateHz: inspection?.rate_hz,
+        maxNfft: 8192,
+      })
+      : []),
+    [draft, inspection?.rate_hz, tool],
   );
   const hasAdvanced = tool ? schemaHasAdvanced(tool.parametersSchema) : false;
 
@@ -120,7 +128,9 @@ export function ParamsPane({
     {operation: tool.operation, resource: tool.input.resource},
   );
   const targetName = roles[0]?.channelName || roles[0]?.channelId;
-  const targetSummary = tool.presentation.createDerivedSignal && targetName
+  const targetSummary = tool.execution?.mode === "client"
+    ? "本工具在本地计算，结果进入关键指标。"
+    : tool.presentation.createDerivedSignal && targetName
     ? `将对「${targetName}」做${tool.name}，生成派生信号。`
     : !tool.presentation.createDerivedSignal && targetName && roles.length === 1
       ? `当前分析对象：${targetName}`

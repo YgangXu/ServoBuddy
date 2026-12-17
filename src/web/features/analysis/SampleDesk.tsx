@@ -1,6 +1,8 @@
 import {useMemo, useRef, useState} from "react";
 import {useQueryClient} from "@tanstack/react-query";
 import {createAnalysisRun, readArtifactContent, type DatasetInspection} from "@/services/api/datasets";
+import {ensureCatalogLoaded, getTool} from "@/core/tool-runtime/registry";
+import {defaultValues} from "@/core/tool-runtime/schema";
 import {QUALITY_POLICIES, useWorkspaceStore} from "@/core/workspace/store";
 import type {DisplayFrame, WaveformSeries} from "@/services/api/samples";
 import type {PanelSpec} from "./ChartWorkspace";
@@ -48,16 +50,39 @@ type Cell = {raw?:Artifact; error?:string; request:string};
 type Board = {config:Config; cells:Cell[]};
 type Range = {first:number;count:number};
 
+function catalogRequest(toolId: string, values: Record<string, unknown>) {
+  ensureCatalogLoaded();
+  const tool = getTool(toolId);
+  if (!tool) throw new Error(`未注册工具 ${toolId}`);
+  return tool.buildRequest({...defaultValues(tool.parametersSchema), ...values});
+}
+
+/** Composite board bodies come from the tool catalog. Nyquist stays a display mode. */
 function request(d:DatasetInspection, c:Config, range:Range, i:number) {
   const source = (channel_id:string) => ({channel_id,first:range.first,dataset_id:d.dataset_id,manifest_hash:d.manifest_hash});
   const common = {count:range.count,quality_policy:QUALITY_POLICIES[useWorkspaceStore.getState().qualityPolicyMode]};
-  if (i===0 && c.step) return {...common,tool:"transient",input:source(c.time),settling_band_pct:c.band};
-  if (i===0) return {...common,tool:"statistics",input:source(c.time),variance_mode:"population"};
-  if (i===1) return {...common,tool:"fft",input:source(c.spectrum),nfft:c.nfft,window:c.window,
-    zero_pad:true,detrend:"constant",...(range.count>c.nfft?{method:"welch",segment_length:c.nfft,overlap:0.5}:{})};
-  if (i===2) return {...common,tool:"response",input:source(c.drive),comparison:source(c.output),
-    segment_length:c.segment,window:c.responseWindow,open_loop:c.open};
-  return {...common,tool:"scatter",input:source(c.x),comparison:source(c.y)};
+  const withInput = (
+    toolId: string,
+    channel: string,
+    values: Record<string, unknown>,
+    extra: Record<string, unknown> = {},
+  ) => ({...common, ...catalogRequest(toolId, values), input: source(channel), ...extra});
+  if (i===0 && c.step) return withInput("analysis.transient", c.time, {
+    settling_band_pct: c.band, low_pct: 10, high_pct: 90,
+  });
+  if (i===0) return withInput("analysis.statistics", c.time, {variance_mode: "population"});
+  if (i===1) {
+    const method = range.count > c.nfft ? "welch" : "periodogram";
+    return withInput(c.psd ? "analysis.psd" : "analysis.fft", c.spectrum, {
+      method, nfft: c.nfft, window: c.window, detrend: "constant", zero_pad: true,
+      peak_count: 5, segment_length: c.nfft, overlap: 0.5, bands: "",
+    });
+  }
+  // Display toggle must not change the request, or every cell looks dirty.
+  if (i===2) return withInput("analysis.bode", c.drive, {
+    segment_length: c.segment, window: c.responseWindow, open_loop: c.open,
+  }, {comparison: source(c.output)});
+  return withInput("analysis.scatter", c.x, {}, {comparison: source(c.y)});
 }
 
 export function useAnalysisBoard(inspection:DatasetInspection|null,projectId?:string) {

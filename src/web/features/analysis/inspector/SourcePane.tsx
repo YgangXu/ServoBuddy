@@ -11,6 +11,7 @@ import {
 } from "@/core/workspace/dataLayers";
 import type {AnalysisResultView} from "@/shared/types/analysis";
 import type {DatasetInspection} from "@/services/api/datasets";
+import type {ReactNode} from "react";
 import {operationLabel} from "../resourceLabels";
 
 interface Props {
@@ -19,6 +20,8 @@ interface Props {
   result?: AnalysisResultView | null;
   datasetLabel?: string;
   channelNames: string[];
+  /** Compact worker chain (去趋势 → 低通 → 当前分析). */
+  processChain?: ReactNode;
 }
 
 function LineageList({nodes, label}: {nodes: Array<{title: string; detail: string}>; label: string}) {
@@ -47,6 +50,7 @@ export function SourcePane({
   result,
   datasetLabel,
   channelNames,
+  processChain,
 }: Props) {
   const sourceMeta = inspection?.source as DerivationSource | undefined;
 
@@ -64,6 +68,7 @@ export function SourcePane({
         <p className="muted">
           派生数据可继续作为 FFT / Bode 等分析的输入；分析不会改写本派生资产。
         </p>
+        {processChain}
       </>
     );
   }
@@ -115,6 +120,7 @@ export function SourcePane({
         ) : (
           <p className="muted">指标在底部「关键指标」；图表在本结果组页签。</p>
         )}
+        {processChain}
       </>
     );
   }
@@ -138,6 +144,7 @@ export function SourcePane({
         ) : (
           <p className="muted">样本表在底部「数据信息」；此处不重复原始 UUID。</p>
         )}
+        {processChain}
       </section>
     );
   }
@@ -149,6 +156,7 @@ export function SourcePane({
         原始数据 → 派生处理（滤波/积分）→ 分析任务（FFT/Bode）→ 结果组图表。
         右侧展示血缘与配置；底部展示指标。
       </p>
+      {processChain}
     </section>
   );
 }

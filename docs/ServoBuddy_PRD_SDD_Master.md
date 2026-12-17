@@ -2224,7 +2224,7 @@ Analysis Workbench 作为独立 Feature，复用 Workspace Manager、Panel Contr
 2. 可搜索工具库：按名称、别名、输出类型检索。
 3. 常用工具收藏：用户或默认配置的快捷入口。
 
-每个工具注册至少包含：稳定 `tool_id`、分类、显示名、输入类型、参数 Schema、输出类型集合、默认 `presentation`（展示模式、是否创建 DerivedSignal、是否打开结果面板）。示例（契约示意，非已实现 JSON 文件）：
+每个工具注册至少包含：稳定 `tool_id`、分类、显示名、输入类型、参数 Schema、输出类型集合、`execution`（`client` / `server` / `worker` + handler）、默认 `presentation`（展示模式、是否创建 DerivedSignal、是否打开结果面板）。UI 与后端共用同一注册契约；参数 Schema 是表单、客户端校验与请求构造的唯一事实来源，后端仍必须做可信校验。示例（契约示意，非已实现 JSON 文件）：
 
 ```json
 {
@@ -2234,6 +2234,7 @@ Analysis Workbench 作为独立 Feature，复用 Workspace Manager、Panel Contr
   "input": "uniform_time_signal",
   "parameters_schema": "fft_parameters",
   "outputs": ["frequency_series", "scalar_metrics", "feature_table"],
+  "execution": {"mode": "server", "handler": "fft"},
   "presentation": {
     "default_layout": "focus",
     "chart_type": "spectrum",
@@ -2242,6 +2243,8 @@ Analysis Workbench 作为独立 Feature，复用 Workspace Manager、Panel Contr
   }
 }
 ```
+
+工程类小工具（如 PID 参数计算器）使用 `execution.mode = "client"`，不经 `/analysis-runs`，但仍走同一 Tool Registry、Parameter Schema、`executeTool` 入口与结果指标展示。
 
 #### 7.12.6.4 五种图形展示模式
 
