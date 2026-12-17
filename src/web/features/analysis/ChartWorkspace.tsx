@@ -1,5 +1,9 @@
-import {useMemo, useRef, useState} from "react";
-import {PRESENTATION_LABEL, chartLayoutForMode} from "@/core/tool-runtime/presentation";
+import {useEffect, useMemo, useRef, useState} from "react";
+import {
+  PRESENTATION_LABEL,
+  chartLayoutForMode,
+  type ChartLayoutTemplate,
+} from "@/core/tool-runtime/presentation";
 import {WaveformHost, type WaveformHostHandle} from "@/core/visualization/WaveformHost";
 import {
   SpectrogramHost,
@@ -47,6 +51,15 @@ interface Props {
   onSelectFullRange?: () => void;
 }
 
+const LAYOUT_LABEL: Record<ChartLayoutTemplate, string> = {
+  single: "单图",
+  stack: "上下",
+  split: "左右",
+  grid: "四宫格",
+};
+
+const LAYOUT_OPTIONS: ChartLayoutTemplate[] = ["single", "stack", "split", "grid"];
+
 function nearestPoint(series: WaveformSeries, index: number) {
   if (!series.points.length) return null;
   let best = series.points[0];
@@ -76,6 +89,21 @@ function formatCursor(index: number, panel: WaveformPanel): string {
   return [`#${index}`, axis, ...parts].filter(Boolean).join(" · ");
 }
 
+function clonePanel(panel: PanelSpec, copyIndex: number): PanelSpec {
+  const id = `${panel.id}__copy_${copyIndex}`;
+  const title = `${panel.title}（副本）`;
+  if (panel.kind === "spectrogram") {
+    return {...panel, id, title};
+  }
+  return {...panel, id, title};
+}
+
+function panelLimit(layout: ChartLayoutTemplate): number {
+  if (layout === "single") return 1;
+  if (layout === "grid") return 4;
+  return 2;
+}
+
 export function ChartWorkspace({
   title,
   subtitle,
@@ -98,15 +126,27 @@ export function ChartWorkspace({
   const setInspectorContext = useWorkspaceStore(state => state.setInspectorContext);
   const hostRefs = useRef<Record<string, WaveformHostHandle | null>>({});
   const [cursorReadout, setCursorReadout] = useState("点击波形查看光标处数值");
+  const [hiddenPanelIds, setHiddenPanelIds] = useState<string[]>([]);
+  const [copiedPanels, setCopiedPanels] = useState<PanelSpec[]>([]);
+  const [maximizedPanelId, setMaximizedPanelId] = useState<string | undefined>();
+  const copySerial = useRef(0);
+
+  useEffect(() => {
+    setHiddenPanelIds([]);
+    setCopiedPanels([]);
+    setMaximizedPanelId(undefined);
+    copySerial.current = 0;
+  }, [activeChartTabId]);
 
   const modeOptions = useMemo(() => {
     const unique = new Set<PresentationMode>([mode, ...allowedModes]);
     return [...unique];
   }, [allowedModes, mode]);
 
-  const visiblePanels = useMemo(() => {
-    if (!panels.length) {
-      return [{
+  const workingPanels = useMemo(() => {
+    const base = panels.length
+      ? panels
+      : [{
         id: "empty",
         kind: "waveform" as const,
         title: "主图",
@@ -116,10 +156,25 @@ export function ChartWorkspace({
           ? "当前为仅计算指标模式：结果只出现在下方结果表。"
           : "从左侧打开 Dataset / DerivedSignal，或运行分析生成结果图。",
       }];
+    if (!copiedPanels.length) return base;
+    const ordered = [...base];
+    for (const copy of copiedPanels) {
+      const sourceId = copy.id.replace(/__copy_\d+$/, "");
+      const at = ordered.findIndex(panel => panel.id === sourceId);
+      if (at >= 0) ordered.splice(at + 1, 0, copy);
+      else ordered.push(copy);
     }
-    const limit = chartLayout === "single" ? 1 : chartLayout === "grid" ? 4 : 2;
-    return panels.slice(0, limit);
-  }, [chartLayout, mode, panels]);
+    return ordered;
+  }, [copiedPanels, mode, panels]);
+
+  const visiblePanels = useMemo(() => {
+    const open = workingPanels.filter(panel => !hiddenPanelIds.includes(panel.id));
+    if (maximizedPanelId) {
+      const maximized = open.find(panel => panel.id === maximizedPanelId);
+      if (maximized) return [maximized];
+    }
+    return open.slice(0, panelLimit(chartLayout));
+  }, [chartLayout, hiddenPanelIds, maximizedPanelId, workingPanels]);
 
   const selection = overview.frame
     ? {
@@ -127,6 +182,33 @@ export function ChartWorkspace({
       to: analysisRange.first + analysisRange.count - 1,
     }
     : null;
+
+  const closePanel = (panelId: string) => {
+    setHiddenPanelIds(ids => (ids.includes(panelId) ? ids : [...ids, panelId]));
+    if (maximizedPanelId === panelId) setMaximizedPanelId(undefined);
+    setCopiedPanels(items => items.filter(item => item.id !== panelId));
+  };
+
+  const copyPanel = (panel: PanelSpec) => {
+    copySerial.current += 1;
+    const next = clonePanel(panel, copySerial.current);
+    setCopiedPanels(items => [...items, next]);
+    setMaximizedPanelId(undefined);
+    const openCount = workingPanels.filter(item => !hiddenPanelIds.includes(item.id)).length + 1;
+    if (openCount > 2) setChartLayout("grid");
+    else if (chartLayout === "single") setChartLayout("stack");
+  };
+
+  const exportPanelImage = (panelId: string, panelTitle: string) => {
+    const canvas = document.querySelector(
+      `.chart-panel[data-panel-id="${CSS.escape(panelId)}"] canvas`,
+    ) as HTMLCanvasElement | null;
+    if (!canvas) return;
+    const link = document.createElement("a");
+    link.download = `servobuddy-${panelTitle.replace(/\s+/g, "-")}.png`;
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+  };
 
   return (
     <section className="chart-workspace" aria-label="图形工作区">
@@ -170,12 +252,34 @@ export function ChartWorkspace({
                 onClick={() => {
                   setPresentationOverride(option);
                   setChartLayout(chartLayoutForMode(option));
+                  setMaximizedPanelId(undefined);
                 }}
               >
                 {PRESENTATION_LABEL[option]}
               </button>
             ))}
           </div>
+          <div className="chart-layout-tools" role="group" aria-label="布局模板">
+            {LAYOUT_OPTIONS.map(option => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={chartLayout === option && !maximizedPanelId}
+                title={LAYOUT_LABEL[option]}
+                onClick={() => {
+                  setChartLayout(option);
+                  setMaximizedPanelId(undefined);
+                }}
+              >
+                {LAYOUT_LABEL[option]}
+              </button>
+            ))}
+          </div>
+          {maximizedPanelId ? (
+            <button type="button" onClick={() => setMaximizedPanelId(undefined)}>
+              还原分屏
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => {
@@ -189,16 +293,69 @@ export function ChartWorkspace({
         </div>
       </header>
 
-      <div className={`chart-grid layout-${chartLayout}`}>
+      <div
+        className={`chart-grid layout-${maximizedPanelId ? "single" : chartLayout}${
+          maximizedPanelId ? " is-maximized" : ""
+        }`}
+      >
         {visiblePanels.map(panel => (
           <article
             key={panel.id}
             className="chart-panel"
+            data-panel-id={panel.id}
             onClick={() => setInspectorContext("chart")}
           >
             <div className="chart-panel-head">
               <strong>{panel.title}</strong>
-              <span className="mode-pill">{PRESENTATION_LABEL[mode]}</span>
+              <div className="chart-panel-actions">
+                <span className="mode-pill">{PRESENTATION_LABEL[mode]}</span>
+                <button
+                  type="button"
+                  aria-label={`最大化 ${panel.title}`}
+                  title="最大化"
+                  onClick={event => {
+                    event.stopPropagation();
+                    setMaximizedPanelId(panel.id);
+                    setInspectorContext("chart");
+                  }}
+                >
+                  最大化
+                </button>
+                <button
+                  type="button"
+                  aria-label={`复制 ${panel.title}`}
+                  title="复制面板（仅视图，不新建分析结果）"
+                  onClick={event => {
+                    event.stopPropagation();
+                    copyPanel(panel);
+                    setInspectorContext("chart");
+                  }}
+                >
+                  复制
+                </button>
+                <button
+                  type="button"
+                  aria-label={`导出 ${panel.title}`}
+                  title="导出图片"
+                  onClick={event => {
+                    event.stopPropagation();
+                    exportPanelImage(panel.id, panel.title);
+                  }}
+                >
+                  导出
+                </button>
+                <button
+                  type="button"
+                  aria-label={`关闭 ${panel.title}`}
+                  title="关闭面板（不删除数据）"
+                  onClick={event => {
+                    event.stopPropagation();
+                    closePanel(panel.id);
+                  }}
+                >
+                  关闭
+                </button>
+              </div>
             </div>
             <div className="chart-panel-body chart-canvas-body">
               {panel.kind === "spectrogram" && panel.frames.length ? (
@@ -217,7 +374,7 @@ export function ChartWorkspace({
                   }}
                   frame={panel.frame}
                   series={panel.series}
-                  highlight={panel.id === "time" ? selection : null}
+                  highlight={panel.id === "time" || panel.id.startsWith("time__") ? selection : null}
                   axisLabel={panel.axisLabel}
                   aria-label={panel.title}
                   onCursor={index => setCursorReadout(formatCursor(index, panel))}
