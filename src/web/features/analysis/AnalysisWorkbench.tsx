@@ -346,7 +346,7 @@ export function AnalysisWorkbench() {
 
   const openDataset = useCallback(async (
     datasetId: string,
-    options?: {preserveChannels?: boolean; focusLive?: boolean},
+    options?: {preserveChannels?: boolean; focusLive?: boolean; seedChannelId?: string},
   ) => {
     const labelHint = (target: DatasetInspection) => (
       target.label || target.dataset_id.slice(0, 8)
@@ -362,33 +362,13 @@ export function AnalysisWorkbench() {
     const seq=++openSequence.current;
     const next = await inspectDataset(datasetId);
     if (seq!==openSequence.current) return;
-    setParentPreview(null);
-    // Clear observe overlays for this canvas only — result chart tabs stay open.
-    artifactSequence.current++;
-    setResultPanels([]);
-    setActiveResult(null);
-    setRawArtifact(null);
-    setGridRequested(false);
-    setOverviewMode(false);
-    // Keep chart layout stable when switching datasets — avoid single↔stack thrash.
-    setInspection(next);
-    setChannelIndex(prev => ({...prev, [datasetId]: next.channels}));
-    const existed = useWorkspaceStore.getState().chartTabs.some(
-      tab => tab.kind === "dataset" && tab.datasetId === datasetId,
-    );
-    openOrFocusDatasetTab({datasetId, label: labelHint(next)});
-    // New dataset canvas starts empty; revisiting restores its View bag.
-    if (!options?.preserveChannels && !existed) {
-      setSelectedChannelIds([]);
-      setVisibleChannelIds([]);
-    }
-    board.start(next);
-    // Do not clobber a restored per-canvas range when revisiting an open tab.
-    if (!existed) {
-      applyFullRange(next, toolId || "analysis.statistics");
-    }
-    useWorkspaceStore.setState({history:{past:[],future:[]}});
 
+    // Prefetch derived parent overlay before switching canvases — avoids empty→stack flash.
+    let nextParent: {
+      title: string;
+      frame: DisplayFrame;
+      series: WaveformSeries[];
+    } | null = null;
     const source = next.source as {
       type?: string;
       derivation?: {operation?: string; source_refs?: Array<{dataset_id: string; channel_id: string}>};
@@ -397,6 +377,7 @@ export function AnalysisWorkbench() {
       const ref = source.derivation.source_refs[0];
       try {
         const parent = await inspectDataset(ref.dataset_id);
+        if (seq!==openSequence.current) return;
         setChannelIndex(prev => ({...prev, [parent.dataset_id]: parent.channels}));
         const parentChannel = parent.channels.find(item => item.channel_id === ref.channel_id)
           || parent.channels[0];
@@ -411,16 +392,50 @@ export function AnalysisWorkbench() {
             getAuthToken(),
           );
           if (seq!==openSequence.current) return;
-          setParentPreview({
+          nextParent = {
             title: `原始 · ${parentChannel.name || parentChannel.channel_id}`,
             frame: buildFrame(parent.time_base, start, count, points.length),
             series: [{color: COLORS[0], name: parentChannel.name || parentChannel.channel_id, points}],
-          });
+          };
         }
       } catch (error) {
         setMessage(error instanceof Error ? error.message : String(error));
       }
     }
+
+    // Clear observe overlays for this canvas only — result chart tabs stay open.
+    artifactSequence.current++;
+    setResultPanels([]);
+    setActiveResult(null);
+    setRawArtifact(null);
+    setGridRequested(false);
+    setOverviewMode(false);
+    setParentPreview(nextParent);
+    // Keep chart layout stable when switching datasets — avoid single↔stack thrash.
+    setInspection(next);
+    setChannelIndex(prev => ({...prev, [datasetId]: next.channels}));
+    const existed = useWorkspaceStore.getState().chartTabs.some(
+      tab => tab.kind === "dataset" && tab.datasetId === datasetId,
+    );
+    openOrFocusDatasetTab({datasetId, label: labelHint(next)});
+    // New dataset canvas: seed visibility in one shot (no empty intermediate checkbox state).
+    if (!options?.preserveChannels && !existed) {
+      const seed = options?.seedChannelId
+        || next.channels[0]?.channel_id;
+      if (seed) {
+        setSelectedChannelIds([seed]);
+        setVisibleChannelIds([seed]);
+      } else {
+        setSelectedChannelIds([]);
+        setVisibleChannelIds([]);
+      }
+    }
+    board.start(next);
+    // Do not clobber a restored per-canvas range when revisiting an open tab.
+    if (!existed) {
+      applyFullRange(next, toolId || "analysis.statistics");
+    }
+    useWorkspaceStore.setState({history:{past:[],future:[]}});
     return next;
   }, [
     applyFullRange,
@@ -900,18 +915,26 @@ export function AnalysisWorkbench() {
       await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
       if (datasetSequence!==openSequence.current) return;
       const artifactId = String(task.artifact_id || "");
-      const view = artifactId ? await presentArtifact(artifactId) : null;
       setBottomTab("metrics");
-      // L2: processing creates a derived asset — open it for observe so Bode/FFT can follow.
-      const derivedId = view?.derivedSignalRefs?.[0];
-      if (tool?.presentation.createDerivedSignal && derivedId) {
-        await datasetsQuery.refetch();
-        const derived = await openDataset(derivedId, {focusLive: true});
-        const channelId = derived?.channels[0]?.channel_id;
-        if (channelId) setSelectedChannelIds([channelId]);
-        setMessage("派生数据已生成，可继续做 FFT / Bode 等分析");
-        return;
+      // L2 processing: skip the result-canvas hop (that was the visible flash) and
+      // open the derived observe canvas directly.
+      if (tool?.presentation.createDerivedSignal && artifactId) {
+        const raw = await readArtifactContent(artifactId);
+        if (datasetSequence!==openSequence.current) return;
+        const view = toResultView(raw);
+        if (view.analysisResultId) {
+          setArtifactByResult(prev => ({...prev, [view.analysisResultId]: artifactId}));
+        }
+        const derivedId = view.derivedSignalRefs?.[0];
+        if (derivedId) {
+          await datasetsQuery.refetch();
+          if (datasetSequence!==openSequence.current) return;
+          await openDataset(derivedId);
+          setMessage("派生数据已生成，可继续做 FFT / Bode 等分析");
+          return;
+        }
       }
+      if (artifactId) await presentArtifact(artifactId);
       setMessage("分析完成");
     },
     onError: error => {

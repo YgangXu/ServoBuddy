@@ -284,6 +284,7 @@ test("Chart Workspace exposes panel ops; layout lives in graphic inspector", () 
   assert.match(pane, /画布布局/);
   assert.match(pane, /适应窗口/);
   assert.match(pane, /requestFitView/);
+  assert.match(pane, /new Set/);
   assert.doesNotMatch(pane, /也可在画布工具条/);
 });
 

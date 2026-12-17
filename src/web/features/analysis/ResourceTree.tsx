@@ -1,5 +1,6 @@
 import {COLORS} from "@/services/api/samples";
 import type {ResourceNode} from "@/shared/types/analysis";
+import {datasetChartTabId} from "@/core/workspace/chartTabs";
 import {resolveResourceSelection, useWorkspaceStore} from "@/core/workspace/store";
 
 interface Props {
@@ -19,6 +20,7 @@ function tooltipFor(node: ResourceNode): string | undefined {
 /**
  * Channel row: checkbox = chart visibility; name click = analysis selection.
  * These must stay independent (display ≠ select ≠ analysis input roles).
+ * Checkbox state is per-dataset View bag so switching canvases does not blank siblings.
  */
 export function ResourceTree({
   tree,
@@ -30,10 +32,18 @@ export function ResourceTree({
   const selectedDatasetId = useWorkspaceStore(state => state.selectedDatasetId);
   const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
   const visibleChannelIds = useWorkspaceStore(state => state.visibleChannelIds);
+  const canvasViews = useWorkspaceStore(state => state.canvasViews);
   const selectedResultId = useWorkspaceStore(state => state.selectedResultId);
   const setSelectedResultId = useWorkspaceStore(state => state.setSelectedResultId);
   const setInspectorContext = useWorkspaceStore(state => state.setInspectorContext);
   const toggleVisibleChannel = useWorkspaceStore(state => state.toggleVisibleChannel);
+
+  const visibleForDataset = (datasetId: string) => {
+    const stored = canvasViews[datasetChartTabId(datasetId)]?.visibleChannelIds;
+    if (stored) return stored;
+    if (selectedDatasetId === datasetId) return visibleChannelIds;
+    return [] as string[];
+  };
 
   return (
     <div className="resource-tree" aria-label="数据资源树">
@@ -51,6 +61,9 @@ export function ResourceTree({
             <ul>
               {group.children.map(node => {
                 const datasetId = String(node.payload?.datasetId || node.id);
+                const datasetVisible = node.kind === "analysis_result"
+                  ? visibleChannelIds
+                  : visibleForDataset(datasetId);
                 return (
                 <li key={node.id}>
                   <div className="resource-row">
@@ -115,11 +128,12 @@ export function ResourceTree({
                   {node.children?.length ? (
                     <ul className="channel-list" aria-label="通道">
                       {node.children.map(child => {
-                        const selected = selectedChannelIds.includes(child.id);
-                        const visible = visibleChannelIds.includes(child.id);
+                        const selected = selectedDatasetId === datasetId
+                          && selectedChannelIds.includes(child.id);
+                        const visible = datasetVisible.includes(child.id);
                         const colorIndex = visible
                           ? (
-                            visibleChannelIds.indexOf(child.id)
+                            datasetVisible.indexOf(child.id)
                             + (node.kind === "derived_signal" ? 1 : 0)
                           ) % COLORS.length
                           : -1;
@@ -132,7 +146,7 @@ export function ResourceTree({
                                 aria-label={`显示 ${child.label}`}
                                 title="在数据观察图中显示/隐藏"
                                 checked={visible}
-                                onChange={() => toggleVisibleChannel(child.id)}
+                                onChange={() => toggleVisibleChannel(child.id, datasetId)}
                               />
                               <button
                                 type="button"
@@ -144,7 +158,7 @@ export function ResourceTree({
                                 ].filter(Boolean).join(" · ")}
                                 aria-label={child.label}
                                 aria-pressed={selected}
-                                aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
+                                aria-current={selected && selectedChannelIds[0] === child.id ? "true" : "false"}
                                 onClick={event => {
                                   const multi = event.metaKey || event.ctrlKey || event.shiftKey;
                                   if (onActivateChannel) {

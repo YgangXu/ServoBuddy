@@ -31,11 +31,11 @@ export function ChartPane({tool, result}: Props) {
     analysisType: result?.analysisType,
   });
 
-  const modeOptions = visiblePresentationModes([
+  const modeOptions = visiblePresentationModes([...new Set([
     ...(tool?.presentation.allowedOverrides || []),
     ...(presentationOverride ? [presentationOverride] : []),
     tool?.presentation.defaultLayout || "overlay",
-  ].filter(Boolean) as PresentationMode[]);
+  ].filter(Boolean) as PresentationMode[])]);
 
   const activeMode = (presentationOverride
     || tool?.presentation.defaultLayout

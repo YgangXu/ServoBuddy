@@ -153,7 +153,8 @@ export interface WorkspaceState {
   setSelectedDatasetId: (id?: string) => void;
   setSelectedChannelIds: (ids: string[]) => void;
   setVisibleChannelIds: (ids: string[]) => void;
-  toggleVisibleChannel: (channelId: string) => void;
+  /** Toggle observe visibility. When datasetId is set, update that object's View bag. */
+  toggleVisibleChannel: (channelId: string, datasetId?: string) => void;
   setSelectedResultId: (id?: string) => void;
   setAnalysisRange: (range: {first: number; count: number}) => void;
   setQualityPolicyMode: (mode: QualityPolicyMode) => void;
@@ -491,18 +492,31 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           },
         });
       }),
-      toggleVisibleChannel: channelId => set(state => {
-        const visibleChannelIds = state.visibleChannelIds.includes(channelId)
-          ? state.visibleChannelIds.filter(id => id !== channelId)
-          : [...state.visibleChannelIds, channelId];
-        const current = state.canvasViews[state.activeChartTabId] || emptyCanvasView();
-        return withHistory(state, {
+      toggleVisibleChannel: (channelId, datasetId) => set(state => {
+        const tabId = datasetId ? `dataset:${datasetId}` : state.activeChartTabId;
+        const existing = state.canvasViews[tabId];
+        const activeDatasetTab = state.chartTabs.find(tab => tab.id === state.activeChartTabId);
+        const editingActive = !datasetId
+          || (
+            state.selectedDatasetId === datasetId
+            && (
+              activeDatasetTab?.kind === "dataset" && activeDatasetTab.datasetId === datasetId
+              || activeDatasetTab?.kind === "live"
+            )
+          );
+        const current = existing?.visibleChannelIds
+          ?? (editingActive ? state.visibleChannelIds : []);
+        const visibleChannelIds = current.includes(channelId)
+          ? current.filter(id => id !== channelId)
+          : [...current, channelId];
+        const nextView = {
+          ...(existing || emptyCanvasView({selectedDatasetId: datasetId})),
+          selectedDatasetId: datasetId || existing?.selectedDatasetId,
           visibleChannelIds,
-          canvasViews: {
-            ...state.canvasViews,
-            [state.activeChartTabId]: {...current, visibleChannelIds},
-          },
-        });
+        };
+        const canvasViews = {...state.canvasViews, [tabId]: nextView};
+        if (!editingActive) return {canvasViews};
+        return withHistory(state, {visibleChannelIds, canvasViews});
       }),
       setSelectedResultId: selectedResultId => set(state => {
         if (state.selectedResultId === selectedResultId) return state;
