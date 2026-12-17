@@ -16,6 +16,7 @@ It must be copied verbatim from the latest user-approved source document. Do not
 
 - `AGENTS.md` — mandatory engineering instructions for AI coding agents.
 - `docs/` — the single authoritative master design document and supporting non-duplicative repository notes.
+- `contracts/` — machine-checkable contract prototypes. These are not MVP-0 business implementation.
 - `src/` — application source code.
 - `tests/` — automated tests and contract fixtures.
 
