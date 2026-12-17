@@ -166,8 +166,8 @@ test("Context-driven model separates selection, activation, and display", () => 
   assert.match(shell, /SourcePane/);
   assert.match(store, /from "\.\/inspectorModel"/);
   assert.match(store, /resolveActivation/);
-  assert.match(workbench, /focusLive/);
-  assert.match(workbench, /do not force-close result chart tabs|do not steal display/);
+  assert.match(workbench, /openOrFocusDatasetTab/);
+  assert.match(workbench, /do not force-close result chart tabs|do not steal display|Already inspecting this dataset/);
 
   // Pure activation routing — keep in sync with inspectorModel.ts
   function resolveActivation(context) {
@@ -258,12 +258,18 @@ test("React workbench mounts layout splitters", () => {
   assert.match(css, /grid-area: vnav/);
 });
 
-test("Chart Workspace exposes layout templates and panel ops", () => {
+test("Chart Workspace exposes panel ops; layout lives in graphic inspector", () => {
   const chart = readFileSync(
     path.join(root, "src/web/features/analysis/ChartWorkspace.tsx"),
     "utf8",
   );
-  assert.match(chart, /aria-label="布局模板"/);
+  const pane = readFileSync(
+    path.join(root, "src/web/features/analysis/inspector/ChartPane.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(chart, /aria-label="布局模板"/);
+  assert.doesNotMatch(chart, /适应窗口/);
+  assert.match(chart, /fitViewToken/);
   assert.match(chart, /最大化/);
   assert.match(chart, /复制面板/);
   assert.match(chart, /关闭面板（不删除数据）/);
@@ -275,6 +281,10 @@ test("Chart Workspace exposes layout templates and panel ops", () => {
   assert.match(chart, /PanelMoreMenu/);
   assert.match(chart, /另有/);
   assert.match(chart, /切换布局以显示全部/);
+  assert.match(pane, /画布布局/);
+  assert.match(pane, /适应窗口/);
+  assert.match(pane, /requestFitView/);
+  assert.doesNotMatch(pane, /也可在画布工具条/);
 });
 
 test("Workbench layout supports foldable docks and canvas-first clamps", () => {
@@ -414,6 +424,8 @@ test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
   assert.match(source, /LIVE_CHART_TAB_ID/);
   assert.match(source, /数据观察/);
   assert.match(source, /openOrFocusChartTab/);
+  assert.match(source, /openOrFocusDatasetTab/);
+  assert.match(source, /CanvasViewState/);
   assert.match(source, /closeChartTab/);
   assert.match(source, /resultId === next\.resultId/);
   assert.match(source, /tabId === LIVE_CHART_TAB_ID/);
@@ -424,21 +436,30 @@ test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
     const tab = {id: `result:${next.resultId}`, kind: "result", label: next.label, resultId: next.resultId};
     return {tabs: [...tabs, tab], activeChartTabId: tab.id};
   }
+  function openDataset(tabs, next) {
+    const existing = tabs.find(t => t.kind === "dataset" && t.datasetId === next.datasetId);
+    if (existing) return {tabs, activeChartTabId: existing.id};
+    const tab = {id: `dataset:${next.datasetId}`, kind: "dataset", label: next.label, datasetId: next.datasetId};
+    return {tabs: [...tabs.filter(t => t.id !== "live"), tab], activeChartTabId: tab.id};
+  }
   function closeTab(tabs, active, tabId) {
     if (tabId === "live") return {tabs, activeChartTabId: active};
     const next = tabs.filter(t => t.id !== tabId);
     return {
       tabs: next.length ? next : [{id: "live", kind: "live", label: "数据观察"}],
-      activeChartTabId: active === tabId ? "live" : active,
+      activeChartTabId: active === tabId ? (next[0]?.id || "live") : active,
     };
   }
   const live = [{id: "live", kind: "live", label: "数据观察"}];
-  const first = openOrFocus(live, {resultId: "r1", label: "fft"});
+  const dataset = openDataset(live, {datasetId: "d1", label: "81307"});
+  assert.equal(dataset.tabs.some(t => t.id === "live"), false);
+  assert.equal(dataset.tabs[0].kind, "dataset");
+  const first = openOrFocus(dataset.tabs, {resultId: "r1", label: "fft"});
   const again = openOrFocus(first.tabs, {resultId: "r1", label: "fft"});
   assert.equal(again.tabs.length, 2);
   assert.equal(again.activeChartTabId, first.activeChartTabId);
   const closed = closeTab(again.tabs, again.activeChartTabId, again.activeChartTabId);
-  assert.equal(closed.tabs.some(t => t.id === "live"), true);
+  assert.equal(closed.tabs.some(t => t.kind === "dataset"), true);
   assert.equal(closeTab(closed.tabs, "live", "live").tabs.length, closed.tabs.length);
 });
 

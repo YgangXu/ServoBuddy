@@ -2,7 +2,6 @@ import {MeasuredPlot, type Measurement} from "./MeasuredPlot";
 import {useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from "react";
 import {
   PRESENTATION_LABEL,
-  chartLayoutForMode,
   type ChartLayoutTemplate,
 } from "@/core/tool-runtime/presentation";
 import {WaveformHost, type WaveformHostHandle} from "@/core/visualization/WaveformHost";
@@ -16,6 +15,7 @@ import {OverviewHost} from "@/core/visualization/OverviewHost";
 import type {PresentationMode} from "@/shared/types/analysis";
 import type {DisplayFrame, WaveformSeries} from "@/services/api/samples";
 import {applyPanelOrder, moveId, reorderIds} from "@/core/workspace/panelOrder";
+import {emptyCanvasView} from "@/core/workspace/chartTabs";
 import {useWorkspaceStore} from "@/core/workspace/store";
 
 function PanelMoreMenu({
@@ -106,7 +106,6 @@ interface Props {
   title: string;
   subtitle: string;
   mode: PresentationMode;
-  allowedModes?: PresentationMode[];
   panels: PanelSpec[];
   onPanelSelect?: (id:string) => void;
   selectedPanel?: string;
@@ -122,15 +121,6 @@ interface Props {
   onSeriesSelect?: (channelId: string) => void;
   focusedChannelId?: string;
 }
-
-const LAYOUT_LABEL: Record<ChartLayoutTemplate, string> = {
-  single: "单图",
-  stack: "上下",
-  split: "左右",
-  grid: "四宫格",
-};
-
-const LAYOUT_OPTIONS: ChartLayoutTemplate[] = ["single", "stack", "split", "grid"];
 
 function nearestPoint(series: WaveformSeries, index: number) {
   if (!series.points.length) return null;
@@ -180,7 +170,6 @@ export function ChartWorkspace({
   title,
   subtitle,
   mode,
-  allowedModes = [],
   panels,
   onPanelSelect,
   selectedPanel,
@@ -194,11 +183,12 @@ export function ChartWorkspace({
 }: Props) {
   const chartLayout = useWorkspaceStore(state => state.chartLayout);
   const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
-  const setPresentationOverride = useWorkspaceStore(state => state.setPresentationOverride);
   const chartTabs = useWorkspaceStore(state => state.chartTabs);
   const activeChartTabId = useWorkspaceStore(state => state.activeChartTabId);
   const setActiveChartTab = useWorkspaceStore(state => state.setActiveChartTab);
   const closeChartTab = useWorkspaceStore(state => state.closeChartTab);
+  const patchActiveCanvasView = useWorkspaceStore(state => state.patchActiveCanvasView);
+  const fitViewToken = useWorkspaceStore(state => state.fitViewToken);
   const analysisRange = useWorkspaceStore(state => state.analysisRange);
   const setAnalysisRange = useWorkspaceStore(state => state.setAnalysisRange);
   const setInspectorContext = useWorkspaceStore(state => state.setInspectorContext);
@@ -210,31 +200,32 @@ export function ChartWorkspace({
   const [panelOrder, setPanelOrder] = useState<string[]>([]);
   const [dragOverPanelId, setDragOverPanelId] = useState<string | undefined>();
   const copySerial = useRef(0);
+  const appliedFitToken = useRef(0);
+  const skipChromePersist = useRef(true);
 
+  // Restore per-canvas chrome when switching tabs — do not wipe sibling bags.
   useEffect(() => {
-    setHiddenPanelIds([]);
+    const view = useWorkspaceStore.getState().canvasViews[activeChartTabId] || emptyCanvasView();
+    skipChromePersist.current = true;
+    setHiddenPanelIds([...view.hiddenPanelIds]);
+    setPanelOrder([...view.panelOrder]);
+    setMaximizedPanelId(view.maximizedPanelId);
     setCopiedPanels([]);
-    setMaximizedPanelId(undefined);
-    setPanelOrder([]);
     setDragOverPanelId(undefined);
     copySerial.current = 0;
   }, [activeChartTabId]);
 
-  const seriesSignature = useMemo(
-    () => panels
-      .filter(panel => panel.kind === "waveform")
-      .map(panel => panel.series.map(item => item.name || "").join("+"))
-      .join("|"),
-    [panels],
-  );
-
   useEffect(() => {
-    // Channel toggles share one plot; refit so mixed units rescale the Y axis.
-    const id = window.setTimeout(() => {
-      for (const handle of Object.values(hostRefs.current)) handle?.fit();
-    }, 0);
-    return () => window.clearTimeout(id);
-  }, [seriesSignature]);
+    if (skipChromePersist.current) {
+      skipChromePersist.current = false;
+      return;
+    }
+    patchActiveCanvasView({
+      hiddenPanelIds,
+      panelOrder,
+      maximizedPanelId,
+    });
+  }, [hiddenPanelIds, maximizedPanelId, panelOrder, patchActiveCanvasView]);
 
   useEffect(() => {
     onViewActions?.({
@@ -254,13 +245,30 @@ export function ChartWorkspace({
     });
   }, [onViewActions, rangeBounds, setAnalysisRange]);
 
-  const modeOptions = useMemo(() => {
-    // Metrics always live in the bottom dock — no separate "仅计算指标" mode.
-    const unique = new Set<PresentationMode>(
-      [mode, ...allowedModes].filter(option => option !== "metrics"),
-    );
-    return [...unique];
-  }, [allowedModes, mode]);
+  const seriesSignature = useMemo(
+    () => panels
+      .filter(panel => panel.kind === "waveform")
+      .map(panel => panel.series.map(item => item.name || "").join("+"))
+      .join("|"),
+    [panels],
+  );
+
+  useEffect(() => {
+    // Channel toggles share one plot; refit so mixed units rescale the Y axis.
+    const id = window.setTimeout(() => {
+      for (const handle of Object.values(hostRefs.current)) handle?.fit();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [seriesSignature]);
+
+  useEffect(() => {
+    if (!fitViewToken || fitViewToken === appliedFitToken.current) return;
+    appliedFitToken.current = fitViewToken;
+    const id = window.setTimeout(() => {
+      for (const handle of Object.values(hostRefs.current)) handle?.fit();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [fitViewToken]);
 
   const workingPanels = useMemo(() => {
     const base = panels.length
@@ -374,13 +382,17 @@ export function ChartWorkspace({
             <button
               type="button"
               role="tab"
-              title={tab.kind==="result" ? tab.label+" · "+tab.resultId : subtitle}
+              title={tab.kind === "result"
+                ? `${tab.label} · ${tab.resultId}`
+                : tab.kind === "dataset"
+                  ? `${tab.label} · ${tab.datasetId}`
+                  : subtitle}
               aria-selected={activeChartTabId === tab.id}
               onClick={() => setActiveChartTab(tab.id)}
             >
               {tab.label}
             </button>
-            {tab.kind === "result" ? (
+            {tab.kind === "result" || tab.kind === "dataset" ? (
               <button
                 type="button"
                 className="chart-tab-close"
@@ -395,56 +407,13 @@ export function ChartWorkspace({
       </div>
       <header className="chart-workspace-head">
         <h1 title={subtitle}>{title}</h1>
-        <div className="chart-head-actions">
-          <div className="chart-layout-tools" role="group" aria-label="展示模式">
-            {modeOptions.map(option => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={mode === option}
-                title={PRESENTATION_LABEL[option]}
-                onClick={() => {
-                  setPresentationOverride(option);
-                  setChartLayout(chartLayoutForMode(option));
-                  setMaximizedPanelId(undefined);
-                }}
-              >
-                {PRESENTATION_LABEL[option]}
-              </button>
-            ))}
-          </div>
-          <div className="chart-layout-tools" role="group" aria-label="布局模板">
-            {LAYOUT_OPTIONS.map(option => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={chartLayout === option && !maximizedPanelId}
-                title={LAYOUT_LABEL[option]}
-                onClick={() => {
-                  setChartLayout(option);
-                  setMaximizedPanelId(undefined);
-                }}
-              >
-                {LAYOUT_LABEL[option]}
-              </button>
-            ))}
-          </div>
-          {maximizedPanelId ? (
+        {maximizedPanelId ? (
+          <div className="chart-head-actions">
             <button type="button" onClick={() => setMaximizedPanelId(undefined)}>
               还原分屏
             </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => {
-              for (const panel of visiblePanels) {
-                if (panel.kind === "waveform") hostRefs.current[panel.id]?.fit();
-              }
-            }}
-          >
-            适应窗口
-          </button>
-        </div>
+          </div>
+        ) : null}
       </header>
       </div>
 

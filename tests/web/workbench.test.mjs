@@ -60,6 +60,11 @@ async function shutdown({browser, server, workspace}) {
   await rm(workspace, {recursive: true, force: true, maxRetries: 3});
 }
 
+async function setCanvasLayout(page, layout) {
+  await page.getByRole("tab", {name: "图形"}).click();
+  await page.getByLabel("画布布局").selectOption(layout);
+}
+
 async function importMotorCsv(page, {units = false} = {}) {
   await page.getByRole("button", {name: "导入数据"}).click();
   await page.getByRole("heading", {name: "导入数据"}).waitFor();
@@ -264,6 +269,7 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     assert.equal(await page.locator(".sample-table tbody tr").first().locator("td").first().innerText(),"0");
     await page.getByRole("tab",{name:"关键指标"}).click();
     await page.getByRole("tablist", {name: "分析页签"}).getByRole("tab").nth(1).waitFor();
+    await page.getByRole("tab", {name: "图形"}).click();
     await page.getByRole("button", {name: "适应窗口"}).click();
     await page.getByText("点击波形查看光标处数值").waitFor();
     assert.deepEqual(errors, []);
@@ -324,7 +330,7 @@ test("React workbench: undo and redo view layout changes", {timeout: 90000}, asy
     await page.getByLabel("分析工具库").waitFor();
 
     assert.equal(await page.getByRole("button", {name: "撤销"}).isDisabled(), true);
-    await page.getByRole("group", {name: "布局模板"}).getByRole("button", {name: "左右"}).click();
+    await setCanvasLayout(page, "split");
     assert.ok(await page.locator(".chart-grid").evaluate(node => node.classList.contains("layout-split")));
     assert.equal(await page.getByRole("button", {name: "撤销"}).isDisabled(), false);
 
@@ -353,7 +359,7 @@ test("React workbench: chart panel reorder with move buttons", {timeout: 120000}
     await importMotorCsv(page);
     await pickTool(page, "频域分析", "FFT 频谱分析");
     await clickRunAndWait(page);
-    await page.getByRole("group", {name: "布局模板"}).getByRole("button", {name: "左右"}).click();
+    await setCanvasLayout(page, "split");
     await page.locator('.chart-panel[data-panel-id="amplitude"]').waitFor();
     await page.locator('.chart-panel[data-panel-id="psd"]').waitFor();
 
@@ -390,7 +396,7 @@ test("React workbench: chart panel maximize copy close and layout templates", {t
     await clickRunAndWait(page);
     await page.locator('.chart-panel[data-panel-id="amplitude"]').waitFor();
 
-    await page.getByRole("group", {name: "布局模板"}).getByRole("button", {name: "左右"}).click();
+    await setCanvasLayout(page, "split");
     assert.ok(await page.locator(".chart-grid").evaluate(node => node.classList.contains("layout-split")));
 
     await page.getByRole("button", {name: "最大化 幅度谱"}).evaluate(node => node.click());
@@ -405,7 +411,7 @@ test("React workbench: chart panel maximize copy close and layout templates", {t
     await page.getByRole("menuitem", {name: "复制 幅度谱"}).click();
     await page.getByText("幅度谱（副本）").waitFor();
 
-    await page.getByRole("group", {name: "布局模板"}).getByRole("button", {name: "单图"}).click();
+    await setCanvasLayout(page, "single");
     await page.getByText(/另有 \d+ 个图表面板未显示/).waitFor();
     await page.getByRole("button", {name: "切换布局以显示全部"}).click();
     await page.getByText("幅度谱（副本）").waitFor();
@@ -472,8 +478,9 @@ test("React workbench: chart tabs open on successive runs and close back to live
     await pickTool(page, "频域分析", "FFT 频谱分析");
     await clickRunAndWait(page);
     const tabs = page.getByRole("tablist", {name: "分析页签"}).getByRole("tab");
-    assert.ok(await tabs.count() >= 3); // live + statistics + fft
-    await page.getByRole("tab", {name: "数据观察"}).click();
+    assert.ok(await tabs.count() >= 3); // dataset canvas + statistics + fft
+    // Dataset / observe canvas (live placeholder is dropped once a dataset opens).
+    await tabs.first().click();
     assert.equal(await page.getByRole("button", {name: "仅计算指标"}).count(), 0);
     await page.getByLabel("结果检查器").waitFor();
     await page.getByLabel("分析页签").getByRole("button", {name: /关闭/}).first().click();

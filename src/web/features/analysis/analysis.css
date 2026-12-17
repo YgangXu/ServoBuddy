@@ -1194,6 +1194,12 @@ button.linkish:hover {
 }
 .series-legend-item.is-focused {color:#075ebd;font-weight:600}
 .workbench-shell .inspector-stack,.workbench-shell .parameter-form {align-content:start;gap:9px}
+.context-inspector .chart-layout-tools {display:flex;flex-wrap:wrap;gap:4px}
+.context-inspector .chart-layout-tools button {
+  border:1px solid var(--sb-line);background:#fff;border-radius:4px;padding:3px 8px;font-size:12px;cursor:pointer
+}
+.context-inspector .chart-layout-tools button[aria-pressed=true] {background:#e8f2ff;color:#0968c6;border-color:#c5ddf8}
+.context-inspector .inspector-stack>section>button {margin-top:6px}
 .workbench-shell .context-inspector .muted {margin:5px 0;overflow-wrap:anywhere}
 .workbench-shell .context-inspector .analysis-target {
   margin:0 0 8px;padding:8px 10px;border-radius:6px;background:#eef6ff;color:#0b4f9c;

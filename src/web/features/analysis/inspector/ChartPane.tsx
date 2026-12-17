@@ -4,8 +4,13 @@ import {
   type ChartLayoutTemplate,
 } from "@/core/workspace/inspectorModel";
 import {useWorkspaceStore} from "@/core/workspace/store";
+import {
+  PRESENTATION_LABEL,
+  chartLayoutForMode,
+  visiblePresentationModes,
+} from "@/core/tool-runtime/presentation";
 import type {ToolDefinition} from "@/core/tool-runtime/registry";
-import type {AnalysisResultView} from "@/shared/types/analysis";
+import type {AnalysisResultView, PresentationMode} from "@/shared/types/analysis";
 
 interface Props {
   tool?: ToolDefinition;
@@ -16,12 +21,25 @@ interface Props {
 export function ChartPane({tool, result}: Props) {
   const chartLayout = useWorkspaceStore(state => state.chartLayout);
   const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
+  const presentationOverride = useWorkspaceStore(state => state.presentationOverride);
+  const setPresentationOverride = useWorkspaceStore(state => state.setPresentationOverride);
+  const requestFitView = useWorkspaceStore(state => state.requestFitView);
   const spectralColumn = useWorkspaceStore(state => state.spectralColumn);
   const setSpectralColumn = useWorkspaceStore(state => state.setSpectralColumn);
   const showSpectrum = chartPaneShowsSpectrum({
     chartType: tool?.presentation.chartType,
     analysisType: result?.analysisType,
   });
+
+  const modeOptions = visiblePresentationModes([
+    ...(tool?.presentation.allowedOverrides || []),
+    ...(presentationOverride ? [presentationOverride] : []),
+    tool?.presentation.defaultLayout || "overlay",
+  ].filter(Boolean) as PresentationMode[]);
+
+  const activeMode = (presentationOverride
+    || tool?.presentation.defaultLayout
+    || "overlay") as PresentationMode;
 
   return (
     <>
@@ -39,8 +57,31 @@ export function ChartPane({tool, result}: Props) {
             ))}
           </select>
         </label>
-        <p className="muted">也可在画布工具条切换布局与适应窗口。</p>
+        <button type="button" onClick={() => requestFitView()}>
+          适应窗口
+        </button>
       </section>
+      {modeOptions.length ? (
+        <section>
+          <h3>展示模式</h3>
+          <div className="chart-layout-tools" role="group" aria-label="展示模式">
+            {modeOptions.map(option => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={activeMode === option}
+                title={PRESENTATION_LABEL[option]}
+                onClick={() => {
+                  setPresentationOverride(option);
+                  setChartLayout(chartLayoutForMode(option));
+                }}
+              >
+                {PRESENTATION_LABEL[option]}
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {showSpectrum ? (
         <section>
           <h3>频谱显示</h3>

@@ -19,7 +19,7 @@ export const PRESENTATION_LABEL: Record<PresentationMode, string> = {
   metrics: "指标栏",
 };
 
-/** Modes exposed in the canvas toolbar (metrics stay in the bottom dock). */
+/** Modes exposed in the graphic inspector (metrics stay in the bottom dock). */
 export function visiblePresentationModes(modes: PresentationMode[]): PresentationMode[] {
   return modes.filter(mode => mode !== "metrics");
 }

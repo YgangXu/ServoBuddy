@@ -233,6 +233,8 @@ export function AnalysisWorkbench() {
   const setSelectedChannelIds = useWorkspaceStore(state => state.setSelectedChannelIds);
   const setSelectedResultId = useWorkspaceStore(state => state.setSelectedResultId);
   const openOrFocusChartTab = useWorkspaceStore(state => state.openOrFocusChartTab);
+  const openOrFocusDatasetTab = useWorkspaceStore(state => state.openOrFocusDatasetTab);
+  const chartTabs = useWorkspaceStore(state => state.chartTabs);
   const activeChartTabId = useWorkspaceStore(state => state.activeChartTabId);
   const setAnalysisRange = useWorkspaceStore(state => state.setAnalysisRange);
   const setBottomTab = useWorkspaceStore(state => state.setBottomTab);
@@ -302,7 +304,9 @@ export function AnalysisWorkbench() {
   const [overviewMode,setOverviewMode] = useState(true);
   const setActiveTab = useWorkspaceStore(state=>state.setActiveChartTab);
   const setInspector = useWorkspaceStore(state=>state.setInspectorContext);
-  const live = activeChartTabId===LIVE_CHART_TAB_ID;
+  const activeTabKind = chartTabs.find(tab => tab.id === activeChartTabId)?.kind || "live";
+  /** Observe canvas (dataset / empty live) vs analysis-result canvas. */
+  const live = activeTabKind !== "result";
   const [gridRequested,setGridRequested] = useState(false);
   const setDockCollapsed=useWorkspaceStore(state=>state.setDockCollapsed);
   const boardVisible = gridRequested && live && !!inspection && !parentPreview;
@@ -344,41 +348,45 @@ export function AnalysisWorkbench() {
     datasetId: string,
     options?: {preserveChannels?: boolean; focusLive?: boolean},
   ) => {
-    // Selection of an already-open dataset updates selection only — do not steal display.
+    const labelHint = (target: DatasetInspection) => (
+      target.label || target.dataset_id.slice(0, 8)
+    );
+    // Already inspecting this dataset — focus its canvas; keep sibling tab state.
     if (
       selectedDatasetId === datasetId
       && inspection?.dataset_id === datasetId
     ) {
-      if (options?.focusLive) setActiveTab(LIVE_CHART_TAB_ID);
+      openOrFocusDatasetTab({datasetId, label: labelHint(inspection)});
       return inspection;
     }
     const seq=++openSequence.current;
     const next = await inspectDataset(datasetId);
     if (seq!==openSequence.current) return;
     setParentPreview(null);
-    // Display vs selection: only clear live overlays when focusing the live tab.
-    // Open result chart tabs stay in the workspace.
-    const onLive = useWorkspaceStore.getState().activeChartTabId === LIVE_CHART_TAB_ID
-      || Boolean(options?.focusLive);
-    if (onLive) {
-      artifactSequence.current++;
-      setResultPanels([]);
-      setActiveResult(null);
-      setRawArtifact(null);
-      setActiveTab(LIVE_CHART_TAB_ID);
-    }
+    // Clear observe overlays for this canvas only — result chart tabs stay open.
+    artifactSequence.current++;
+    setResultPanels([]);
+    setActiveResult(null);
+    setRawArtifact(null);
     setGridRequested(false);
     setOverviewMode(false);
     // Keep chart layout stable when switching datasets — avoid single↔stack thrash.
     setInspection(next);
     setChannelIndex(prev => ({...prev, [datasetId]: next.channels}));
-    setSelectedDatasetId(datasetId);
-    if (!options?.preserveChannels) {
+    const existed = useWorkspaceStore.getState().chartTabs.some(
+      tab => tab.kind === "dataset" && tab.datasetId === datasetId,
+    );
+    openOrFocusDatasetTab({datasetId, label: labelHint(next)});
+    // New dataset canvas starts empty; revisiting restores its View bag.
+    if (!options?.preserveChannels && !existed) {
       setSelectedChannelIds([]);
       setVisibleChannelIds([]);
     }
     board.start(next);
-    applyFullRange(next, toolId || "analysis.statistics");
+    // Do not clobber a restored per-canvas range when revisiting an open tab.
+    if (!existed) {
+      applyFullRange(next, toolId || "analysis.statistics");
+    }
     useWorkspaceStore.setState({history:{past:[],future:[]}});
 
     const source = next.source as {
@@ -417,12 +425,11 @@ export function AnalysisWorkbench() {
   }, [
     applyFullRange,
     inspection,
+    openOrFocusDatasetTab,
     selectedDatasetId,
-    setActiveTab,
     setMessage,
     setSelectedChannelIds,
     setVisibleChannelIds,
-    setSelectedDatasetId,
     toolId,
   ]);
 
@@ -511,9 +518,9 @@ export function AnalysisWorkbench() {
     if (!selectedResultId) return;
     const artifactId = artifactByResult[selectedResultId];
     if (!artifactId || presentedArtifactId.current === artifactId) return;
-    // On live tab: only auto-present a *new* result (no chart tab yet).
-    // Residual selectedResultId while browsing live must not steal the canvas.
-    if (activeChartTabId === LIVE_CHART_TAB_ID) {
+    // On observe canvases: only auto-present a *new* result (no chart tab yet).
+    // Residual selectedResultId while browsing datasets must not steal the canvas.
+    if (live) {
       const hasTab = useWorkspaceStore.getState().chartTabs.some(
         tab => tab.kind === "result" && tab.resultId === selectedResultId,
       );
@@ -525,20 +532,33 @@ export function AnalysisWorkbench() {
     setRawArtifact(null);
     void presentArtifact(artifactId,selectedResultId)
       .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
-  }, [selectedResultId, artifactByResult, presentArtifact, setMessage, activeChartTabId]);
+  }, [selectedResultId, artifactByResult, presentArtifact, setMessage, activeChartTabId, live]);
 
-  // Switching to the live tab clears live overlays only — chart tabs remain.
+  // Switching to an observe canvas clears result overlays only — result tabs remain.
   useEffect(() => {
-    if (activeChartTabId !== LIVE_CHART_TAB_ID) return;
+    if (!live) return;
     setResultPanels([]);
     setActiveResult(null);
     setRawArtifact(null);
     presentedArtifactId.current = null;
-  }, [activeChartTabId]);
+  }, [activeChartTabId, live]);
+
+  // When a dataset canvas is focused, load its inspection without wiping sibling Views.
+  useEffect(() => {
+    const tab = chartTabs.find(item => item.id === activeChartTabId);
+    if (tab?.kind !== "dataset" || !tab.datasetId) return;
+    if (inspection?.dataset_id === tab.datasetId) return;
+    void openDataset(tab.datasetId, {preserveChannels: true});
+  }, [activeChartTabId, chartTabs, inspection?.dataset_id, openDataset]);
 
   // Observe chart draws visibleChannelIds; analysis uses selectedChannelIds.
+  // Keep the previous series on screen while refetching so channel toggles do not blank the page.
   useEffect(() => {
-    if (!inspection || !visibleChannelIds.length) {
+    // Tab switch restores View before inspection binds — keep current plot until then.
+    if (!inspection || inspection.dataset_id !== selectedDatasetId) {
+      return;
+    }
+    if (!visibleChannelIds.length) {
       setTimeSeries([]);
       setTimeFrame(null);
       return;
@@ -554,8 +574,11 @@ export function AnalysisWorkbench() {
       setTimeFrame(null);
       return;
     }
-    setTimeSeries([]);
-    setTimeFrame(null);
+    // Drop unchecked traces immediately; keep remaining until refetch completes.
+    setTimeSeries(current => {
+      const kept = current.filter(item => item.channelId && plotIds.includes(item.channelId));
+      return kept.length === current.length ? current : kept;
+    });
     void (async () => {
       try {
         const series: WaveformSeries[] = [];
@@ -579,7 +602,8 @@ export function AnalysisWorkbench() {
           });
         }
         if (cancelled) return;
-        setTimeSeries(applyFocusHighlight(series, selectedChannelIds[0]));
+        const focusId = useWorkspaceStore.getState().selectedChannelIds[0];
+        setTimeSeries(applyFocusHighlight(series, focusId));
         setTimeFrame(buildFrame(inspection.time_base, start, count, series[0]?.points.length || 0));
       } catch (error) {
         if (!cancelled) {
@@ -593,12 +617,19 @@ export function AnalysisWorkbench() {
   }, [
     inspection,
     parentPreview,
+    selectedDatasetId,
     visibleChannelIds,
-    selectedChannelIds,
     setMessage,
     analysisRange.first,
     qualityPolicyMode,
   ]);
+
+  // Analysis-focus highlight only — do not refetch envelopes.
+  useEffect(() => {
+    setTimeSeries(current => (
+      current.length ? applyFocusHighlight(current, selectedChannelIds[0]) : current
+    ));
+  }, [selectedChannelIds]);
 
   useEffect(() => {
     if (!activeResult) {
@@ -1245,7 +1276,7 @@ export function AnalysisWorkbench() {
       <LayoutSplitters />
 
       <ChartWorkspace
-        key={inspection?.dataset_id}
+        key={activeChartTabId}
         title={boardVisible?"综合分析":datasetName || "分析画布"}
         selectedPanel={boardVisible?"board-"+board.selected:undefined}
         onPanelSelect={boardVisible?id=>{
@@ -1258,7 +1289,6 @@ export function AnalysisWorkbench() {
           ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
           : "请选择数据集"}
         mode={boardVisible?"grid":presentation}
-        allowedModes={boardVisible?["grid"]:tool?.presentation.allowedOverrides || []}
         panels={boardVisible?boardPanels:panels}
         overview={{frame: timeFrame, series: timeSeries}}
         rangeBounds={rangeBounds}
