@@ -32,7 +32,7 @@ class DisplayHistory:
             return next((sample for sample in self.samples if sample[0] == index), None)
 
 
-def display_frame(stream_id, sequence, channel_ids, samples, values_ref):
+def display_frame(stream_id, sequence, channel_ids, samples, values_ref, *, accepted=(0,)):
     """Project ?8.10 metadata plus the ?8.6 per-channel referenced summaries."""
     width = max(1, (len(samples) + POINTS_PER_CHANNEL - 1) // POINTS_PER_CHANNEL)
     quality = {"missing_count": 0, "saturated_count": 0, "clock_uncertain_count": 0}
@@ -52,7 +52,7 @@ def display_frame(stream_id, sequence, channel_ids, samples, values_ref):
         points = []
         for offset in range(0, len(samples), width):
             bucket = samples[offset:offset + width]
-            values = [row[column][0] for _, _, row in bucket if row[column][1] == 0]
+            values = [row[column][0] for _, _, row in bucket if row[column][1] in accepted]
             contiguous = bucket[-1][0] - bucket[0][0] + 1 == len(bucket)
             points.append({
                 "sample_index": bucket[0][0],

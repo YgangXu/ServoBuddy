@@ -206,6 +206,11 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     const metrics = await page.locator(".result-body").innerText();
     assert.match(metrics, /mean|rms|dominant|主频|均方根|均值|frequency|amplitude/i);
     assert.ok(await page.locator("canvas").count() > 0);
+    await page.getByLabel("起始样本").fill("100");
+    await page.getByRole("tab",{name:"原始样本"}).click();
+    await page.locator(".sample-table tbody tr").first().waitFor();
+    assert.equal(await page.locator(".sample-table tbody tr").first().locator("td").first().innerText(),"0");
+    await page.getByRole("tab",{name:"结果表"}).click();
     await page.getByRole("tablist", {name: "分析页签"}).getByRole("tab").nth(1).waitFor();
     await page.getByRole("button", {name: "适应窗口"}).click();
     await page.getByText("点击波形查看光标处数值").waitFor();

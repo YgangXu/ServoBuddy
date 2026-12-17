@@ -669,7 +669,8 @@ class AnalysisWorkbench:
         return final
 
     def _preview(self, result_id, source, rows):
-        frame, channels = display_frame(result_id, 0, (source["channel_id"],), rows, None)
+        frame, channels = display_frame(result_id, 0, (source["channel_id"],), rows, None,
+                                        accepted=source.get("quality_policy", {}).get("include_codes", [0]))
         return {"frame": frame, "channels": channels, "last_value": list(rows[-1][2][0])}
 
     def _finish(self, result_id, status, summary, series):

@@ -34,21 +34,24 @@ export function ResultInspector({pending,result, inspection, onOpenDerived}: Pro
   const dockCollapsed = useWorkspaceStore(state => state.dockCollapsed);
   const setDockCollapsed = useWorkspaceStore(state => state.setDockCollapsed);
   const message = useWorkspaceStore(state => state.message);
-  const analysisRange = useWorkspaceStore(state => state.analysisRange);
-  const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
+  const liveRange = useWorkspaceStore(state => state.analysisRange);
+  const primary = useWorkspaceStore(state => state.selectedChannelIds[0]);
+  const source=(result?.provenance?.sources as Array<{channel_id:string;first:number;count:number}>|undefined)?.[0];
+  const channelId=source?.channel_id || primary;
+  const first=source?.first ?? liveRange.first;
+  const countInRange=source?.count ?? liveRange.count;
   const [rows, setRows] = useState<SampleRow[]>([]);
   const [rowError, setRowError] = useState("");
   const [rowStart, setRowStart] = useState(0);
 
   useEffect(() => {
-    if (bottomTab !== "samples" || !inspection || !selectedChannelIds[0]) {
+    if (bottomTab !== "samples" || !inspection || !channelId) {
       setRows([]);
       return;
     }
     let cancelled = false;
-    const channelId = selectedChannelIds[0];
-    const start = Math.max(inspection.first, analysisRange.first + rowStart);
-    const count = Math.min(12, inspection.end-start, analysisRange.count-rowStart);
+    const start = Math.max(inspection.first, first + rowStart);
+    const count = Math.min(12, inspection.end-start, countInRange-rowStart);
     setRows([]);
     setRowError("");
     if (count<=0) return;
@@ -70,11 +73,11 @@ export function ResultInspector({pending,result, inspection, onOpenDerived}: Pro
     return () => {
       cancelled = true;
     };
-  }, [analysisRange, bottomTab, inspection, rowStart, selectedChannelIds]);
+  }, [first,countInRange,bottomTab,inspection,rowStart,channelId]);
 
   useEffect(() => {
     setRowStart(0);
-  }, [analysisRange.first, analysisRange.count, inspection?.dataset_id, selectedChannelIds[0]]);
+  }, [first, countInRange, inspection?.dataset_id, channelId]);
 
   const priority=["gain_crossover_hz","phase_margin_deg","gain_margin_db","response_bins","paired_samples",
     "pearson_r","dominant_frequency_hz","dominant_amplitude","thd_ratio","snr_db","rise_time_s","fall_time_s",
@@ -172,8 +175,8 @@ export function ResultInspector({pending,result, inspection, onOpenDerived}: Pro
             <div className="sample-table">
               <div className="sample-toolbar">
                 <button type="button" disabled={rowStart <= 0} onClick={() => setRowStart(value => Math.max(0, value - 12))}>上一页</button>
-                <button type="button" disabled={rowStart+12>=analysisRange.count} onClick={() => setRowStart(value => value + 12)}>下一页</button>
-                <span className="muted">从分析范围偏移 {rowStart}</span>
+                <button type="button" disabled={rowStart+12>=countInRange} onClick={() => setRowStart(value => value + 12)}>下一页</button>
+                <span className="muted">{inspection.channels.find(c=>c.channel_id===channelId)?.name || channelId} · 样本 {first+rowStart}</span>
               </div>
               {rowError ? <p className="error-text">{rowError}</p> : null}
               <table>

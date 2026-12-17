@@ -288,6 +288,13 @@ export function AnalysisWorkbench() {
   const selectedRaw = boardVisible ? boardRaw : rawArtifact;
   const displayed = boardVisible ? (boardRaw ? toResultView(boardRaw) : null) : activeResult;
   const importing = useRef(false);
+  const source=(selectedRaw?.sources as {dataset_id:string;channel_name:string;first:number;count:number}[]|undefined)?.[0];
+  const savedInspection=useQuery({
+    queryKey:["peer-inspection",source?.dataset_id],
+    queryFn:()=>inspectDataset(source!.dataset_id),
+    enabled:!!source && source.dataset_id!==inspection?.dataset_id,
+  });
+  const resultDataset=source && source.dataset_id!==inspection?.dataset_id ? savedInspection.data : inspection;
   const openSequence = useRef(0);
   const artifactSequence = useRef(0);
   const datasetsQuery = useQuery({
@@ -387,11 +394,12 @@ export function AnalysisWorkbench() {
   }, [runsQuery.data]);
 
   const presentedArtifactId = useRef<string | null>(null);
-  const presentArtifact = useCallback(async (artifactId: string, {force = false} = {}) => {
-    if (!force && presentedArtifactId.current === artifactId) return;
+  const presentArtifact = useCallback(async (artifactId: string, requestedResult?:string) => {
+    if (presentedArtifactId.current === artifactId) return;
     const sequence=++artifactSequence.current;
     const raw = await readArtifactContent(artifactId);
     if (sequence!==artifactSequence.current) return;
+    if (requestedResult && useWorkspaceStore.getState().selectedResultId!==requestedResult) return;
     setResultPanels([]);
     const view = toResultView(raw);
     if (["compare","transform"].includes(view.analysisType)) setChartLayout("stack");
@@ -407,17 +415,14 @@ export function AnalysisWorkbench() {
   }, [openOrFocusChartTab,setChartLayout]);
 
   useEffect(() => {
-    if (!selectedResultId) {
-      artifactSequence.current++;
-      return;
-    }
+    if (!selectedResultId) return;
     const artifactId = artifactByResult[selectedResultId];
     if (!artifactId || presentedArtifactId.current === artifactId) return;
     presentedArtifactId.current=null;
     setResultPanels([]);
     setActiveResult(null);
     setRawArtifact(null);
-    void presentArtifact(artifactId)
+    void presentArtifact(artifactId,selectedResultId)
       .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
   }, [selectedResultId, artifactByResult, presentArtifact, setMessage]);
 
@@ -512,8 +517,9 @@ export function AnalysisWorkbench() {
           const axis = Number.isFinite(spacing) && spacing > 0
             ? (index: number) => `${(index * spacing).toPrecision(4)} Hz`
             : undefined;
-          const amplitude = columnSeries(bins, 1, COLORS[1], "amplitude");
-          const second = columnSeries(bins, activeResult.parameters?.view==="psd" ? 2 : spectralColumn, COLORS[2], `col${spectralColumn}`);
+          const seriesUnits = (rawArtifact?.metrics as {series_units?:string[]})?.series_units;
+          const amplitude = columnSeries(bins, 1, COLORS[1], "amplitude "+(seriesUnits?.[1] || ""));
+          const second = columnSeries(bins, activeResult.parameters?.view==="psd" ? 2 : spectralColumn, COLORS[2], seriesUnits?.[activeResult.parameters?.view==="psd"?2:spectralColumn] || "频谱");
           const secondTitle = activeResult.parameters?.view==="psd" ? "功率谱密度" : spectralColumn === 3 ? "幅值谱密度"
             : spectralColumn === 4 ? "相位" : "功率谱密度";
           const spectra:PanelSpec[] = [
@@ -542,7 +548,7 @@ export function AnalysisWorkbench() {
           setResultPanels([{
             id: "result",
             kind: "waveform",
-            title: `${activeResult.analysisType} 结果`,
+            title: `${activeResult.analysisType} · 滞后（样本）`,
             frame: plotted.frame,
             series: plotted.series,
             axisLabel: index => String(Number(bins[0][0])+Math.round(index))+" 样本",
@@ -675,14 +681,16 @@ export function AnalysisWorkbench() {
     mutationFn: async () => {
       if (!projectId) throw new Error("未找到项目");
       const body = await buildRunBody();
-      return createAnalysisRun(projectId, body);
+      const datasetSequence=openSequence.current;
+      return {task:await createAnalysisRun(projectId, body),datasetSequence};
     },
     onMutate: () => {
       setMessage("分析运行中…");
     },
-    onSuccess: async task => {
+    onSuccess: async ({task,datasetSequence}) => {
       await queryClient.invalidateQueries({queryKey: ["datasets"]});
       await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
+      if (datasetSequence!==openSequence.current) return;
       const artifactId = String(task.artifact_id || "");
       if (artifactId) await presentArtifact(artifactId);
       setBottomTab("results");
@@ -995,7 +1003,7 @@ export function AnalysisWorkbench() {
           board.select(Number(id.slice(6)));
           setBottomTab("results");
         }:undefined}
-        subtitle={inspection
+        subtitle={!live && source ? (resultDataset?.label || source.dataset_id.slice(0,8))+" · "+source.channel_name+" · 样本 "+source.first+"–"+(source.first+source.count-1) : inspection
           ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
           : "请选择数据集"}
         mode={boardVisible?"grid":presentation}
@@ -1019,7 +1027,7 @@ export function AnalysisWorkbench() {
       <ResultInspector
         pending={boardVisible && board.dirty[board.selected]}
         result={displayed}
-        inspection={inspection}
+        inspection={resultDataset}
         onOpenDerived={id => void openDataset(id)}
       />
     </main>

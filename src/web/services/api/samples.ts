@@ -47,7 +47,9 @@ export async function fetchSamplesBinary(
     const problem = await response.json().catch(() => ({} as {error?: {message?: string}}));
     throw new Error(problem.error?.message || `读取样本失败 (${response.status})`);
   }
-  return response.arrayBuffer();
+  const buffer=await response.arrayBuffer();
+  if (buffer.byteLength!==sampleCount*5) throw new Error("样本长度与请求范围不一致");
+  return buffer;
 }
 
 export async function fetchEnvelope(
@@ -187,7 +189,7 @@ export async function fetchSampleRows(
     rows.push({
       index,
       time_ns: timeBase.t0_ns + index * timeBase.period_ns,
-      value: quality === 0 ? view.getFloat32(offset, true) : null,
+      value: quality === 0 || quality === 2 ? view.getFloat32(offset, true) : null,
       quality,
     });
   }

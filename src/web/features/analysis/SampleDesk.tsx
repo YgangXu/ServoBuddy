@@ -24,8 +24,8 @@ export function measuredPanel(raw:Artifact, mode:Measurement["mode"]):PanelSpec 
 export function previewPanel(raw:Artifact,index=0):PanelSpec | undefined {
   const preview = (raw.previews as Preview[] | undefined)?.[index];
   if (!preview?.channels?.length) return;
-  const source = (raw.sources as Source[])[index];
-  const name=source?.channel_name || source?.channel_id || "派生信号";
+  const source = index===1 && raw.tool==="transform" ? (raw.metrics as {derived?:Source}).derived : (raw.sources as Source[])[index];
+  const name=(source?.channel_name || source?.channel_id || "派生信号")+(source?.unit?" ("+source.unit+")":"");
   return {id:index?"comparison":"time",kind:"waveform",title:(index?"对照 · ":"时域 · ")+name,
     frame:preview.frame,series:preview.channels.map(c=>({...c,color:index?"#d36918":"#097fe2",name}))};
 }
@@ -145,8 +145,9 @@ export function useAnalysisBoard(inspection:DatasetInspection|null,projectId?:st
     if (i===1) {
       const rows=raw.bins as number[][];
       const column=config.psd?2:1;
+      const unit=(raw.metrics as {series_units?:string[]}).series_units?.[column];
       const points=rows.map((row,index)=>({sample_index:index,min:row[column],max:row[column]}));
-      return {id,kind:"waveform",title:(config.psd?"PSD 功率谱密度":name)+suffix,
+      return {id,kind:"waveform",title:(config.psd?"PSD 功率谱密度":name)+(unit?" ("+unit+")":"")+suffix,
         frame:{first_sample_index:0,last_sample_index:rows.length-1,time_start_ns:0,time_end_ns:rows.length-1,
           decimation:{method:"series",source_samples:rows.length,display_points:rows.length}},
         series:[{name:config.psd?"PSD":"幅值",color:"#9048d4",points}],
