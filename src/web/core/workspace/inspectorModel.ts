@@ -144,10 +144,19 @@ export function buildProvenanceChain(args: {
   const inputs = derivation?.source_refs?.length
     ? derivation.source_refs.map(ref => ref.channel_name || "上游通道").join(" · ")
     : "见父数据集";
+  const PARAM_LABEL: Record<string, string> = {
+    cutoff_hz: "截止频率",
+    order: "阶数",
+    family: "滤波器族",
+    kind: "类型",
+    method: "方法",
+    initial: "初值",
+  };
   const params = derivation?.parameters
     ? Object.entries(derivation.parameters)
-      .slice(0, 4)
-      .map(([key, value]) => `${key}=${String(value)}`)
+      .filter(([, value]) => value !== undefined && value !== null && value !== "")
+      .slice(0, 5)
+      .map(([key, value]) => `${PARAM_LABEL[key] || key}=${String(value)}`)
       .join(" · ")
     : "参数已冻结于派生记录";
   const output = args.outputLabel + (args.rateHz ? ` · ${args.rateHz} Hz` : "");

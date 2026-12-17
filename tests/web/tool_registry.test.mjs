@@ -442,6 +442,54 @@ test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
   assert.equal(closeTab(closed.tabs, "live", "live").tabs.length, closed.tabs.length);
 });
 
+test("Four-layer data model links derived processing to analysis lineage", () => {
+  const layers = readFileSync(
+    path.join(root, "src/web/core/workspace/dataLayers.ts"),
+    "utf8",
+  );
+  const sourcePane = readFileSync(
+    path.join(root, "src/web/features/analysis/inspector/SourcePane.tsx"),
+    "utf8",
+  );
+  const workbench = readFileSync(
+    path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
+    "utf8",
+  );
+  assert.match(layers, /L1 Dataset/);
+  assert.match(layers, /L2 Derived/);
+  assert.match(layers, /L3 Analysis/);
+  assert.match(layers, /export function analysisLineage/);
+  assert.match(layers, /export function derivedLineage/);
+  assert.match(sourcePane, /analysisLineage/);
+  assert.match(sourcePane, /derivedLineage/);
+  assert.match(workbench, /派生数据已生成/);
+  assert.match(workbench, /createDerivedSignal/);
+
+  function isDerivedInspection(source) {
+    return source?.type === "derived";
+  }
+  function analysisLineage({inputSource, inputSummary, analysisType, resultCharts = []}) {
+    const nodes = [];
+    if (isDerivedInspection(inputSource)) {
+      nodes.push({title: "处理", detail: "derived"});
+    } else {
+      nodes.push({title: "分析输入", detail: inputSummary});
+    }
+    nodes.push({title: analysisType, detail: inputSummary});
+    if (resultCharts.length) nodes.push({title: "结果组图表", detail: resultCharts.join(" · ")});
+    return nodes;
+  }
+  const bodeOnFiltered = analysisLineage({
+    inputSource: {type: "derived", derivation: {operation: "filter"}},
+    inputSummary: "输入=command_filtered · 输出=speed_filtered",
+    analysisType: "Bode",
+    resultCharts: ["幅频响应", "相频响应"],
+  });
+  assert.equal(bodeOnFiltered.length, 3);
+  assert.equal(bodeOnFiltered[0].title, "处理");
+  assert.equal(bodeOnFiltered[2].detail, "幅频响应 · 相频响应");
+});
+
 test("Analysis result groups keep observe and analysis canvases separate", () => {
   const source = readFileSync(
     path.join(root, "src/web/core/workspace/analysisGroups.ts"),

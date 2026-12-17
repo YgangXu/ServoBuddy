@@ -459,11 +459,11 @@ export function AnalysisWorkbench() {
 
   const presentedArtifactId = useRef<string | null>(null);
   const presentArtifact = useCallback(async (artifactId: string, requestedResult?:string) => {
-    if (presentedArtifactId.current === artifactId) return;
+    if (presentedArtifactId.current === artifactId) return null;
     const sequence=++artifactSequence.current;
     const raw = await readArtifactContent(artifactId);
-    if (sequence!==artifactSequence.current) return;
-    if (requestedResult && useWorkspaceStore.getState().selectedResultId!==requestedResult) return;
+    if (sequence!==artifactSequence.current) return null;
+    if (requestedResult && useWorkspaceStore.getState().selectedResultId!==requestedResult) return null;
     setResultPanels([]);
     const view = toResultView(raw);
     const sources = (raw.sources as Array<{channel_name?: string; channel_id?: string}> | undefined) || [];
@@ -494,6 +494,7 @@ export function AnalysisWorkbench() {
         }),
       });
     }
+    return view;
   }, [openOrFocusChartTab, setChartLayout]);
 
   useEffect(() => {
@@ -834,10 +835,17 @@ export function AnalysisWorkbench() {
       await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
       if (datasetSequence!==openSequence.current) return;
       const artifactId = String(task.artifact_id || "");
-      if (artifactId) await presentArtifact(artifactId);
+      const view = artifactId ? await presentArtifact(artifactId) : null;
       setBottomTab("metrics");
-      if (tool?.presentation.createDerivedSignal) {
+      // L2: processing creates a derived asset — open it for observe so Bode/FFT can follow.
+      const derivedId = view?.derivedSignalRefs?.[0];
+      if (tool?.presentation.createDerivedSignal && derivedId) {
         await datasetsQuery.refetch();
+        const derived = await openDataset(derivedId, {focusLive: true});
+        const channelId = derived?.channels[0]?.channel_id;
+        if (channelId) setSelectedChannelIds([channelId]);
+        setMessage("派生数据已生成，可继续做 FFT / Bode 等分析");
+        return;
       }
       setMessage("分析完成");
     },
