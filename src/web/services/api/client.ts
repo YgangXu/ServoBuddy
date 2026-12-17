@@ -11,6 +11,13 @@ export class ApiError extends Error {
 
 let authToken = "";
 
+/** Published pages are not the loopback Python service. */
+export function isPublishedPreview(): boolean {
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname;
+  return host !== "127.0.0.1" && host !== "localhost" && host !== "[::1]";
+}
+
 export function setAuthToken(token: string): void {
   authToken = token;
 }
@@ -23,6 +30,9 @@ export async function apiRequest<T>(
   path: string,
   options: {method?: string; body?: unknown; headers?: Record<string, string>} = {},
 ): Promise<T> {
+  if (isPublishedPreview()) {
+    throw new ApiError("网上查看页不能导入或运行分析", 403);
+  }
   const headers: Record<string, string> = {...options.headers};
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
