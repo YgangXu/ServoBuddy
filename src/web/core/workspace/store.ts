@@ -347,10 +347,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setQualityPolicyMode: qualityPolicyMode => set({qualityPolicyMode}),
       setComparison: comparison => set({comparison}),
       setSpectralColumn: spectralColumn => set(state => withHistory(state, {spectralColumn})),
+      // Notices live in the bottom 运行消息 panel (not the top run-row). Callers that
+      // should surface the tab (delete/import) pass focusMessages via setBottomTab.
       setMessage: message => set(state => (
-        message
-          ? {message, bottomTab: "messages" as const, dockCollapsed: false}
-          : {message}
+        message ? {message, dockCollapsed: false} : {message}
       )),
       undo: () => {
         const state = get();

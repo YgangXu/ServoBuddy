@@ -1126,7 +1126,10 @@ export function AnalysisWorkbench() {
         open={importOpen}
         projectId={projectId}
         onClose={() => setImportOpen(false)}
-        onMessage={setMessage}
+        onMessage={text => {
+          if (text) setBottomTab("messages");
+          setMessage(text);
+        }}
         onImported={(datasetId, notice) => {
           importing.current=true;
           void (async () => {
@@ -1134,8 +1137,12 @@ export function AnalysisWorkbench() {
             await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
             const next=await openDataset(datasetId);
             if (!next) return;
+            setBottomTab("messages");
             setMessage(notice);
-          })().catch(error=>setMessage(String(error))).finally(()=>{importing.current=false;});
+          })().catch(error => {
+            setBottomTab("messages");
+            setMessage(String(error));
+          }).finally(()=>{importing.current=false;});
         }}
       />
 
@@ -1188,9 +1195,13 @@ export function AnalysisWorkbench() {
                         setVisibleChannelIds([]);
                       }
                       await queryClient.invalidateQueries({queryKey: ["datasets"]});
+                      setBottomTab("messages");
                       setMessage(kind === "derived_signal" ? "派生信号已删除" : "数据集已删除");
                     })
-                    .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
+                    .catch(error => {
+                      setBottomTab("messages");
+                      setMessage(error instanceof Error ? error.message : String(error));
+                    });
                 }}
               />
             ) : (
@@ -1217,9 +1228,13 @@ export function AnalysisWorkbench() {
                       }
                       await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
                       await queryClient.invalidateQueries({queryKey: ["datasets"]});
+                      setBottomTab("messages");
                       setMessage("分析结果已删除");
                     })
-                    .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
+                    .catch(error => {
+                      setBottomTab("messages");
+                      setMessage(error instanceof Error ? error.message : String(error));
+                    });
                 }}
               />
             )}

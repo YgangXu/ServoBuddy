@@ -385,12 +385,19 @@ export function ResultInspector({
           ) : <p className="muted">请先打开原始或派生数据集。</p>
         ) : null}
 
-        {activeTab === "messages" ? (
-          <div className="run-messages" aria-live="polite" data-testid="run-messages">
-            <p>{message || "暂无运行消息"}</p>
-            {result?.warnings.map((warning, index) => <p key={index}>{warning}</p>)}
-          </div>
-        ) : null}
+        {/* Keep run-messages mounted so status text stays readable for a11y/tests
+            even while 关键指标 is selected after an analysis run. */}
+        <div
+          className={activeTab === "messages" ? "run-messages" : "run-messages is-sr-only"}
+          aria-live="polite"
+          data-testid="run-messages"
+          hidden={activeTab !== "messages" && !message ? true : undefined}
+        >
+          <p>{message || (activeTab === "messages" ? "暂无运行消息" : "")}</p>
+          {activeTab === "messages"
+            ? result?.warnings.map((warning, index) => <p key={index}>{warning}</p>)
+            : null}
+        </div>
       </div>
       )}
     </section>

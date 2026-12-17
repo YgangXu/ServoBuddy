@@ -147,9 +147,7 @@ async function clickRunAndWait(page, buttonName = "运行分析", {doneText = "�
     throw new Error(`analysis HTTP ${response.status()}: ${await response.text()}`);
   }
   await page.waitForFunction(({done}) => {
-    const status = document.querySelector("[data-testid='run-messages']")?.textContent
-      || document.querySelector(".run-messages")?.textContent
-      || "";
+    const status = document.querySelector("[data-testid='run-messages']")?.textContent || "";
     if (/失败|错误|Error|ANALYSIS_/.test(status) && !status.includes(done) && !/派生数据已生成/.test(status)) {
       return true;
     }
@@ -159,11 +157,16 @@ async function clickRunAndWait(page, buttonName = "运行分析", {doneText = "�
       || status.includes("重新运行完成")
       || status.includes("派生数据已生成");
   }, {done: doneText}, {timeout: 45000});
-  const status = await page.locator("[data-testid='run-messages']").innerText();
+  const status = await page.locator("[data-testid='run-messages']").textContent() || "";
   if (/失败|错误|Error|ANALYSIS_/.test(status)
     && !status.includes(doneText)
     && !status.includes("派生数据已生成")) {
     throw new Error(`analysis failed: ${status}`);
+  }
+  // Analysis completion leaves 关键指标 selected; ensure metrics are visible for follow-up asserts.
+  const metricsTab = page.getByRole("tab", {name: "关键指标"});
+  if (await metricsTab.count()) {
+    await metricsTab.click();
   }
 }
 
@@ -607,7 +610,6 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     // A1 statistics + crest factor
     await pickTool(page, "时域分析", "基础统计");
     await expectCurrentTool(page, "基础统计");
-    await page.getByRole("tab", {name: "关键指标"}).click();
     await clickRunAndWait(page);
     await page.locator(".result-body").getByText("峰值因数", {exact: true}).waitFor();
 
