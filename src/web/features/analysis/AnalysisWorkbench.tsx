@@ -9,7 +9,11 @@ import {ContextInspector} from "./ContextInspector";
 import {ImportWizard} from "@/features/data-import/ImportWizard";
 import {TaskCenter} from "@/features/tasks/TaskCenter";
 import {ensureCatalogLoaded, getTool} from "@/core/tool-runtime/registry";
+import {executeTool} from "@/core/tool-runtime/execution";
+import {formatToolError} from "@/core/tool-runtime/errors";
 import {defaultValues, validateClient} from "@/core/tool-runtime/schema";
+import {useCanvasController} from "./hooks/useCanvasController";
+import {nextChannelSelection} from "./hooks/useChannelSelection";
 import {
   COLLAPSED_RAIL,
   resolvePresentation,
@@ -176,10 +180,18 @@ function outputDomainForTool(tool: ReturnType<typeof getTool>): "time" | "freque
 
 function needsComparison(tool: ReturnType<typeof getTool>, draft: Record<string, unknown>): boolean {
   if (!tool) return false;
+  if (tool.capabilities?.requiresSecondChannel) return true;
   if (tool.backendTool === "compare") return true;
   if (tool.backendTool === "correlation" && draft.mode === "cross") return true;
   if (tool.operation && ["add", "subtract", "multiply", "divide"].includes(tool.operation)) return true;
   return false;
+}
+
+function isClientTool(tool: ReturnType<typeof getTool>): boolean {
+  if (!tool) return false;
+  return tool.execution?.mode === "client"
+    || tool.input.resource === "none"
+    || tool.category === "engineering";
 }
 
 async function resolveComparison(
@@ -301,16 +313,23 @@ export function AnalysisWorkbench() {
   const projectId = projectsQuery.data?.[0]?.id;
 
   const board = useAnalysisBoard(inspection,projectId);
-  const [overviewMode,setOverviewMode] = useState(true);
   const setActiveTab = useWorkspaceStore(state=>state.setActiveChartTab);
   const setInspector = useWorkspaceStore(state=>state.setInspectorContext);
   const activeTabKind = chartTabs.find(tab => tab.id === activeChartTabId)?.kind || "live";
   /** Observe canvas (dataset / empty live) vs analysis-result canvas. */
   const live = activeTabKind !== "result";
-  const [gridRequested,setGridRequested] = useState(false);
   const setDockCollapsed=useWorkspaceStore(state=>state.setDockCollapsed);
-  const boardVisible = gridRequested && live && !!inspection && !parentPreview;
-  const composite = boardVisible && overviewMode;
+  const {
+    boardVisible,
+    composite,
+    exitComposite,
+    demoteToBoard,
+    enterComposite,
+  } = useCanvasController({
+    live,
+    hasInspection: Boolean(inspection),
+    hasParentPreview: Boolean(parentPreview),
+  });
   const boardRaw = boardVisible && !board.dirty[board.selected] ? board.cell?.raw : undefined;
   const selectedRaw = boardVisible ? boardRaw : rawArtifact;
   const displayed = boardVisible ? (boardRaw ? toResultView(boardRaw) : null) : activeResult;
@@ -408,8 +427,7 @@ export function AnalysisWorkbench() {
     setResultPanels([]);
     setActiveResult(null);
     setRawArtifact(null);
-    setGridRequested(false);
-    setOverviewMode(false);
+    exitComposite();
     setParentPreview(nextParent);
     // Keep chart layout stable when switching datasets — avoid single↔stack thrash.
     setInspection(next);
@@ -439,6 +457,7 @@ export function AnalysisWorkbench() {
     return next;
   }, [
     applyFullRange,
+    exitComposite,
     inspection,
     openOrFocusDatasetTab,
     selectedDatasetId,
@@ -458,17 +477,7 @@ export function AnalysisWorkbench() {
     const known = new Set(next.channels.map(channel => channel.channel_id));
     if (!known.has(channelId)) return;
     const current = useWorkspaceStore.getState().selectedChannelIds.filter(id => known.has(id));
-    let selected: string[];
-    if (multi) {
-      selected = current.includes(channelId)
-        ? current.filter(id => id !== channelId)
-        : [...current, channelId];
-    } else if (current.length === 1 && current[0] === channelId) {
-      // Light-blue selected row: click again clears analysis selection.
-      selected = [];
-    } else {
-      selected = [channelId];
-    }
+    const selected = nextChannelSelection({current, channelId, multi});
     setSelectedChannelIds(selected);
     setInspector(resolveChannelSelection({
       isDerived: (next.source as {type?: string} | undefined)?.type === "derived",
@@ -838,15 +847,31 @@ export function AnalysisWorkbench() {
     )
     : "metrics";
 
+  const validationContext = useMemo(() => ({
+    rateHz: inspection?.rate_hz,
+    sampleCount: analysisRange.count,
+    maxNfft: 8192,
+  }), [analysisRange.count, inspection?.rate_hz]);
+
   const buildRunBody = useCallback(async () => {
     if (!tool) throw new Error("未选择工具");
+    if (isClientTool(tool)) {
+      const prepared = await executeTool({
+        tool,
+        toolId: tool.id,
+        values: draft,
+        context: validationContext,
+      });
+      if (!prepared.ok) throw new Error(formatToolError(prepared.error));
+      return {kind: "client" as const, prepared};
+    }
     if (!inspection) throw new Error("请先打开数据集");
     const channelId = selectedChannelIds[0];
     if (!channelId) throw new Error("请先点击选择要分析的通道");
     if (!inspection.channels.some(channel => channel.channel_id === channelId)) {
       throw new Error("请先点击选择当前数据集中的通道");
     }
-    const errors = validateClient(tool.parametersSchema, draft);
+    const errors = validateClient(tool.parametersSchema, draft, validationContext);
     if (errors.length) throw new Error(errors[0]);
 
     const draftForRequest = {...draft};
@@ -866,7 +891,14 @@ export function AnalysisWorkbench() {
       }
     }
 
-    const toolBody = tool.buildRequest(draftForRequest);
+    const prepared = await executeTool({
+      tool,
+      toolId: tool.id,
+      values: draftForRequest,
+      context: validationContext,
+    });
+    if (!prepared.ok) throw new Error(formatToolError(prepared.error));
+    const toolBody = prepared.request;
     const body: Record<string, unknown> = {
       ...toolBody,
       count: analysisRange.count,
@@ -878,7 +910,7 @@ export function AnalysisWorkbench() {
         first: analysisRange.first,
       },
     };
-    if (["response","scatter"].includes(tool.backendTool)) {
+    if (["response","scatter"].includes(tool.backendTool || tool.execution.handler)) {
       const output = String(draft.output_channel || selectedChannelIds.find(id => id !== channelId) || "");
       if (output===channelId || !inspection.channels.some(c=>c.channel_id===output))
         throw new Error("该分析需要两个通道：先选输入，再 Ctrl/⌘ 单击选择输出通道");
@@ -888,32 +920,68 @@ export function AnalysisWorkbench() {
       body.comparison = await resolveComparison(draftForRequest, inspection);
       if (!body.alignment) body.alignment = draftForRequest.alignment || "offset";
     }
-    return body;
-  }, [analysisRange, draft, inspection, qualityPolicyMode, selectedChannelIds, tool]);
+    return {kind: "server" as const, body, prepared};
+  }, [analysisRange, draft, inspection, qualityPolicyMode, selectedChannelIds, tool, validationContext]);
 
   const canRunAnalysis = Boolean(
     tool
-    && inspection
-    && selectedChannelIds[0]
-    && inspection.channels.some(channel => channel.channel_id === selectedChannelIds[0])
     && (
-      !needsComparison(tool, draft) && !["response", "scatter"].includes(tool.backendTool)
-      || selectedChannelIds.length >= 2
-      || Boolean(draft.compare_channel_id || draft.output_channel)
+      isClientTool(tool)
+      || (
+        inspection
+        && selectedChannelIds[0]
+        && inspection.channels.some(channel => channel.channel_id === selectedChannelIds[0])
+        && (
+          !needsComparison(tool, draft) && !["response", "scatter"].includes(tool.backendTool || "")
+          || selectedChannelIds.length >= 2
+          || Boolean(draft.compare_channel_id || draft.output_channel)
+        )
+      )
     ),
   );
 
   const runMutation = useMutation({
     mutationFn: async () => {
+      const built = await buildRunBody();
+      if (built.kind === "client") {
+        return {kind: "client" as const, prepared: built.prepared, datasetSequence: openSequence.current};
+      }
       if (!projectId) throw new Error("未找到项目");
-      const body = await buildRunBody();
-      const datasetSequence=openSequence.current;
-      return {task:await createAnalysisRun(projectId, body),datasetSequence};
+      const task = await createAnalysisRun(projectId, built.body);
+      return {kind: "server" as const, task, datasetSequence: openSequence.current};
     },
     onMutate: () => {
-      setMessage("分析运行中…");
+      setMessage(isClientTool(tool) ? "计算中…" : "分析运行中…");
     },
-    onSuccess: async ({task,datasetSequence}) => {
+    onSuccess: async (payload) => {
+      if (payload.kind === "client") {
+        const result = payload.prepared.record.result || {};
+        const view = toResultView({
+          analysis_result_id: payload.prepared.record.runId,
+          analysis_run_id: payload.prepared.record.runId,
+          tool: payload.prepared.tool.id,
+          algorithm_version: payload.prepared.record.algorithmVersion,
+          metrics: (result.metrics || {}) as Record<string, unknown>,
+          metric_entries: result.metric_entries,
+          warnings: result.warnings,
+          parameters: payload.prepared.request,
+          created_at: payload.prepared.record.completedAt || payload.prepared.record.startedAt,
+        });
+        setActiveResult(view);
+        setRawArtifact({
+          ...result,
+          analysis_result_id: view.analysisResultId,
+          tool: payload.prepared.tool.id,
+          metrics: result.metrics,
+          metric_entries: result.metric_entries,
+          warnings: result.warnings,
+          request: payload.prepared.request,
+        });
+        setBottomTab("metrics");
+        setMessage("计算完成");
+        return;
+      }
+      const {task, datasetSequence} = payload;
       await queryClient.invalidateQueries({queryKey: ["datasets"]});
       await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
       if (datasetSequence!==openSequence.current) return;
@@ -1066,16 +1134,14 @@ export function AnalysisWorkbench() {
     setMessage(failed ? "分析结束，"+failed+" 张图未生成，请查看对应图表提示" : "分析完成");
   };
   const showBoard=()=>{
-    if (boardVisible && overviewMode) {
-      setGridRequested(false);
-      setOverviewMode(false);
+    if (composite) {
+      exitComposite();
       setChartLayout("single");
       return;
     }
-    setGridRequested(true);
+    enterComposite();
     setDockCollapsed(false);
     setActiveTab(LIVE_CHART_TAB_ID);
-    setOverviewMode(true);
     setInspector("tool");
     setChartLayout("grid");
     setBottomTab("metrics");
@@ -1116,7 +1182,7 @@ export function AnalysisWorkbench() {
             <button disabled={!inspection || !!parentPreview} aria-pressed={composite} onClick={showBoard}>{composite?"返回波形":"综合分析"}</button>
         </div>
         <div className="chrome-row">
-          <ToolLibrary onSelectTool={()=>setOverviewMode(false)} />
+          <ToolLibrary onSelectTool={() => demoteToBoard()} />
           <div className="run-actions">
             <button type="button" onClick={() => {
               setMessage("");
@@ -1145,10 +1211,16 @@ export function AnalysisWorkbench() {
               type="button"
               className="primary"
               disabled={board.busy || runMutation.isPending || (composite ? !inspection : !canRunAnalysis)}
-              title={canRunAnalysis || composite ? undefined : "请先点击数据集中的通道，再运行分析"}
+              title={canRunAnalysis || composite
+                ? undefined
+                : (isClientTool(tool) ? "请先选择工具并填写参数" : "请先点击数据集中的通道，再运行分析")}
               onClick={() => composite ? void runBoard([0,1,2,3]) : runMutation.mutate()}
             >
-              {!composite && tool?.presentation.createDerivedSignal ? "生成派生" : "运行分析"}
+              {!composite && isClientTool(tool)
+                ? "计算"
+                : !composite && tool?.presentation.createDerivedSignal
+                  ? "生成派生"
+                  : "运行分析"}
             </button>
             <ChromeMoreMenu>
               <button
@@ -1314,7 +1386,7 @@ export function AnalysisWorkbench() {
         selectedPanel={boardVisible?"board-"+board.selected:undefined}
         onPanelSelect={boardVisible?id=>{
           if (!id.startsWith("board-")) return;
-          setOverviewMode(true);
+          enterComposite();
           board.select(Number(id.slice(6)));
           setBottomTab("metrics");
         }:undefined}

@@ -331,6 +331,37 @@ test("React workbench: category menus list tools without search/favorites rails"
   }
 });
 
+test("React workbench: PID calculator runs via unified client tool path", {timeout: 90000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await page.getByLabel("分析工具库").waitFor();
+
+    await pickTool(page, "工程计算", "PID 参数计算器");
+    await expectCurrentTool(page, "PID 参数计算器");
+    await page.getByLabel("极限增益 Ku").fill("2");
+    await page.getByLabel("振荡周期 Pu").fill("1");
+    const runButton = page.locator(".run-actions button.primary");
+    await runButton.waitFor();
+    assert.match(await runButton.innerText(), /计算/);
+    await runButton.click();
+    await page.getByText("计算完成").waitFor();
+    await page.getByRole("tab", {name: "关键指标"}).click();
+    const metrics = await page.locator(".result-body").innerText();
+    assert.match(metrics, /Kp/i);
+    assert.match(metrics, /1\.2|1\.200/);
+
+    assert.deepEqual(errors, []);
+  } finally {
+    await shutdown(ctx);
+  }
+});
+
 test("React workbench: undo and redo view layout changes", {timeout: 90000}, async () => {
   const ctx = await bootWorkbench();
   try {

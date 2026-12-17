@@ -8,6 +8,7 @@ export type ToolCategory =
   | "signal"
   | "math"
   | "compare"
+  | "engineering"
   | "workflow"
   | "data";
 

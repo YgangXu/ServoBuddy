@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from . import signal_processing as dsp
 from .signal_analysis import AnalysisError, valid_value
+from .tool_contract import assert_filter_parameters
 
 TRANSFORM_VERSION = dsp.PROCESSING_VERSION
 UNARY_POINTWISE = ("abs", "square", "sqrt", "scale")
@@ -86,24 +87,29 @@ def _check_compatible(left_source, right_source, left, right):
         raise _error("Binary operations require equal-length windows")
 
 
-def check_parameters(operation, parameters):
+def check_parameters(operation, parameters, *, rate_hz=None):
     if not isinstance(parameters, dict):
         raise _error("parameters must be an object")
     unknown = sorted(set(parameters) - set(PARAMETERS.get(operation, ())))
     if unknown:
         raise _error(f"Unknown parameters for {operation}: {', '.join(unknown)}")
+    if operation == "filter":
+        try:
+            assert_filter_parameters(parameters, rate_hz=rate_hz)
+        except ValueError as exc:
+            raise _error(str(exc)) from exc
 
 
 def apply(operation, parameters, source, samples, *, other=None, other_samples=None, quality_policy=None):
     """Return dict(values=[(v, q)], unit, t0_ns, period_ns, unit_rule, time_axis, details, warnings)."""
     if operation not in OPERATIONS:
         raise _error(f"Unsupported operation: {operation}")
-    check_parameters(operation, parameters)
     unit = _unit(source["unit"])
     period_ns = source["time_base"]["period_ns"]
     t0_ns = source["time_start_ns"]
     dt = period_ns / 1e9
     rate = source["rate_hz"]
+    check_parameters(operation, parameters, rate_hz=rate)
     warnings, details = [], {}
     time_axis = {"rule": "unchanged", "t0_ns": t0_ns, "period_ns": period_ns}
 

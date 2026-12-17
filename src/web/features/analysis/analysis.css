@@ -573,6 +573,12 @@
   border-color: #b42318;
 }
 
+/* Client/engineering tools share the same parameter form — keep hints compact. */
+.parameter-form .field .hint-tooltip {
+  margin-left: 0.35rem;
+  cursor: help;
+}
+
 .field-error,
 .param-errors {
   color: #b42318;

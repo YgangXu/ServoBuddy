@@ -31,8 +31,12 @@ export function ParameterForm({
         const setValue = (next: unknown) => onChange({...values,...(field.key==="compare_dataset_id"?{compare_channel_id:"",compare_first:undefined}:{}), [field.key]: next});
         const error = fieldError(errors, field.label);
         const controlId = `param-${schema.schemaId}-${field.key}`;
+        const rowKey = field.when
+          ? `${field.key}:${String(field.when.equals)}`
+          : field.key;
+        const numeric = field.type === "number" || field.type === "integer";
         return (
-          <label className={`field${error ? " has-error" : ""}`} key={field.key} htmlFor={controlId}>
+          <label className={`field${error ? " has-error" : ""}`} key={rowKey} htmlFor={controlId}>
             <span>{field.label}{field.unit ? ` (${field.unit})` : ""}</span>
             {field.type === "enum" || choices[field.key] ? (
               <select
@@ -67,15 +71,17 @@ export function ParameterForm({
             ) : (
               <input
                 id={controlId}
-                type={field.type === "number" ? "number" : "text"}
+                type={numeric ? "number" : "text"}
                 aria-label={field.label}
                 aria-invalid={error ? true : undefined}
                 value={value === undefined || value === null ? "" : String(value)}
                 min={field.min}
                 max={field.max}
-                step={field.step}
+                step={field.step ?? (field.type === "integer" ? 1 : undefined)}
                 onChange={event => setValue(
-                  field.type === "number" ? (event.target.value==="" ? undefined : event.target.valueAsNumber) : event.target.value,
+                  numeric
+                    ? (event.target.value === "" ? undefined : event.target.valueAsNumber)
+                    : event.target.value,
                 )}
               />
             )}
