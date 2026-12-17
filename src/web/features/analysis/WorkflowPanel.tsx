@@ -19,8 +19,7 @@ export function WorkflowPanel({disabled, onRun}: Props) {
 
   return (
     <section className="workflow-panel" aria-label="预处理工作流">
-      <h3>预处理工作流</h3>
-      <p className="muted">步骤为派生运算 JSON 数组；最后一步仍使用当前选中的分析工具。</p>
+      <h3 title="步骤为派生运算 JSON 数组；最后一步仍使用当前选中的分析工具。">预处理工作流</h3>
       <textarea
         rows={8}
         value={text}

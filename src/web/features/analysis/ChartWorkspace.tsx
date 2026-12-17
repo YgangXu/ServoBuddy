@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from "react";
+import {useEffect, useMemo, useRef, useState, type ReactNode} from "react";
 import {
   PRESENTATION_LABEL,
   chartLayoutForMode,
@@ -16,6 +16,62 @@ import type {PresentationMode} from "@/shared/types/analysis";
 import type {DisplayFrame, WaveformSeries} from "@/services/api/samples";
 import {applyPanelOrder, moveId, reorderIds} from "@/core/workspace/panelOrder";
 import {useWorkspaceStore} from "@/core/workspace/store";
+
+function PanelMoreMenu({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    const onPointer = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onPointer);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onPointer);
+    };
+  }, [open]);
+
+  return (
+    <div className={`panel-more${open ? " is-open" : ""}`} ref={rootRef}>
+      <button
+        type="button"
+        className="panel-more-trigger"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title="更多操作"
+        onClick={event => {
+          event.stopPropagation();
+          setOpen(value => !value);
+        }}
+      >
+        ⋯
+      </button>
+      {open ? (
+        <div
+          className="panel-more-panel"
+          role="menu"
+          aria-label={label}
+          onClick={event => event.stopPropagation()}
+        >
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export type WaveformPanel = {
   id: string;
@@ -158,8 +214,8 @@ export function ChartWorkspace({
         frame: null,
         series: [] as WaveformSeries[],
         emptyHint: mode === "metrics"
-          ? "当前为仅计算指标模式：结果只出现在下方结果表。"
-          : "从左侧打开 Dataset / DerivedSignal，或运行分析生成结果图。",
+          ? "仅计算指标：结果在底部结果表"
+          : "从左侧打开数据集或运行分析",
       }];
     let ordered = base;
     if (copiedPanels.length) {
@@ -179,13 +235,25 @@ export function ChartWorkspace({
     [hiddenPanelIds, workingPanels],
   );
 
+  const layoutCapacity = panelLimit(chartLayout);
+  const overflowPanels = useMemo(() => {
+    if (maximizedPanelId) return [] as PanelSpec[];
+    return openPanels.slice(layoutCapacity);
+  }, [layoutCapacity, maximizedPanelId, openPanels]);
+
   const visiblePanels = useMemo(() => {
     if (maximizedPanelId) {
       const maximized = openPanels.find(panel => panel.id === maximizedPanelId);
       if (maximized) return [maximized];
     }
-    return openPanels.slice(0, panelLimit(chartLayout));
-  }, [chartLayout, maximizedPanelId, openPanels]);
+    return openPanels.slice(0, layoutCapacity);
+  }, [layoutCapacity, maximizedPanelId, openPanels]);
+
+  const fitLayoutForCount = (count: number): ChartLayoutTemplate => {
+    if (count <= 1) return "single";
+    if (count === 2) return chartLayout === "split" ? "split" : "stack";
+    return "grid";
+  };
 
   const selection = overview.frame
     ? {
@@ -322,6 +390,36 @@ export function ChartWorkspace({
         </div>
       </header>
 
+      {overflowPanels.length || hiddenPanelIds.length ? (
+        <div className="panel-overflow-banner" role="status">
+          {overflowPanels.length ? (
+            <span>
+              另有 {overflowPanels.length} 个图表面板未显示
+              （{overflowPanels.map(panel => panel.title).join("、")}）
+            </span>
+          ) : null}
+          {overflowPanels.length ? (
+            <button
+              type="button"
+              onClick={() => setChartLayout(fitLayoutForCount(openPanels.length))}
+            >
+              切换布局以显示全部
+            </button>
+          ) : null}
+          {hiddenPanelIds.length ? (
+            <button
+              type="button"
+              onClick={() => {
+                setHiddenPanelIds([]);
+                setChartLayout(fitLayoutForCount(workingPanels.length));
+              }}
+            >
+              恢复已关闭面板（{hiddenPanelIds.length}）
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <div
         className={`chart-grid layout-${maximizedPanelId ? "single" : chartLayout}${
           maximizedPanelId ? " is-maximized" : ""
@@ -366,31 +464,9 @@ export function ChartWorkspace({
                 <strong>{panel.title}</strong>
               </div>
               <div className="chart-panel-actions">
-                <span className="mode-pill">{PRESENTATION_LABEL[mode]}</span>
-                <button
-                  type="button"
-                  aria-label={`上移 ${panel.title}`}
-                  title="上移"
-                  disabled={Boolean(maximizedPanelId) || index === 0}
-                  onClick={event => {
-                    event.stopPropagation();
-                    movePanel(panel.id, -1);
-                  }}
-                >
-                  上移
-                </button>
-                <button
-                  type="button"
-                  aria-label={`下移 ${panel.title}`}
-                  title="下移"
-                  disabled={Boolean(maximizedPanelId) || index >= visiblePanels.length - 1}
-                  onClick={event => {
-                    event.stopPropagation();
-                    movePanel(panel.id, 1);
-                  }}
-                >
-                  下移
-                </button>
+                <span className="mode-pill" title={PRESENTATION_LABEL[mode]}>
+                  {PRESENTATION_LABEL[mode]}
+                </span>
                 <button
                   type="button"
                   aria-label={`最大化 ${panel.title}`}
@@ -403,40 +479,56 @@ export function ChartWorkspace({
                 >
                   最大化
                 </button>
-                <button
-                  type="button"
-                  aria-label={`复制 ${panel.title}`}
-                  title="复制面板（仅视图，不新建分析结果）"
-                  onClick={event => {
-                    event.stopPropagation();
-                    copyPanel(panel);
-                    setInspectorContext("chart");
-                  }}
-                >
-                  复制
-                </button>
-                <button
-                  type="button"
-                  aria-label={`导出 ${panel.title}`}
-                  title="导出图片"
-                  onClick={event => {
-                    event.stopPropagation();
-                    exportPanelImage(panel.id, panel.title);
-                  }}
-                >
-                  导出
-                </button>
-                <button
-                  type="button"
-                  aria-label={`关闭 ${panel.title}`}
-                  title="关闭面板（不删除数据）"
-                  onClick={event => {
-                    event.stopPropagation();
-                    closePanel(panel.id);
-                  }}
-                >
-                  关闭
-                </button>
+                <PanelMoreMenu label={`${panel.title} 更多操作`}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label={`上移 ${panel.title}`}
+                    disabled={Boolean(maximizedPanelId) || index === 0}
+                    onClick={() => movePanel(panel.id, -1)}
+                  >
+                    上移
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label={`下移 ${panel.title}`}
+                    disabled={Boolean(maximizedPanelId) || index >= visiblePanels.length - 1}
+                    onClick={() => movePanel(panel.id, 1)}
+                  >
+                    下移
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label={`复制 ${panel.title}`}
+                    title="复制面板（仅视图，不新建分析结果）"
+                    onClick={() => {
+                      copyPanel(panel);
+                      setInspectorContext("chart");
+                    }}
+                  >
+                    复制
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label={`导出 ${panel.title}`}
+                    title="导出图片"
+                    onClick={() => exportPanelImage(panel.id, panel.title)}
+                  >
+                    导出
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label={`关闭 ${panel.title}`}
+                    title="关闭面板（不删除数据）"
+                    onClick={() => closePanel(panel.id)}
+                  >
+                    关闭
+                  </button>
+                </PanelMoreMenu>
               </div>
             </div>
             <div className="chart-panel-body chart-canvas-body">

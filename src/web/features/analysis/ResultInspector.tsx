@@ -30,6 +30,8 @@ const QUALITY = ["有效", "缺失", "饱和", "解码错误", "时钟不确定"
 export function ResultInspector({result, inspection, onOpenDerived}: Props) {
   const bottomTab = useWorkspaceStore(state => state.bottomTab);
   const setBottomTab = useWorkspaceStore(state => state.setBottomTab);
+  const dockCollapsed = useWorkspaceStore(state => state.dockCollapsed);
+  const setDockCollapsed = useWorkspaceStore(state => state.setDockCollapsed);
   const message = useWorkspaceStore(state => state.message);
   const analysisRange = useWorkspaceStore(state => state.analysisRange);
   const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
@@ -75,20 +77,36 @@ export function ResultInspector({result, inspection, onOpenDerived}: Props) {
   const derivedId = result?.derivedSignalRefs?.[0];
 
   return (
-    <section className="result-inspector" aria-label="结果检查器">
-      <div className="dock-tabs" role="tablist">
-        {TABS.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={bottomTab === id}
-            onClick={() => setBottomTab(id)}
-          >
-            {label}
-          </button>
-        ))}
+    <section className={`result-inspector${dockCollapsed ? " is-collapsed" : ""}`} aria-label="结果检查器">
+      <div className="panel-head dock-head">
+        <div className="dock-tabs" role="tablist">
+          {TABS.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={bottomTab === id}
+              onClick={() => {
+                setBottomTab(id);
+                if (dockCollapsed) setDockCollapsed(false);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="panel-collapse-btn"
+          aria-label={dockCollapsed ? "展开结果区" : "折叠结果区"}
+          title={dockCollapsed ? "展开结果区" : "折叠结果区"}
+          aria-expanded={!dockCollapsed}
+          onClick={() => setDockCollapsed(!dockCollapsed)}
+        >
+          {dockCollapsed ? "⌃" : "⌄"}
+        </button>
       </div>
+      {dockCollapsed ? null : (
       <div className="result-body">
         {bottomTab === "results" ? (
           <>
@@ -107,17 +125,18 @@ export function ResultInspector({result, inspection, onOpenDerived}: Props) {
                 <tbody>
                   {metrics.map(metric => (
                     <tr key={metric.name}>
-                      <td>
-                        <div>{metricLabel(metric.name)}</div>
-                        <small className="muted">{metric.name}</small>
-                      </td>
+                      <td title={metric.name}>{metricLabel(metric.name)}</td>
                       <td>{formatMetricValue(metric.value)}</td>
                       <td>{metric.unit && metric.unit !== "1" ? metric.unit : metric.unit === "1" ? "无量纲" : "—"}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            ) : <p className="muted">尚未选中分析结果。运行工具或从资源树打开历史记录。</p>}
+            ) : (
+              <p className="muted" title="运行工具或从资源树打开历史记录。">
+                尚未选中分析结果
+              </p>
+            )}
           </>
         ) : null}
         {bottomTab === "features" ? (
@@ -184,6 +203,7 @@ export function ResultInspector({result, inspection, onOpenDerived}: Props) {
           <p>{message || "暂无消息"}</p>
         ) : null}
       </div>
+      )}
     </section>
   );
 }

@@ -77,7 +77,9 @@ export function ParameterForm({
                 )}
               />
             )}
-            {field.description ? <small className="muted">{field.description}</small> : null}
+            {field.description ? (
+              <small className="muted hint-tooltip" title={field.description}>说明</small>
+            ) : null}
             {error ? <small className="field-error" role="alert">{error}</small> : null}
           </label>
         );

@@ -113,14 +113,48 @@ export function composeWorkbenchPanels<T extends {
   return [...timePanels, ...resultPanels];
 }
 
-export function clampNavWidth(px: number): number {
-  return Math.min(360, Math.max(160, Math.round(px)));
+/** Keep the chart canvas usable while side docks resize. */
+export const CANVAS_MIN_WIDTH = 420;
+export const CANVAS_MIN_HEIGHT = 220;
+export const COLLAPSED_RAIL = 36;
+const SPLITTER_TRACK = 5;
+
+export function clampNavWidth(
+  px: number,
+  budget?: {viewportWidth: number; inspectorWidth: number},
+): number {
+  const wanted = Math.round(px);
+  if (!budget) return Math.min(360, Math.max(160, wanted));
+  const max = Math.max(
+    160,
+    budget.viewportWidth - budget.inspectorWidth - SPLITTER_TRACK * 2 - CANVAS_MIN_WIDTH,
+  );
+  return Math.min(360, Math.max(160, Math.min(wanted, max)));
 }
 
-export function clampInspectorWidth(px: number): number {
-  return Math.min(420, Math.max(200, Math.round(px)));
+export function clampInspectorWidth(
+  px: number,
+  budget?: {viewportWidth: number; navWidth: number},
+): number {
+  const wanted = Math.round(px);
+  if (!budget) return Math.min(420, Math.max(200, wanted));
+  const max = Math.max(
+    200,
+    budget.viewportWidth - budget.navWidth - SPLITTER_TRACK * 2 - CANVAS_MIN_WIDTH,
+  );
+  return Math.min(420, Math.max(200, Math.min(wanted, max)));
 }
 
-export function clampDockHeight(px: number): number {
-  return Math.min(420, Math.max(120, Math.round(px)));
+export function clampDockHeight(
+  px: number,
+  budget?: {viewportHeight: number; chromeHeight?: number},
+): number {
+  const wanted = Math.round(px);
+  if (!budget) return Math.min(360, Math.max(120, wanted));
+  const chrome = budget.chromeHeight ?? 120;
+  const max = Math.max(
+    120,
+    budget.viewportHeight - chrome - SPLITTER_TRACK - CANVAS_MIN_HEIGHT,
+  );
+  return Math.min(360, Math.max(120, Math.min(wanted, max)));
 }

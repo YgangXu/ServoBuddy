@@ -195,6 +195,33 @@ test("Chart Workspace exposes layout templates and panel ops", () => {
   assert.match(chart, /拖动排序/);
   assert.match(chart, /上移/);
   assert.match(chart, /下移/);
+  assert.match(chart, /PanelMoreMenu/);
+  assert.match(chart, /另有/);
+  assert.match(chart, /切换布局以显示全部/);
+});
+
+test("Workbench layout supports foldable docks and canvas-first clamps", () => {
+  const store = readFileSync(
+    path.join(root, "src/web/core/workspace/store.ts"),
+    "utf8",
+  );
+  const presentation = readFileSync(
+    path.join(root, "src/web/core/tool-runtime/presentation.ts"),
+    "utf8",
+  );
+  const css = readFileSync(
+    path.join(root, "src/web/features/analysis/analysis.css"),
+    "utf8",
+  );
+  assert.match(store, /navCollapsed/);
+  assert.match(store, /inspectorCollapsed/);
+  assert.match(store, /dockCollapsed/);
+  assert.match(presentation, /CANVAS_MIN_WIDTH/);
+  assert.match(presentation, /COLLAPSED_RAIL/);
+  assert.match(css, /nav-collapsed/);
+  assert.match(css, /insp-collapsed/);
+  assert.match(css, /dock-collapsed/);
+  assert.match(css, /minmax\(420px, 1fr\)/);
 });
 
 test("panelOrder helpers reorder and move ids", () => {

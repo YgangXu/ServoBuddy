@@ -10,11 +10,13 @@ import {TaskCenter} from "@/features/tasks/TaskCenter";
 import {ensureCatalogLoaded, getTool} from "@/core/tool-runtime/registry";
 import {defaultValues, validateClient} from "@/core/tool-runtime/schema";
 import {
+  COLLAPSED_RAIL,
   chartLayoutForMode,
   composeWorkbenchPanels,
   resolvePresentation,
 } from "@/core/tool-runtime/presentation";
 import {LIVE_CHART_TAB_ID} from "@/core/workspace/chartTabs";
+import {ChromeMoreMenu} from "./ChromeMoreMenu";
 import {LayoutSplitters} from "./LayoutSplitters";
 import {
   QUALITY_POLICIES,
@@ -203,6 +205,10 @@ export function AnalysisWorkbench() {
   const navWidth = useWorkspaceStore(state => state.navWidth);
   const inspectorWidth = useWorkspaceStore(state => state.inspectorWidth);
   const dockHeight = useWorkspaceStore(state => state.dockHeight);
+  const navCollapsed = useWorkspaceStore(state => state.navCollapsed);
+  const inspectorCollapsed = useWorkspaceStore(state => state.inspectorCollapsed);
+  const dockCollapsed = useWorkspaceStore(state => state.dockCollapsed);
+  const setNavCollapsed = useWorkspaceStore(state => state.setNavCollapsed);
   const leftTab = useWorkspaceStore(state => state.leftTab);
   const setLeftTab = useWorkspaceStore(state => state.setLeftTab);
   const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
@@ -722,26 +728,30 @@ export function AnalysisWorkbench() {
 
   return (
     <main
-      className="workbench-shell"
+      className={[
+        "workbench-shell",
+        navCollapsed ? "nav-collapsed" : "",
+        inspectorCollapsed ? "insp-collapsed" : "",
+        dockCollapsed ? "dock-collapsed" : "",
+      ].filter(Boolean).join(" ")}
       style={{
-        ["--nav" as string]: `${navWidth}px`,
-        ["--insp" as string]: `${inspectorWidth}px`,
-        ["--dock" as string]: `${dockHeight}px`,
+        ["--nav" as string]: `${navCollapsed ? COLLAPSED_RAIL : navWidth}px`,
+        ["--insp" as string]: `${inspectorCollapsed ? COLLAPSED_RAIL : inspectorWidth}px`,
+        ["--dock" as string]: `${dockCollapsed ? COLLAPSED_RAIL : dockHeight}px`,
       }}
     >
       <header className="workbench-top">
         <div className="brand-row">
           <strong>ServoBuddy</strong>
-          <nav>
+          <nav aria-label="主导航">
             <a href="/">监视器</a>
             <a href="/workbench/" aria-current="page">分析</a>
-            <a href="/analysis" title="维护模式，对照用">经典分析</a>
           </nav>
         </div>
         <div className="chrome-row">
           <ToolLibrary />
           <div className="run-actions">
-            <TaskCenter />
+            <button type="button" onClick={() => setImportOpen(true)}>导入数据</button>
             <button
               type="button"
               disabled={!canUndo}
@@ -760,30 +770,7 @@ export function AnalysisWorkbench() {
             >
               重做
             </button>
-            <button type="button" onClick={() => setImportOpen(true)}>导入数据</button>
-            <button
-              type="button"
-              disabled={!rawArtifact}
-              onClick={() => {
-                if (!rawArtifact) return;
-                const blob = new Blob([JSON.stringify(rawArtifact, null, 2)], {type: "application/json"});
-                const url = URL.createObjectURL(blob);
-                const link = document.createElement("a");
-                link.href = url;
-                link.download = `servobuddy-${activeResult?.analysisResultId || "result"}.json`;
-                link.click();
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
-              }}
-            >
-              导出 JSON
-            </button>
-            <button
-              type="button"
-              disabled={!activeResult?.analysisResultId || rerunMutation.isPending}
-              onClick={() => rerunMutation.mutate()}
-            >
-              重新运行
-            </button>
+            <TaskCenter />
             <button
               type="button"
               className="primary"
@@ -792,10 +779,45 @@ export function AnalysisWorkbench() {
             >
               {tool?.presentation.createDerivedSignal ? "生成派生" : "运行分析"}
             </button>
+            <ChromeMoreMenu>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!rawArtifact}
+                onClick={() => {
+                  if (!rawArtifact) return;
+                  const blob = new Blob([JSON.stringify(rawArtifact, null, 2)], {type: "application/json"});
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = `servobuddy-${activeResult?.analysisResultId || "result"}.json`;
+                  link.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }}
+              >
+                导出 JSON
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!activeResult?.analysisResultId || rerunMutation.isPending}
+                onClick={() => rerunMutation.mutate()}
+              >
+                重新运行
+              </button>
+              <a
+                role="menuitem"
+                href="/analysis"
+                className="chrome-more-link"
+                title="维护模式，对照与回归用"
+              >
+                经典分析
+              </a>
+            </ChromeMoreMenu>
           </div>
         </div>
         <div className="run-row">
-          <span className="muted" aria-live="polite">
+          <span className="muted" aria-live="polite" title={message || undefined}>
             {tool ? `当前：${tool.name}` : "未选择工具"}
             {message ? ` · ${message}` : ""}
           </span>
@@ -817,18 +839,43 @@ export function AnalysisWorkbench() {
         }}
       />
 
-      <aside className="nav-dock">
-        <div className="dock-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={leftTab === "resources"} onClick={() => setLeftTab("resources")}>资源</button>
-          <button type="button" role="tab" aria-selected={leftTab === "history"} onClick={() => setLeftTab("history")}>历史</button>
-        </div>
-        {leftTab === "resources" ? (
-          <ResourceTree tree={resourceTree} onOpenDataset={id => void openDataset(id)} />
+      <aside className={`nav-dock${navCollapsed ? " is-collapsed" : ""}`} aria-label="资源">
+        {navCollapsed ? (
+          <button
+            type="button"
+            className="panel-rail-btn"
+            aria-label="展开资源区"
+            title="展开资源区"
+            onClick={() => setNavCollapsed(false)}
+          >
+            资源
+          </button>
         ) : (
-          <ResourceTree
-            tree={resourceTree.filter(node => node.id === "results")}
-            onOpenDataset={id => void openDataset(id)}
-          />
+          <>
+            <div className="panel-head">
+              <div className="dock-tabs" role="tablist">
+                <button type="button" role="tab" aria-selected={leftTab === "resources"} onClick={() => setLeftTab("resources")}>资源</button>
+                <button type="button" role="tab" aria-selected={leftTab === "history"} onClick={() => setLeftTab("history")}>历史</button>
+              </div>
+              <button
+                type="button"
+                className="panel-collapse-btn"
+                aria-label="折叠资源区"
+                title="折叠资源区"
+                onClick={() => setNavCollapsed(true)}
+              >
+                ⟨
+              </button>
+            </div>
+            {leftTab === "resources" ? (
+              <ResourceTree tree={resourceTree} onOpenDataset={id => void openDataset(id)} />
+            ) : (
+              <ResourceTree
+                tree={resourceTree.filter(node => node.id === "results")}
+                onOpenDataset={id => void openDataset(id)}
+              />
+            )}
+          </>
         )}
       </aside>
 

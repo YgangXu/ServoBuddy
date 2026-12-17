@@ -95,8 +95,29 @@ async function pickTool(page, categoryLabel, toolName) {
   await (await toolControl(page, categoryLabel, toolName)).click();
 }
 
+async function openChromeMore(page) {
+  const menu = page.getByRole("menu", {name: "更多"});
+  if (!(await menu.count())) {
+    await page.getByRole("button", {name: "更多", exact: true}).click();
+  }
+  return page.getByRole("menu", {name: "更多"});
+}
+
+async function openPanelMore(page, panelTitle) {
+  const label = `${panelTitle} 更多操作`;
+  const menu = page.getByRole("menu", {name: label});
+  if (!(await menu.count())) {
+    await page.getByRole("button", {name: label}).click();
+  }
+  return page.getByRole("menu", {name: label});
+}
+
 async function clickRunAndWait(page, buttonName = "运行分析", {doneText = "分析完成"} = {}) {
-  const button = page.getByRole("button", {name: buttonName});
+  let button = page.getByRole("button", {name: buttonName});
+  if (buttonName === "重新运行" || buttonName === "导出 JSON") {
+    await openChromeMore(page);
+    button = page.getByRole("menu", {name: "更多"}).getByRole("menuitem", {name: buttonName});
+  }
   const beforeBody = await page.locator(".result-body").innerText().catch(() => "");
   const responsePromise = page.waitForResponse(response => {
     if (response.request().method() !== "POST") return false;
@@ -133,8 +154,13 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     await page.goto(`${ctx.origin}/workbench/`);
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
-    await page.getByRole("link", {name: "分析", exact: true}).waitFor();
-    await page.getByRole("link", {name: "经典分析", exact: true}).waitFor();
+    await page.getByRole("navigation", {name: "主导航"}).getByRole("link", {name: "分析", exact: true}).waitFor();
+    assert.equal(
+      await page.getByRole("navigation", {name: "主导航"}).getByRole("link", {name: "经典分析"}).count(),
+      0,
+    );
+    await openChromeMore(page);
+    await page.getByRole("menuitem", {name: "经典分析"}).waitFor();
 
     await importMotorCsv(page);
 
@@ -247,7 +273,8 @@ test("React workbench: chart panel reorder with move buttons", {timeout: 120000}
     );
     assert.ok(before.includes("amplitude") && before.includes("psd"));
 
-    await page.getByRole("button", {name: "下移 幅度谱"}).evaluate(node => node.click());
+    await openPanelMore(page, "幅度谱");
+    await page.getByRole("menuitem", {name: "下移 幅度谱"}).click();
     const after = await page.locator(".chart-panel").evaluateAll(
       nodes => nodes.map(node => node.getAttribute("data-panel-id")),
     );
@@ -285,11 +312,19 @@ test("React workbench: chart panel maximize copy close and layout templates", {t
       false,
     );
 
-    await page.getByRole("button", {name: "复制 幅度谱"}).evaluate(node => node.click());
+    await openPanelMore(page, "幅度谱");
+    await page.getByRole("menuitem", {name: "复制 幅度谱"}).click();
     await page.getByText("幅度谱（副本）").waitFor();
 
-    await page.getByRole("button", {name: "关闭 幅度谱（副本）"}).evaluate(node => node.click());
+    await page.getByRole("group", {name: "布局模板"}).getByRole("button", {name: "单图"}).click();
+    await page.getByText(/另有 \d+ 个图表面板未显示/).waitFor();
+    await page.getByRole("button", {name: "切换布局以显示全部"}).click();
+    await page.getByText("幅度谱（副本）").waitFor();
+
+    await openPanelMore(page, "幅度谱（副本）");
+    await page.getByRole("menuitem", {name: "关闭 幅度谱（副本）"}).click();
     assert.equal(await page.getByText("幅度谱（副本）").count(), 0);
+    await page.getByRole("button", {name: /恢复已关闭面板/}).waitFor();
 
     assert.deepEqual(errors, []);
   } finally {
@@ -318,7 +353,11 @@ test("React workbench: Schema Inspector advanced fold and Welch conditions", {ti
     await page.getByLabel("方法").selectOption("welch");
     await page.getByLabel("段长").waitFor();
     await page.getByLabel("重叠").waitFor();
-    await page.getByText("前端即时校验通过").waitFor();
+    await page.getByText("参数校验通过").waitFor();
+    assert.match(
+      await page.getByText("参数校验通过").getAttribute("title") || "",
+      /后端仍会完整校验/,
+    );
 
     await page.getByRole("button", {name: "收起高级参数"}).click();
     assert.equal(await page.getByLabel("峰值数量").count(), 0);
@@ -553,8 +592,84 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     await clickRunAndWait(page, "运行工作流", {doneText: "工作流完成"});
     await page.locator(".result-body").getByText("均值", {exact: true}).waitFor();
 
-    // Export available when a result is present
-    assert.equal(await page.getByRole("button", {name: "导出 JSON"}).isEnabled(), true);
+    // Export available when a result is present (low-frequency action lives in 更多)
+    await openChromeMore(page);
+    assert.equal(await page.getByRole("menuitem", {name: "导出 JSON"}).isEnabled(), true);
+
+    assert.deepEqual(errors, []);
+  } finally {
+    await shutdown(ctx);
+  }
+});
+
+test("React workbench: foldable docks and viewport geometry", {timeout: 120000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await page.getByLabel("分析工具库").waitFor();
+
+    const geometryOk = async () => page.evaluate(() => {
+      const shell = document.querySelector(".workbench-shell");
+      const canvas = document.querySelector(".chart-workspace");
+      if (!shell || !canvas) return {ok: false, reason: "missing shell/canvas"};
+      const shellBox = shell.getBoundingClientRect();
+      const canvasBox = canvas.getBoundingClientRect();
+      const overflowX = shell.scrollWidth > shell.clientWidth + 1;
+      const overlapButtons = [...document.querySelectorAll(".chart-panel-head")].some(head => {
+        const title = head.querySelector(".chart-panel-title");
+        const actions = head.querySelector(".chart-panel-actions");
+        if (!title || !actions) return false;
+        const a = title.getBoundingClientRect();
+        const b = actions.getBoundingClientRect();
+        return a.right > b.left + 2 && a.bottom > b.top + 2 && b.bottom > a.top + 2;
+      });
+      return {
+        ok: !overflowX && canvasBox.width >= 280 && canvasBox.height >= 160 && !overlapButtons,
+        overflowX,
+        canvasWidth: canvasBox.width,
+        canvasHeight: canvasBox.height,
+        shellWidth: shellBox.width,
+        overlapButtons,
+      };
+    });
+
+    let report = await geometryOk();
+    assert.equal(report.ok, true, JSON.stringify(report));
+
+    await page.getByRole("button", {name: "折叠资源区"}).click();
+    await page.getByRole("button", {name: "展开资源区"}).waitFor();
+    report = await geometryOk();
+    assert.equal(report.ok, true, JSON.stringify(report));
+    await page.getByRole("button", {name: "展开资源区"}).click();
+
+    await page.getByRole("button", {name: "折叠属性区"}).click();
+    await page.getByRole("button", {name: "展开属性区"}).waitFor();
+    report = await geometryOk();
+    assert.equal(report.ok, true, JSON.stringify(report));
+    await page.getByRole("button", {name: "展开属性区"}).click();
+
+    await page.getByRole("button", {name: "折叠结果区"}).click();
+    assert.equal(await page.locator(".result-inspector.is-collapsed").count(), 1);
+    report = await geometryOk();
+    assert.equal(report.ok, true, JSON.stringify(report));
+    await page.getByRole("button", {name: "展开结果区"}).click();
+
+    for (const viewport of [
+      {width: 1920, height: 1080},
+      {width: 1440, height: 900},
+      {width: 1366, height: 768},
+      {width: 1280, height: 800},
+      {width: 1024, height: 768},
+    ]) {
+      await page.setViewportSize(viewport);
+      report = await geometryOk();
+      assert.equal(report.ok, true, `${viewport.width}x${viewport.height} ${JSON.stringify(report)}`);
+    }
 
     assert.deepEqual(errors, []);
   } finally {
