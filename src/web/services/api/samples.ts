@@ -123,16 +123,19 @@ export function buildFrame(
   };
 }
 
+/** One series page row: FFT/correlation bins are numeric; STFT rows are [t, values[]]. */
+export type SeriesBin = Array<number | number[]>;
+
 export async function fetchSeriesPage(
   seriesRef: string,
   offset: number,
   count: number,
-): Promise<{offset: number; total: number; bins: number[][]}> {
+): Promise<{offset: number; total: number; bins: SeriesBin[]}> {
   return apiRequest(`${seriesRef}?offset=${offset}&count=${count}`);
 }
 
-export async function fetchAllSeriesBins(seriesRef: string, totalHint = 0): Promise<number[][]> {
-  const bins: number[][] = [];
+export async function fetchAllSeriesBins(seriesRef: string, totalHint = 0): Promise<SeriesBin[]> {
+  const bins: SeriesBin[] = [];
   let offset = 0;
   let total = totalHint || Number.POSITIVE_INFINITY;
   while (offset < total) {
@@ -143,6 +146,10 @@ export async function fetchAllSeriesBins(seriesRef: string, totalHint = 0): Prom
     if (!page.bins.length) break;
   }
   return bins;
+}
+
+export function isStftFrames(bins: SeriesBin[]): bins is Array<[number, number[]]> {
+  return bins.length > 0 && Array.isArray(bins[0]?.[1]);
 }
 
 export const COLORS = [

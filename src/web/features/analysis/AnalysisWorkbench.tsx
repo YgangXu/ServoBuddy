@@ -2,7 +2,7 @@ import {useCallback, useEffect, useMemo, useState} from "react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {ToolLibrary} from "./ToolLibrary";
 import {ResourceTree} from "./ResourceTree";
-import {ChartWorkspace} from "./ChartWorkspace";
+import {ChartWorkspace, type PanelSpec} from "./ChartWorkspace";
 import {ResultInspector} from "./ResultInspector";
 import {ContextInspector} from "./ContextInspector";
 import {ImportWizard} from "@/features/data-import/ImportWizard";
@@ -10,6 +10,7 @@ import {ensureCatalogLoaded, getTool} from "@/core/tool-runtime/registry";
 import {defaultValues, validateClient} from "@/core/tool-runtime/schema";
 import {resolvePresentation} from "@/core/tool-runtime/presentation";
 import {useWorkspaceStore} from "@/core/workspace/store";
+import type {StftMetrics} from "@/core/visualization/SpectrogramHost";
 import {getAuthToken} from "@/services/api/client";
 import {
   createAnalysisRun,
@@ -25,7 +26,9 @@ import {
   buildFrame,
   fetchAllSeriesBins,
   fetchEnvelope,
+  isStftFrames,
   type DisplayFrame,
+  type SeriesBin,
   type WaveformSeries,
 } from "@/services/api/samples";
 import type {AnalysisResultView, ResourceNode} from "@/shared/types/analysis";
@@ -84,12 +87,12 @@ function toResultView(raw: Record<string, unknown>): AnalysisResultView {
   };
 }
 
-function binsToSeries(bins: number[][], color: string, name: string): {
+function binsToSeries(bins: SeriesBin[], color: string, name: string): {
   frame: DisplayFrame;
   series: WaveformSeries[];
 } {
   const points = bins.map((bin, index) => {
-    const value = Array.isArray(bin) ? Number(bin[1] ?? bin[0]) : Number(bin);
+    const value = typeof bin[1] === "number" ? bin[1] : Number(bin[0]);
     return {
       sample_index: index,
       min: Number.isFinite(value) ? value : null,
@@ -108,6 +111,34 @@ function binsToSeries(bins: number[][], color: string, name: string): {
     },
   };
   return {frame, series: [{color, name, points}]};
+}
+
+function metricMap(result: AnalysisResultView): Record<string, number | string | null> {
+  return Object.fromEntries(result.metrics.map(entry => [entry.name, entry.value]));
+}
+
+function stftMetricsFromResult(result: AnalysisResultView): StftMetrics {
+  const metrics = metricMap(result);
+  const asNumber = (name: string) => {
+    const value = Number(metrics[name]);
+    return Number.isFinite(value) ? value : undefined;
+  };
+  return {
+    rate_hz: asNumber("rate_hz"),
+    frame_count: asNumber("frame_count"),
+    bin_count: asNumber("bin_count"),
+    frequency_resolution_hz: asNumber("frequency_resolution_hz"),
+    time_resolution_s: asNumber("time_resolution_s"),
+  };
+}
+
+function outputDomainForTool(tool: ReturnType<typeof getTool>): "time" | "frequency" | "time_frequency" | "scalar" {
+  if (!tool) return "time";
+  if (tool.presentation.createDerivedSignal) return "time";
+  if (tool.presentation.defaultLayout === "metrics") return "scalar";
+  if (tool.presentation.chartType === "spectrogram") return "time_frequency";
+  if (tool.category === "spectral") return "frequency";
+  return "time";
 }
 
 export function AnalysisWorkbench() {
@@ -139,11 +170,7 @@ export function AnalysisWorkbench() {
   const [artifactByResult, setArtifactByResult] = useState<Record<string, string>>({});
   const [timeSeries, setTimeSeries] = useState<WaveformSeries[]>([]);
   const [timeFrame, setTimeFrame] = useState<DisplayFrame | null>(null);
-  const [resultPanel, setResultPanel] = useState<{
-    frame: DisplayFrame;
-    series: WaveformSeries[];
-    title: string;
-  } | null>(null);
+  const [resultPanel, setResultPanel] = useState<PanelSpec | null>(null);
   const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
@@ -265,11 +292,29 @@ export function AnalysisWorkbench() {
     void fetchAllSeriesBins(seriesRef, Number(activeResult.provenance?.series_count || 0))
       .then(bins => {
         if (cancelled || !bins.length) return;
-        const plotted = binsToSeries(bins, COLORS[1], activeResult.analysisType);
-        setResultPanel({
-          ...plotted,
-          title: `${activeResult.analysisType} 结果`,
-        });
+        if (activeResult.analysisType === "stft" || isStftFrames(bins)) {
+          if (!isStftFrames(bins)) return;
+          setResultPanel({
+            id: "result",
+            kind: "spectrogram",
+            title: "时频图 (STFT)",
+            frames: bins,
+            metrics: stftMetricsFromResult(activeResult),
+          });
+        } else {
+          const plotted = binsToSeries(bins, COLORS[1], activeResult.analysisType);
+          const spacing = Number(metricMap(activeResult).frequency_resolution_hz);
+          setResultPanel({
+            id: "result",
+            kind: "waveform",
+            title: `${activeResult.analysisType} 结果`,
+            frame: plotted.frame,
+            series: plotted.series,
+            axisLabel: Number.isFinite(spacing) && spacing > 0
+              ? index => `${(index * spacing).toPrecision(4)} Hz`
+              : undefined,
+          });
+        }
         if (tool?.presentation.defaultLayout === "focus"
           || tool?.presentation.defaultLayout === "stack"
           || tool?.presentation.defaultLayout === "grid") {
@@ -338,9 +383,7 @@ export function AnalysisWorkbench() {
       tool.presentation,
       presentationOverride,
       "time",
-      tool.presentation.createDerivedSignal ? "time"
-        : tool.presentation.defaultLayout === "metrics" ? "scalar"
-          : tool.category === "spectral" ? "frequency" : "time",
+      outputDomainForTool(tool),
     )
     : "metrics";
 
@@ -389,22 +432,18 @@ export function AnalysisWorkbench() {
   });
 
   const panels = useMemo(() => {
-    const list = [];
+    const list: PanelSpec[] = [];
     if (timeFrame && timeSeries.length) {
       list.push({
         id: "time",
+        kind: "waveform",
         title: "时域",
         frame: timeFrame,
         series: timeSeries,
       });
     }
     if (resultPanel && (presentation === "focus" || presentation === "stack" || presentation === "grid")) {
-      list.push({
-        id: "result",
-        title: resultPanel.title,
-        frame: resultPanel.frame,
-        series: resultPanel.series,
-      });
+      list.push(resultPanel);
     }
     return list;
   }, [presentation, resultPanel, timeFrame, timeSeries]);
@@ -423,8 +462,8 @@ export function AnalysisWorkbench() {
           <strong>ServoBuddy</strong>
           <nav>
             <a href="/">监视器</a>
-            <a href="/analysis">分析</a>
-            <a href="/workbench/" aria-current="page">工作台</a>
+            <a href="/workbench/" aria-current="page">分析</a>
+            <a href="/analysis">经典分析</a>
           </nav>
         </div>
         <ToolLibrary />

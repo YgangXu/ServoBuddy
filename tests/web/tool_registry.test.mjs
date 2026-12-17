@@ -49,6 +49,13 @@ test("FFT defaults to focus presentation without derived signal", () => {
   assert.match(block, /createDerivedSignal: false/);
 });
 
+test("STFT uses spectrogram presentation and amplitude scaling", () => {
+  const block = toolBlock("analysis.stft");
+  assert.match(block, /chartType: "spectrogram"/);
+  assert.match(block, /defaultLayout: "focus"/);
+  assert.match(catalogSource, /default: "amplitude"/);
+});
+
 test("filter defaults to stack presentation and creates derived signal", () => {
   assert.match(
     catalogSource,

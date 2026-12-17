@@ -88,7 +88,8 @@ test("browser records, replays, inspects, analyzes and reopens a saved result", 
     await page.getByRole("button", {name: "停止数据流", exact: true}).click();
     await page.getByRole("button", {name: "开始数据流", exact: true}).waitFor();
 
-    await page.getByRole("link", {name: "分析", exact: true}).click();
+    // Classic analysis remains at /analysis; primary "分析" now opens React /workbench/.
+    await page.goto(`${origin}/analysis`);
     await page.getByRole("button", {name: /^数据集 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 已完成$/}).first().click();
     await page.getByRole("tab", {name: "数据集信息"}).click();
     await page.getByText("已校验完成", {exact: true}).waitFor();

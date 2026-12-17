@@ -25,52 +25,71 @@ function motorCsv() {
   return Buffer.from(`${lines.join("\n")}\n`);
 }
 
-test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 120000}, async () => {
+async function bootWorkbench() {
   const workspace = await mkdtemp(resolve(tmpdir(), "servobuddy-wb-"));
   const server = spawn(process.env.SERVOBUDDY_TEST_PYTHON || "python",
     ["-m", "servobuddy.web_server", "--port", "0", "--workspace", workspace], {
       cwd: root, env: {...process.env, PYTHONPATH: resolve(root, "src")},
     });
-  let browser;
   let diagnostics = "";
   server.stderr.on("data", chunk => { diagnostics += chunk.toString(); });
-  try {
-    const origin = await new Promise((resolveOrigin, reject) => {
-      let output = "";
-      const startup = setTimeout(() => reject(new Error(`Server startup timed out: ${diagnostics}`)), 10000);
-      server.on("error", error => { clearTimeout(startup); reject(error); });
-      server.on("exit", code => { clearTimeout(startup); reject(new Error(`Server exited ${code}: ${diagnostics}`)); });
-      server.stdout.on("data", chunk => {
-        output += chunk;
-        const match = output.match(/http:\/\/127\.0\.0\.1:\d+/);
-        if (match) { clearTimeout(startup); resolveOrigin(match[0]); }
-      });
+  const origin = await new Promise((resolveOrigin, reject) => {
+    let output = "";
+    const startup = setTimeout(() => reject(new Error(`Server startup timed out: ${diagnostics}`)), 10000);
+    server.on("error", error => { clearTimeout(startup); reject(error); });
+    server.on("exit", code => { clearTimeout(startup); reject(new Error(`Server exited ${code}: ${diagnostics}`)); });
+    server.stdout.on("data", chunk => {
+      output += chunk;
+      const match = output.match(/http:\/\/127\.0\.0\.1:\d+/);
+      if (match) { clearTimeout(startup); resolveOrigin(match[0]); }
     });
+  });
+  const browser = await chromium.launch({
+    ...(process.env.SERVOBUDDY_TEST_BROWSER ? {executablePath: process.env.SERVOBUDDY_TEST_BROWSER} : {}),
+  });
+  return {workspace, server, browser, origin, diagnostics: () => diagnostics};
+}
 
-    browser = await chromium.launch({
-      ...(process.env.SERVOBUDDY_TEST_BROWSER ? {executablePath: process.env.SERVOBUDDY_TEST_BROWSER} : {}),
-    });
-    const page = await browser.newPage({viewport: {width: 1440, height: 900}});
+async function shutdown({browser, server, workspace}) {
+  if (browser) await browser.close();
+  if (server.exitCode === null && server.pid) {
+    const exited = once(server, "exit");
+    server.kill();
+    await exited;
+  }
+  await rm(workspace, {recursive: true, force: true, maxRetries: 3});
+}
+
+async function importMotorCsv(page) {
+  await page.getByRole("button", {name: "导入数据"}).click();
+  await page.getByRole("heading", {name: "导入数据"}).waitFor();
+  await page.locator(".import-modal input[type=file]").setInputFiles({
+    name: "motor.csv",
+    mimeType: "text/csv",
+    buffer: motorCsv(),
+  });
+  await page.getByRole("button", {name: "上传并探测"}).click();
+  await page.getByRole("button", {name: "预览与校验"}).click();
+  await page.getByText(/可导入为数据集/).waitFor();
+  await page.getByRole("button", {name: "提交导入"}).click();
+  await page.getByText(/导入完成/).waitFor({timeout: 30000});
+  await page.getByLabel("分析工具库").waitFor();
+}
+
+test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 120000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
 
-    await page.goto(`${origin}/workbench/`);
+    await page.goto(`${ctx.origin}/workbench/`);
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
+    await page.getByRole("link", {name: "分析", exact: true}).waitFor();
+    await page.getByRole("link", {name: "经典分析", exact: true}).waitFor();
 
-    await page.getByRole("button", {name: "导入数据"}).click();
-    await page.getByRole("heading", {name: "导入数据"}).waitFor();
-    await page.locator(".import-modal input[type=file]").setInputFiles({
-      name: "motor.csv",
-      mimeType: "text/csv",
-      buffer: motorCsv(),
-    });
-    await page.getByRole("button", {name: "上传并探测"}).click();
-    await page.getByRole("button", {name: "预览与校验"}).click();
-    await page.getByText(/可导入为数据集/).waitFor();
-    await page.getByRole("button", {name: "提交导入"}).click();
-    await page.getByText(/导入完成/).waitFor({timeout: 30000});
-    await page.getByLabel("分析工具库").waitFor();
+    await importMotorCsv(page);
 
     await page.getByRole("heading", {name: "常用工具"}).locator("..")
       .getByRole("button", {name: "FFT 频谱分析"}).click();
@@ -84,14 +103,38 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     const metrics = await page.locator(".result-body").innerText();
     assert.match(metrics, /mean|rms|dominant|主频|均方根|均值|frequency|amplitude/i);
     assert.ok(await page.locator("canvas").count() > 0);
+    await page.getByRole("button", {name: "适应窗口"}).click();
+    await page.getByText("点击波形查看光标处数值").waitFor();
     assert.deepEqual(errors, []);
   } finally {
-    if (browser) await browser.close();
-    if (server.exitCode === null && server.pid) {
-      const exited = once(server, "exit");
-      server.kill();
-      await exited;
-    }
-    await rm(workspace, {recursive: true, force: true, maxRetries: 3});
+    await shutdown(ctx);
+  }
+});
+
+test("React workbench: STFT spectrogram panel smoke", {timeout: 120000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await page.getByLabel("分析工具库").waitFor();
+    await importMotorCsv(page);
+
+    await page.getByRole("heading", {name: "频域分析"}).locator("..")
+      .getByRole("button", {name: "STFT 时频分析"}).click();
+    await page.getByText("当前：STFT 时频分析").waitFor();
+    await page.getByRole("button", {name: "运行分析"}).click();
+    await page.waitForFunction(() => {
+      const text = document.body.innerText;
+      return text.includes("时频图") || text.includes("分析完成") || text.includes("frame_count");
+    }, null, {timeout: 45000});
+    await page.getByText(/帧 × .* 频点/).waitFor({timeout: 15000});
+    assert.ok(await page.getByLabel("时频图 (STFT)").count() >= 1);
+    assert.deepEqual(errors, []);
+  } finally {
+    await shutdown(ctx);
   }
 });

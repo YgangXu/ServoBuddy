@@ -1,8 +1,12 @@
 /** React lifecycle adapter around the existing Canvas Waveform renderer. */
 
-import {useEffect, useRef} from "react";
+import {forwardRef, useEffect, useImperativeHandle, useRef} from "react";
 import {Waveform} from "../../waveform.js";
 import type {DisplayFrame, WaveformSeries} from "@/services/api/samples";
+
+export interface WaveformHostHandle {
+  fit: () => void;
+}
 
 interface Props {
   frame: DisplayFrame | null;
@@ -14,7 +18,7 @@ interface Props {
   "aria-label"?: string;
 }
 
-export function WaveformHost({
+export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function WaveformHost({
   frame,
   series,
   highlight = null,
@@ -22,11 +26,17 @@ export function WaveformHost({
   axisLabel,
   className,
   "aria-label": ariaLabel,
-}: Props) {
+}, ref) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartRef = useRef<Waveform | null>(null);
   const cursorRef = useRef(onCursor);
   cursorRef.current = onCursor;
+
+  useImperativeHandle(ref, () => ({
+    fit: () => {
+      chartRef.current?.fit();
+    },
+  }), []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -47,6 +57,8 @@ export function WaveformHost({
     const chart = chartRef.current;
     if (!chart || !frame) return;
     chart.highlight = highlight;
+    chart.cursor = null;
+    chart.fit();
     chart.update(frame, series);
   }, [frame, series, highlight]);
 
@@ -59,4 +71,4 @@ export function WaveformHost({
       style={{width: "100%", height: "100%", display: "block"}}
     />
   );
-}
+});

@@ -96,9 +96,9 @@ const stftSchema: ParameterSchema = {
       key: "scaling",
       label: "标度",
       type: "enum",
-      default: "magnitude",
+      default: "amplitude",
       options: [
-        {value: "magnitude", label: "幅值"},
+        {value: "amplitude", label: "幅值"},
         {value: "psd", label: "PSD"},
       ],
     },
