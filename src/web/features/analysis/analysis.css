@@ -376,6 +376,27 @@ button.linkish:hover {
   border-bottom: 1px solid var(--sb-line);
 }
 
+.chart-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.chart-panel-drag {
+  cursor: grab;
+  border: 0;
+  background: transparent;
+  color: var(--sb-muted, #667);
+  padding: 0.1rem 0.25rem;
+  font: inherit;
+  letter-spacing: -0.08em;
+}
+
+.chart-panel-drag:active {
+  cursor: grabbing;
+}
+
 .chart-panel-actions {
   display: flex;
   flex-wrap: wrap;
@@ -387,6 +408,11 @@ button.linkish:hover {
 .chart-panel-actions button {
   font-size: 0.75rem;
   padding: 0.15rem 0.4rem;
+}
+
+.chart-panel.is-drop-target {
+  outline: 2px dashed color-mix(in srgb, var(--sb-accent, #3b82f6) 55%, var(--sb-line));
+  outline-offset: -2px;
 }
 
 .chart-grid.is-maximized .chart-panel {

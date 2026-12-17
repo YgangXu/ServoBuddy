@@ -14,6 +14,7 @@ import {
 import {OverviewHost} from "@/core/visualization/OverviewHost";
 import type {PresentationMode} from "@/shared/types/analysis";
 import type {DisplayFrame, WaveformSeries} from "@/services/api/samples";
+import {applyPanelOrder, moveId, reorderIds} from "@/core/workspace/panelOrder";
 import {useWorkspaceStore} from "@/core/workspace/store";
 
 export type WaveformPanel = {
@@ -129,12 +130,16 @@ export function ChartWorkspace({
   const [hiddenPanelIds, setHiddenPanelIds] = useState<string[]>([]);
   const [copiedPanels, setCopiedPanels] = useState<PanelSpec[]>([]);
   const [maximizedPanelId, setMaximizedPanelId] = useState<string | undefined>();
+  const [panelOrder, setPanelOrder] = useState<string[]>([]);
+  const [dragOverPanelId, setDragOverPanelId] = useState<string | undefined>();
   const copySerial = useRef(0);
 
   useEffect(() => {
     setHiddenPanelIds([]);
     setCopiedPanels([]);
     setMaximizedPanelId(undefined);
+    setPanelOrder([]);
+    setDragOverPanelId(undefined);
     copySerial.current = 0;
   }, [activeChartTabId]);
 
@@ -156,25 +161,31 @@ export function ChartWorkspace({
           ? "当前为仅计算指标模式：结果只出现在下方结果表。"
           : "从左侧打开 Dataset / DerivedSignal，或运行分析生成结果图。",
       }];
-    if (!copiedPanels.length) return base;
-    const ordered = [...base];
-    for (const copy of copiedPanels) {
-      const sourceId = copy.id.replace(/__copy_\d+$/, "");
-      const at = ordered.findIndex(panel => panel.id === sourceId);
-      if (at >= 0) ordered.splice(at + 1, 0, copy);
-      else ordered.push(copy);
+    let ordered = base;
+    if (copiedPanels.length) {
+      ordered = [...base];
+      for (const copy of copiedPanels) {
+        const sourceId = copy.id.replace(/__copy_\d+$/, "");
+        const at = ordered.findIndex(panel => panel.id === sourceId);
+        if (at >= 0) ordered.splice(at + 1, 0, copy);
+        else ordered.push(copy);
+      }
     }
-    return ordered;
-  }, [copiedPanels, mode, panels]);
+    return applyPanelOrder(ordered, panelOrder);
+  }, [copiedPanels, mode, panelOrder, panels]);
+
+  const openPanels = useMemo(
+    () => workingPanels.filter(panel => !hiddenPanelIds.includes(panel.id)),
+    [hiddenPanelIds, workingPanels],
+  );
 
   const visiblePanels = useMemo(() => {
-    const open = workingPanels.filter(panel => !hiddenPanelIds.includes(panel.id));
     if (maximizedPanelId) {
-      const maximized = open.find(panel => panel.id === maximizedPanelId);
+      const maximized = openPanels.find(panel => panel.id === maximizedPanelId);
       if (maximized) return [maximized];
     }
-    return open.slice(0, panelLimit(chartLayout));
-  }, [chartLayout, hiddenPanelIds, maximizedPanelId, workingPanels]);
+    return openPanels.slice(0, panelLimit(chartLayout));
+  }, [chartLayout, maximizedPanelId, openPanels]);
 
   const selection = overview.frame
     ? {
@@ -187,6 +198,7 @@ export function ChartWorkspace({
     setHiddenPanelIds(ids => (ids.includes(panelId) ? ids : [...ids, panelId]));
     if (maximizedPanelId === panelId) setMaximizedPanelId(undefined);
     setCopiedPanels(items => items.filter(item => item.id !== panelId));
+    setPanelOrder(order => order.filter(id => id !== panelId));
   };
 
   const copyPanel = (panel: PanelSpec) => {
@@ -194,9 +206,26 @@ export function ChartWorkspace({
     const next = clonePanel(panel, copySerial.current);
     setCopiedPanels(items => [...items, next]);
     setMaximizedPanelId(undefined);
-    const openCount = workingPanels.filter(item => !hiddenPanelIds.includes(item.id)).length + 1;
-    if (openCount > 2) setChartLayout("grid");
+    const baseIds = openPanels.map(item => item.id);
+    const insertAt = Math.max(0, baseIds.indexOf(panel.id) + 1);
+    const nextIds = [...baseIds];
+    nextIds.splice(insertAt, 0, next.id);
+    setPanelOrder(nextIds);
+    if (nextIds.length > 2) setChartLayout("grid");
     else if (chartLayout === "single") setChartLayout("stack");
+  };
+
+  const movePanel = (panelId: string, delta: -1 | 1) => {
+    const ids = openPanels.map(panel => panel.id);
+    const next = moveId(ids, panelId, delta);
+    if (next === ids) return;
+    setPanelOrder(next);
+  };
+
+  const dropPanel = (fromId: string, toId: string) => {
+    const ids = openPanels.map(panel => panel.id);
+    setPanelOrder(reorderIds(ids, fromId, toId));
+    setDragOverPanelId(undefined);
   };
 
   const exportPanelImage = (panelId: string, panelTitle: string) => {
@@ -298,17 +327,70 @@ export function ChartWorkspace({
           maximizedPanelId ? " is-maximized" : ""
         }`}
       >
-        {visiblePanels.map(panel => (
+        {visiblePanels.map((panel, index) => (
           <article
             key={panel.id}
-            className="chart-panel"
+            className={`chart-panel${dragOverPanelId === panel.id ? " is-drop-target" : ""}`}
             data-panel-id={panel.id}
             onClick={() => setInspectorContext("chart")}
+            onDragOver={event => {
+              event.preventDefault();
+              setDragOverPanelId(panel.id);
+            }}
+            onDragLeave={() => {
+              setDragOverPanelId(current => (current === panel.id ? undefined : current));
+            }}
+            onDrop={event => {
+              event.preventDefault();
+              const fromId = event.dataTransfer.getData("text/panel-id");
+              if (fromId) dropPanel(fromId, panel.id);
+            }}
           >
             <div className="chart-panel-head">
-              <strong>{panel.title}</strong>
+              <div className="chart-panel-title">
+                <button
+                  type="button"
+                  className="chart-panel-drag"
+                  draggable={!maximizedPanelId}
+                  aria-label={`拖动排序 ${panel.title}`}
+                  title="拖动以调整面板顺序"
+                  onClick={event => event.stopPropagation()}
+                  onDragStart={event => {
+                    event.dataTransfer.setData("text/panel-id", panel.id);
+                    event.dataTransfer.effectAllowed = "move";
+                  }}
+                  onDragEnd={() => setDragOverPanelId(undefined)}
+                >
+                  ⋮⋮
+                </button>
+                <strong>{panel.title}</strong>
+              </div>
               <div className="chart-panel-actions">
                 <span className="mode-pill">{PRESENTATION_LABEL[mode]}</span>
+                <button
+                  type="button"
+                  aria-label={`上移 ${panel.title}`}
+                  title="上移"
+                  disabled={Boolean(maximizedPanelId) || index === 0}
+                  onClick={event => {
+                    event.stopPropagation();
+                    movePanel(panel.id, -1);
+                  }}
+                >
+                  上移
+                </button>
+                <button
+                  type="button"
+                  aria-label={`下移 ${panel.title}`}
+                  title="下移"
+                  disabled={Boolean(maximizedPanelId) || index >= visiblePanels.length - 1}
+                  onClick={event => {
+                    event.stopPropagation();
+                    movePanel(panel.id, 1);
+                  }}
+                >
+                  下移
+                </button>
                 <button
                   type="button"
                   aria-label={`最大化 ${panel.title}`}
