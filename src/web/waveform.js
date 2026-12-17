@@ -17,9 +17,19 @@ export class Waveform {
       this.offset = Math.min(this.offset, 1 - 1 / this.zoom);
       this.draw();
     }, {passive: false});
+    const placeCursor = (clientX) => {
+      if (!this.frame || typeof this.onCursor !== "function") return;
+      const {left} = canvas.getBoundingClientRect();
+      const fraction = (clientX - left - 52) / Math.max(1, canvas.clientWidth - 65);
+      if (fraction < 0 || fraction > 1) return;
+      const {first, last} = this.bounds();
+      this.cursor = Math.round(first + fraction * (last - first));
+      this.onCursor(this.cursor);
+      this.draw();
+    };
     canvas.addEventListener("pointerdown", event => {
       this.drag = {x: event.clientX, offset: this.offset};
-      canvas.setPointerCapture(event.pointerId);
+      try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
     });
     canvas.addEventListener("pointermove", event => {
       if (!this.drag) return;
@@ -29,17 +39,12 @@ export class Waveform {
     });
     canvas.addEventListener("pointercancel", () => { this.drag = null; });
     canvas.addEventListener("pointerup", event => {
-      if (this.drag && Math.abs(event.clientX - this.drag.x) < 5 && this.frame) {
-        const {left} = canvas.getBoundingClientRect();
-        const fraction = (event.clientX - left - 52) / Math.max(1, canvas.clientWidth - 65);
-        if (fraction >= 0 && fraction <= 1) {
-          const {first, last} = this.bounds();
-          this.cursor = Math.round(first + fraction * (last - first));
-          this.onCursor(this.cursor);
-        }
-      }
+      if (this.drag && Math.abs(event.clientX - this.drag.x) < 5) placeCursor(event.clientX);
       this.drag = null;
       this.draw();
+    });
+    canvas.addEventListener("click", event => {
+      placeCursor(event.clientX);
     });
   }
 

@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState} from "react";
+import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {ToolLibrary} from "./ToolLibrary";
 import {ResourceTree} from "./ResourceTree";
@@ -223,9 +223,12 @@ export function AnalysisWorkbench() {
   const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
+    // Seed defaults once when the catalog tool is known and the draft is still empty.
+    // Do not reset on every tool identity tick — that races with ParameterForm edits.
     if (!tool) return;
+    if (Object.keys(draft).length) return;
     setParameterDraft(defaultValues(tool.parametersSchema));
-  }, [tool, setParameterDraft]);
+  }, [tool, draft, setParameterDraft]);
 
   const projectsQuery = useQuery({
     queryKey: ["projects"],
@@ -320,18 +323,25 @@ export function AnalysisWorkbench() {
     setArtifactByResult(map);
   }, [runsQuery.data]);
 
-  const presentArtifact = useCallback(async (artifactId: string) => {
+  const presentedArtifactId = useRef<string | null>(null);
+  const selectedResultIdRef = useRef(selectedResultId);
+  selectedResultIdRef.current = selectedResultId;
+  const presentArtifact = useCallback(async (artifactId: string, {force = false} = {}) => {
+    if (!force && presentedArtifactId.current === artifactId) return;
     const raw = await readArtifactContent(artifactId);
     const view = toResultView(raw);
+    presentedArtifactId.current = artifactId;
     setRawArtifact(raw);
     setActiveResult(view);
-    if (view.analysisResultId) setSelectedResultId(view.analysisResultId);
+    if (view.analysisResultId && view.analysisResultId !== selectedResultIdRef.current) {
+      setSelectedResultId(view.analysisResultId);
+    }
   }, [setSelectedResultId]);
 
   useEffect(() => {
     if (!selectedResultId) return;
     const artifactId = artifactByResult[selectedResultId];
-    if (!artifactId) return;
+    if (!artifactId || presentedArtifactId.current === artifactId) return;
     void presentArtifact(artifactId)
       .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
   }, [selectedResultId, artifactByResult, presentArtifact, setMessage]);
@@ -562,16 +572,19 @@ export function AnalysisWorkbench() {
       const body = await buildRunBody();
       return createAnalysisRun(projectId, body);
     },
+    onMutate: () => {
+      setMessage("分析运行中…");
+    },
     onSuccess: async task => {
-      setMessage("分析完成");
       await queryClient.invalidateQueries({queryKey: ["datasets"]});
       await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
       const artifactId = String(task.artifact_id || "");
       if (artifactId) await presentArtifact(artifactId);
+      setBottomTab("results");
       if (tool?.presentation.createDerivedSignal) {
         await datasetsQuery.refetch();
-        setBottomTab("results");
       }
+      setMessage("分析完成");
     },
     onError: error => {
       setMessage(error instanceof Error ? error.message : String(error));
@@ -583,12 +596,15 @@ export function AnalysisWorkbench() {
       if (!activeResult?.analysisResultId) throw new Error("没有可重跑的结果");
       return rerunAnalysisRun(activeResult.analysisResultId);
     },
+    onMutate: () => {
+      setMessage("重新运行中…");
+    },
     onSuccess: async task => {
-      setMessage("重新运行完成");
       await queryClient.invalidateQueries({queryKey: ["datasets"]});
       await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
       const artifactId = String(task.artifact_id || "");
       if (artifactId) await presentArtifact(artifactId);
+      setMessage("重新运行完成");
     },
     onError: error => setMessage(error instanceof Error ? error.message : String(error)),
   });
@@ -599,6 +615,7 @@ export function AnalysisWorkbench() {
     if (tool.presentation.createDerivedSignal) {
       throw new Error("工作流的最后一步需要选择分析工具（不能以派生运算结尾）");
     }
+    setMessage("工作流运行中…");
     const body = await buildRunBody();
     const task = await createAnalysisWorkflow(projectId, {
       input: body.input,
@@ -609,18 +626,18 @@ export function AnalysisWorkbench() {
         Object.entries(body).filter(([key]) => !["input", "count", "quality_policy"].includes(key)),
       ),
     });
-    setMessage("工作流完成");
     await queryClient.invalidateQueries({queryKey: ["datasets"]});
     await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
     const artifactId = String(task.artifact_id || "");
     if (artifactId) await presentArtifact(artifactId);
     await datasetsQuery.refetch();
+    setMessage("工作流完成");
   }, [buildRunBody, datasetsQuery, presentArtifact, projectId, queryClient, setMessage, tool]);
 
   const panels = useMemo(() => {
-    const list: PanelSpec[] = [];
+    const timePanels: PanelSpec[] = [];
     if (parentPreview) {
-      list.push({
+      timePanels.push({
         id: "parent",
         kind: "waveform",
         title: parentPreview.title,
@@ -629,7 +646,7 @@ export function AnalysisWorkbench() {
       });
     }
     if (timeFrame && timeSeries.length) {
-      list.push({
+      timePanels.push({
         id: "time",
         kind: "waveform",
         title: parentPreview ? "派生 · 当前数据集" : (
@@ -641,11 +658,19 @@ export function AnalysisWorkbench() {
         series: timeSeries,
       });
     }
-    if (resultPanels.length && (presentation === "focus" || presentation === "stack" || presentation === "grid")) {
-      list.push(...resultPanels);
+    const showResults = resultPanels.length > 0
+      && (presentation === "focus" || presentation === "stack" || presentation === "grid");
+    // Analysis result panels (spectrum dual-view, STFT, correlation) take priority over
+    // time/parent previews so stack/grid layout does not clip them away.
+    if (showResults && (
+      tool?.presentation.chartType === "spectrum"
+      || tool?.presentation.chartType === "spectrogram"
+      || tool?.presentation.chartType === "correlation"
+    )) {
+      return [...resultPanels, ...timePanels];
     }
-    return list;
-  }, [parentPreview, presentation, resultPanels, timeFrame, timeSeries]);
+    return showResults ? [...timePanels, ...resultPanels] : timePanels;
+  }, [parentPreview, presentation, resultPanels, timeFrame, timeSeries, tool]);
 
   const rangeBounds = inspection
     ? {

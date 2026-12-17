@@ -104,10 +104,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setChartLayout: chartLayout => set({chartLayout}),
       setSelectedDatasetId: selectedDatasetId => set({selectedDatasetId}),
       setSelectedChannelIds: selectedChannelIds => set({selectedChannelIds}),
-      setSelectedResultId: selectedResultId => set({
-        selectedResultId,
-        inspectorContext: selectedResultId ? "result" : "tool",
-        bottomTab: "results",
+      setSelectedResultId: selectedResultId => set(state => {
+        if (state.selectedResultId === selectedResultId) return state;
+        return {
+          selectedResultId,
+          inspectorContext: selectedResultId ? "result" : "tool",
+          bottomTab: "results",
+        };
       }),
       setAnalysisRange: analysisRange => set({analysisRange}),
       setQualityPolicyMode: qualityPolicyMode => set({qualityPolicyMode}),

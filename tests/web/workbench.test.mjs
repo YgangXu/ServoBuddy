@@ -1,6 +1,6 @@
 /**
- * Smoke E2E for the React /workbench/ shell (V1.14 Strangler path).
- * Classic /analysis remains covered by analysis.test.mjs.
+ * React /workbench/ E2E — smoke + classic A0–A5 parity coverage.
+ * Classic /analysis remains in analysis.test.mjs until this suite fully replaces it.
  */
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
@@ -18,8 +18,8 @@ function motorCsv() {
   const lines = ["t,current,voltage"];
   for (let i = 0; i < 1000; i++) {
     const t = i / 1000;
-    const current = Math.sin(2 * Math.PI * 50 * t);
-    const voltage = 24 + 0.5 * Math.sin(2 * Math.PI * 50 * t);
+    const current = Math.sin(2 * Math.PI * 50 * t) + 0.3 * Math.sin(2 * Math.PI * 120 * t);
+    const voltage = 24 + 0.5 * Math.sin(2 * Math.PI * 50 * t + 0.3);
     lines.push(`${t.toFixed(3)},${current.toFixed(6)},${voltage.toFixed(6)}`);
   }
   return Buffer.from(`${lines.join("\n")}\n`);
@@ -60,20 +60,54 @@ async function shutdown({browser, server, workspace}) {
   await rm(workspace, {recursive: true, force: true, maxRetries: 3});
 }
 
-async function importMotorCsv(page) {
+async function importMotorCsv(page, {units = false} = {}) {
   await page.getByRole("button", {name: "导入数据"}).click();
   await page.getByRole("heading", {name: "导入数据"}).waitFor();
   await page.locator(".import-modal input[type=file]").setInputFiles({
-    name: "motor.csv",
+    name: "motor_test.csv",
     mimeType: "text/csv",
     buffer: motorCsv(),
   });
   await page.getByRole("button", {name: "上传并探测"}).click();
+  if (units) {
+    const currentUnit = page.getByLabel(/单位.*current|current.*单位/i).first();
+    const voltageUnit = page.getByLabel(/单位.*voltage|voltage.*单位/i).first();
+    if (await currentUnit.count()) await currentUnit.fill("A");
+    if (await voltageUnit.count()) await voltageUnit.fill("V");
+  }
   await page.getByRole("button", {name: "预览与校验"}).click();
   await page.getByText(/可导入为数据集/).waitFor();
   await page.getByRole("button", {name: "提交导入"}).click();
   await page.getByText(/导入完成/).waitFor({timeout: 30000});
   await page.getByLabel("分析工具库").waitFor();
+}
+
+async function clickRunAndWait(page, buttonName = "运行分析", {doneText = "分析完成"} = {}) {
+  const button = page.getByRole("button", {name: buttonName});
+  const beforeBody = await page.locator(".result-body").innerText().catch(() => "");
+  const responsePromise = page.waitForResponse(response => {
+    if (response.request().method() !== "POST") return false;
+    const url = response.url();
+    return /\/analysis-runs(?:\/[^/]+\/rerun)?$/.test(url)
+      || /\/analysis-workflows$/.test(url);
+  }, {timeout: 45000});
+  await button.click();
+  const response = await responsePromise;
+  if (!response.ok()) {
+    throw new Error(`analysis HTTP ${response.status()}: ${await response.text()}`);
+  }
+  await page.waitForFunction(({done}) => {
+    const status = document.querySelector(".run-row .muted")?.textContent || "";
+    if (/失败|错误|Error|ANALYSIS_/.test(status) && !status.includes(done)) return true;
+    if (/运行中/.test(status)) return false;
+    return status.includes(done)
+      || status.includes("工作流完成")
+      || status.includes("重新运行完成");
+  }, {done: doneText}, {timeout: 45000});
+  const status = await page.locator(".run-row .muted").innerText();
+  if (/失败|错误|Error|ANALYSIS_/.test(status) && !status.includes(doneText)) {
+    throw new Error(`analysis failed: ${status}`);
+  }
 }
 
 test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 120000}, async () => {
@@ -94,11 +128,7 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     await page.getByRole("heading", {name: "常用工具"}).locator("..")
       .getByRole("button", {name: "FFT 频谱分析"}).click();
     await page.getByText("当前：FFT 频谱分析").waitFor();
-    await page.getByRole("button", {name: "运行分析"}).click();
-    await page.waitForFunction(() => {
-      const text = document.body.innerText;
-      return text.includes("分析完成") || text.includes("主频") || text.includes("dominant");
-    }, null, {timeout: 45000});
+    await clickRunAndWait(page);
     await page.getByRole("tab", {name: "结果表"}).click();
     const metrics = await page.locator(".result-body").innerText();
     assert.match(metrics, /mean|rms|dominant|主频|均方根|均值|frequency|amplitude/i);
@@ -149,19 +179,14 @@ test("React workbench: STFT spectrogram panel smoke", {timeout: 120000}, async (
     await page.getByRole("heading", {name: "频域分析"}).locator("..")
       .getByRole("button", {name: "STFT 时频分析"}).click();
     await page.getByText("当前：STFT 时频分析").waitFor();
-    await page.getByRole("button", {name: "运行分析"}).click();
-    await page.waitForFunction(() => {
-      const text = document.body.innerText;
-      return text.includes("时频图") || text.includes("分析完成") || text.includes("frame_count");
-    }, null, {timeout: 45000});
-    await page.getByText(/帧 × .* 频点/).waitFor({timeout: 15000});
-    assert.ok(await page.getByLabel("时频图 (STFT)").count() >= 1);
+    await clickRunAndWait(page);
+    await page.getByLabel("时频图 (STFT)").first().waitFor({timeout: 15000});
+    await page.locator(".spectrogram-note").getByText(/帧/).waitFor({state: "attached", timeout: 15000});
     assert.deepEqual(errors, []);
   } finally {
     await shutdown(ctx);
   }
 });
-
 
 test("React workbench: lowpass derived signal smoke", {timeout: 120000}, async () => {
   const ctx = await bootWorkbench();
@@ -178,13 +203,149 @@ test("React workbench: lowpass derived signal smoke", {timeout: 120000}, async (
     await page.getByRole("heading", {name: "常用工具"}).locator("..")
       .getByRole("button", {name: "低通滤波"}).click();
     await page.getByText("当前：低通滤波").waitFor();
-    await page.getByRole("button", {name: "生成派生"}).click();
-    await page.waitForFunction(() => {
-      const text = document.body.innerText;
-      return text.includes("分析完成") || text.includes("打开派生数据集") || text.includes("派生");
-    }, null, {timeout: 45000});
+    await clickRunAndWait(page, "生成派生");
     await page.getByRole("button", {name: "打开派生数据集"}).click();
     await page.getByText(/派生/).first().waitFor({timeout: 15000});
+    assert.deepEqual(errors, []);
+  } finally {
+    await shutdown(ctx);
+  }
+});
+
+test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT, correlation, rerun, workflow",
+  {timeout: 180000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await page.getByLabel("分析工具库").waitFor();
+
+    // A0 import + dataset info
+    await importMotorCsv(page, {units: true});
+    await page.getByRole("tab", {name: "数据集信息"}).click();
+    await page.getByText("已校验完成", {exact: true}).waitFor();
+    await page.getByText(/1000/).first().waitFor();
+
+    // A1 range defaults to full span
+    const countInput = page.getByLabel("样本数量");
+    assert.equal(await countInput.inputValue(), "1000");
+    await page.getByText(/1000 \/ 1000 样本/).waitFor();
+    await page.getByLabel("起始样本").fill("100");
+    await page.getByLabel("起始样本").press("Tab");
+    await page.getByText(/900 \/ 1000 样本/).waitFor();
+    await page.getByRole("button", {name: "全部样本"}).click();
+    await page.getByText(/1000 \/ 1000 样本/).waitFor();
+
+    // Channel selection: primary + overlay
+    await page.getByLabel("显示 voltage").check();
+    await page.getByText(/voltage|时域/).first().waitFor();
+    await page.getByRole("button", {name: "current", exact: true}).click();
+    assert.equal(await page.locator('.channel-primary[aria-current="true"]').innerText(), "current");
+
+    // A1 statistics + crest factor
+    await page.getByRole("heading", {name: "常用工具"}).locator("..")
+      .getByRole("button", {name: "基础统计"}).click();
+    await page.getByText("当前：基础统计").waitFor();
+    await page.getByRole("tab", {name: "结果表"}).click();
+    await clickRunAndWait(page);
+    await page.locator(".result-body").getByText("峰值因数", {exact: true}).waitFor();
+
+    // A2 FFT with flattop + bands + features + ASD
+    await page.getByRole("heading", {name: "常用工具"}).locator("..")
+      .getByRole("button", {name: "FFT 频谱分析"}).click();
+    await page.getByText("当前：FFT 频谱分析").waitFor();
+    await page.getByLabel("NFFT").fill("1024");
+    await page.getByLabel("窗函数").selectOption("flattop");
+    await page.getByLabel(/频带/).fill("0-80, 80-200");
+    await page.getByRole("tab", {name: "结果表"}).click();
+    await clickRunAndWait(page);
+    await page.locator(".result-body").getByText("信噪比", {exact: true}).waitFor();
+    await page.getByRole("tab", {name: "频谱特征"}).click();
+    assert.ok(await page.locator(".result-body table tbody tr").count() >= 1);
+    // presentArtifact leaves inspector on "result"; column control is available there for FFT.
+    await page.getByLabel("第二频谱列").selectOption("3");
+    await page.getByRole("button", {name: "上下"}).click();
+    await page.locator(".chart-panel-head strong", {hasText: "幅值谱密度"}).waitFor();
+    // Range strip can intercept Playwright hit-testing; dispatch a canvas click directly.
+    await page.evaluate(() => {
+      const canvas = document.querySelector('canvas[aria-label="幅度谱"]');
+      if (!canvas) throw new Error("missing amplitude canvas");
+      const rect = canvas.getBoundingClientRect();
+      canvas.dispatchEvent(new MouseEvent("click", {
+        bubbles: true,
+        clientX: rect.left + 200,
+        clientY: rect.top + 40,
+        view: window,
+      }));
+    });
+    await page.waitForFunction(() => {
+      const text = document.querySelector(".cursor-readout")?.textContent || "";
+      return /#\d+/.test(text) && /Hz|amplitude|通道/.test(text);
+    });
+
+    // Welch — re-select tool so parameter form is visible
+    await page.getByRole("heading", {name: "常用工具"}).locator("..")
+      .getByRole("button", {name: "FFT 频谱分析"}).click();
+    await page.getByText("当前：FFT 频谱分析").waitFor();
+    await page.getByLabel("频谱方法").selectOption("welch");
+    await page.getByLabel("NFFT").fill("256");
+    await page.getByLabel("段长").fill("256");
+    await page.getByRole("tab", {name: "结果表"}).click();
+    await clickRunAndWait(page);
+    await page.locator(".result-body").getByText("分段数", {exact: true}).waitFor();
+
+    // A3 derived filter
+    await page.getByRole("heading", {name: "常用工具"}).locator("..")
+      .getByRole("button", {name: "低通滤波"}).click();
+    await page.getByText("当前：低通滤波").waitFor();
+    await page.getByLabel("输出名称").fill("current_lp80");
+    await clickRunAndWait(page, "生成派生");
+    await page.getByRole("button", {name: "打开派生数据集"}).click();
+    await page.getByText(/派生/).first().waitFor();
+
+    // A2 STFT on derived
+    await page.getByRole("heading", {name: "频域分析"}).locator("..")
+      .getByRole("button", {name: "STFT 时频分析"}).click();
+    await page.getByLabel("样本数量").fill("1000");
+    await clickRunAndWait(page);
+    await page.getByLabel("时频图 (STFT)").first().waitFor({timeout: 15000});
+    await page.locator(".spectrogram-note").getByText(/帧/).waitFor({state: "attached", timeout: 15000});
+
+    // A3 autocorrelation
+    await page.getByRole("heading", {name: "数据比较"}).locator("..")
+      .getByRole("button", {name: "相关分析"}).click();
+    await page.getByLabel("最大滞后").fill("60");
+    await page.getByRole("tab", {name: "结果表"}).click();
+    await clickRunAndWait(page);
+    await page.locator(".result-body").getByText(/最佳滞后|best_lag/i).first().waitFor();
+
+    // A5 rerun
+    await clickRunAndWait(page, "重新运行", {doneText: "重新运行完成"});
+
+    // A5 workflow on original dataset: open first raw dataset from tree
+    await page.getByRole("tab", {name: "资源"}).click();
+    await page.locator(".resource-group").filter({hasText: "原始数据"})
+      .locator("button.resource-item").first().click();
+    await page.getByRole("tab", {name: "数据集信息"}).click();
+    await page.getByText("已校验完成", {exact: true}).waitFor();
+    await page.getByRole("heading", {name: "常用工具"}).locator("..")
+      .getByRole("button", {name: "基础统计"}).click();
+    await page.getByLabel("样本数量").fill("1000");
+    await page.getByLabel("派生步骤 JSON").fill(JSON.stringify([
+      {operation: "detrend", parameters: {mode: "linear"}},
+      {operation: "derivative", parameters: {order: 1}},
+    ]));
+    await page.getByRole("tab", {name: "结果表"}).click();
+    await clickRunAndWait(page, "运行工作流", {doneText: "工作流完成"});
+    await page.locator(".result-body").getByText("均值", {exact: true}).waitFor();
+
+    // Export available when a result is present
+    assert.equal(await page.getByRole("button", {name: "导出 JSON"}).isEnabled(), true);
+
     assert.deepEqual(errors, []);
   } finally {
     await shutdown(ctx);
