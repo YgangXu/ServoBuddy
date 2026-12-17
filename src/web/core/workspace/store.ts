@@ -310,7 +310,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           ...state.canvasViews,
           [state.activeChartTabId]: snapshot,
           [routed.activeChartTabId]: state.canvasViews[routed.activeChartTabId]
-            || emptyCanvasView({chartLayout: state.chartLayout}),
+            || emptyCanvasView({
+              chartLayout: state.chartLayout,
+              // Keep dataset binding so auto-open does not steal back to observe.
+              selectedDatasetId: snapshot.selectedDatasetId,
+              selectedChannelIds: snapshot.selectedChannelIds,
+              visibleChannelIds: snapshot.visibleChannelIds,
+              analysisRange: snapshot.analysisRange,
+            }),
         };
         const restored = views[routed.activeChartTabId];
         return {
@@ -318,6 +325,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           chartTabs: routed.tabs,
           activeChartTabId: routed.activeChartTabId,
           canvasViews: views,
+          // Never blank the active dataset when focusing a result canvas.
+          selectedDatasetId: restored.selectedDatasetId || state.selectedDatasetId,
           selectedResultId: next.resultId,
           inspectorContext: "result",
           inspectorPane: activation.inspectorPane,
@@ -370,6 +379,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             ...applyCanvasView(restored),
             activeChartTabId: tabId,
             canvasViews: views,
+            selectedDatasetId: restored.selectedDatasetId || state.selectedDatasetId,
             selectedResultId: tab.resultId,
             inspectorContext: "result",
             inspectorPane: activation.inspectorPane,

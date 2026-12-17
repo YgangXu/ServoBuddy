@@ -460,11 +460,14 @@ export function AnalysisWorkbench() {
 
   useEffect(() => {
     const items = datasetsQuery.data || [];
+    // Do not auto-open while a result canvas is focused — that would steal display
+    // and clear the just-presented analysis overlays.
+    if (activeTabKind === "result") return;
     if (!importing.current && !selectedDatasetId && !importOpen && items.length) {
       const preferred = items.find(item => item.status === "complete") || items[0];
       if (preferred) void openDataset(preferred.dataset_id);
     }
-  }, [datasetsQuery.data, openDataset, selectedDatasetId, importOpen]);
+  }, [activeTabKind, datasetsQuery.data, openDataset, selectedDatasetId, importOpen]);
 
   useEffect(() => {
     const map: Record<string, string> = {};
@@ -534,9 +537,13 @@ export function AnalysisWorkbench() {
       .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
   }, [selectedResultId, artifactByResult, presentArtifact, setMessage, activeChartTabId, live]);
 
-  // Switching to an observe canvas clears result overlays only — result tabs remain.
+  // Leaving a result canvas clears observe overlays; stay-on-observe must not wipe
+  // a just-presented result before the result tab focus lands.
+  const wasObserveRef = useRef(live);
   useEffect(() => {
-    if (!live) return;
+    const leftResult = !wasObserveRef.current && live;
+    wasObserveRef.current = live;
+    if (!live || !leftResult) return;
     setResultPanels([]);
     setActiveResult(null);
     setRawArtifact(null);
