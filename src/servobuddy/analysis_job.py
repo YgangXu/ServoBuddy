@@ -24,7 +24,7 @@ def _run_label(created_at):
     return _dataset_label(created_at)
 
 
-_TOOL_TYPES = {tool: f"analysis.{tool}" for tool in TOOLS}
+_TOOL_TYPES = {tool: f"analysis.{tool}" for tool in (*TOOLS, "v15")}
 _ARTIFACT_TYPES = {
     "response": "spectrum", "scatter": "table",
     "statistics": "table", "fft": "spectrum", "stft": "spectrum", "compare": "table",

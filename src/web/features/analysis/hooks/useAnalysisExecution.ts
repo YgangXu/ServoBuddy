@@ -153,6 +153,11 @@ export function useAnalysisExecution(input: {
       body.comparison = await resolveComparison(draftForRequest, inspection);
       if (!body.alignment) body.alignment = draftForRequest.alignment || "offset";
     }
+    if (tool.execution.handler === "v15") {
+      body.channel_ids = selectedChannelIds.filter(id => (
+        inspection.channels.some(channel => channel.channel_id === id)
+      ));
+    }
     return {kind: "server" as const, body, prepared};
   }, [
     analysisRange,

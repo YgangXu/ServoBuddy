@@ -70,17 +70,17 @@ function request(d:DatasetInspection, c:Config, range:Range, i:number) {
   if (i===0 && c.step) return withInput("analysis.transient", c.time, {
     settling_band_pct: c.band, low_pct: 10, high_pct: 90,
   });
-  if (i===0) return withInput("analysis.statistics", c.time, {variance_mode: "population"});
+  if (i===0) return withInput("time.statistics", c.time, {varianceMode: "population"});
   if (i===1) {
     const method = range.count > c.nfft ? "welch" : "periodogram";
-    return withInput(c.psd ? "analysis.psd" : "analysis.fft", c.spectrum, {
-      method, nfft: c.nfft, window: c.window, detrend: "constant", zero_pad: true,
-      peak_count: 5, segment_length: c.nfft, overlap: 0.5, bands: "",
+    return withInput(c.psd ? "spectral.psd" : "spectral.fft", c.spectrum, {
+      method, nfft: c.nfft, window: c.window, segmentLength: c.nfft, overlapRatio: 0.5,
+      removeMean: true,
     });
   }
   // Display toggle must not change the request, or every cell looks dirty.
-  if (i===2) return withInput("analysis.bode", c.drive, {
-    segment_length: c.segment, window: c.responseWindow, open_loop: c.open,
+  if (i===2) return withInput("spectral.frf", c.drive, {
+    segmentLength: c.segment, window: c.responseWindow, estimator: "H1", overlapRatio: 0.5,
   }, {comparison: source(c.output)});
   return withInput("analysis.scatter", c.x, {}, {comparison: source(c.y)});
 }

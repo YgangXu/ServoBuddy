@@ -5,6 +5,7 @@ import type {ParameterSchema} from "./schema";
 import type {PresentationPolicy} from "./presentation";
 import {ANALYSIS_TOOLS} from "./catalog";
 import {ENGINEERING_TOOLS} from "./engineeringCatalog";
+import {SPEC_TOOLS} from "./specCatalog";
 import "./clientExecutors";
 
 /** Where the tool body runs. Server tools keep using /analysis-runs. */
@@ -37,6 +38,12 @@ export interface ToolDefinition {
   category: ToolCategory;
   version: string;
   description?: string;
+  /** Subheading inside a category menu. */
+  group?: string;
+  /** Planned tools stay visible and cannot run. */
+  availability?: "ready" | "planned";
+  /** False hides a legacy tool from the category menu. */
+  menu?: boolean;
   favorite?: boolean;
   aliases?: string[];
   input: {
@@ -148,7 +155,8 @@ export function toolsByIds(ids: string[]): ToolDefinition[] {
 
 export function ensureCatalogLoaded(): void {
   if (registry.size > 0) return;
-  for (const tool of ANALYSIS_TOOLS) registerTool(tool);
+  for (const tool of ANALYSIS_TOOLS) registerTool({...tool, menu: false});
+  for (const tool of SPEC_TOOLS) registerTool(tool);
   for (const tool of ENGINEERING_TOOLS) registerTool(tool);
 }
 

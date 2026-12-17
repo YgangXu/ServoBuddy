@@ -6,8 +6,12 @@ export type ToolCategory =
   | "time"
   | "spectral"
   | "signal"
-  | "math"
+  | "timefreq"
   | "compare"
+  | "system"
+  | "mechanical"
+  | "statistics"
+  | "math"
   | "engineering"
   | "workflow"
   | "data";
