@@ -1,3 +1,4 @@
+import {SampleMenu, SampleDesk} from "./SampleDesk";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {ToolLibrary} from "./ToolLibrary";
@@ -717,6 +718,9 @@ export function AnalysisWorkbench() {
     return composeWorkbenchPanels(modeForTab, timePanels, resultsForTab);
   }, [activeChartTabId, parentPreview, presentation, resultPanels, timeFrame, timeSeries]);
 
+  const [sampleTool, chooseSample] = useState("阶跃响应");
+  const [showSample, setShowSample] = useState<boolean>();
+  const sample = showSample ?? (!inspection && !datasetsQuery.data?.length);
   const rangeBounds = inspection
     ? {
       first: inspection.first,
@@ -730,6 +734,7 @@ export function AnalysisWorkbench() {
     <main
       className={[
         "workbench-shell",
+        sample ? "sample" : "",
         navCollapsed ? "nav-collapsed" : "",
         inspectorCollapsed ? "insp-collapsed" : "",
         dockCollapsed ? "dock-collapsed" : "",
@@ -742,14 +747,16 @@ export function AnalysisWorkbench() {
     >
       <header className="workbench-top">
         <div className="brand-row">
-          <strong>ServoBuddy</strong>
+          <strong><i>∿</i> ServoBuddy</strong>
           <nav aria-label="主导航">
-            <a href="/">监视器</a>
+            <span>▧　工作台</span><a href="/">监视器</a>
             <a href="/workbench/" aria-current="page">分析</a>
-          </nav>
+            <span>学习</span><span>知识库</span><span>项目</span>
+            </nav>
+            <button onClick={()=>setShowSample(!sample)}>{sample?"返回数据工作区":"综合分析示例"}</button>
         </div>
         <div className="chrome-row">
-          <ToolLibrary />
+          {sample ? <SampleMenu tool={sampleTool} choose={chooseSample}/> : <ToolLibrary />}
           <div className="run-actions">
             <button type="button" onClick={() => setImportOpen(true)}>导入数据</button>
             <button
@@ -774,7 +781,8 @@ export function AnalysisWorkbench() {
             <button
               type="button"
               className="primary"
-              disabled={runMutation.isPending || !tool}
+              title={sample ? "示例预览，请先导入数据或返回数据工作区" : undefined}
+              disabled={sample || runMutation.isPending || !tool}
               onClick={() => runMutation.mutate()}
             >
               {tool?.presentation.createDerivedSignal ? "生成派生" : "运行分析"}
@@ -816,7 +824,7 @@ export function AnalysisWorkbench() {
             </ChromeMoreMenu>
           </div>
         </div>
-        <div className="run-row">
+        <div className="run-row" hidden={sample}>
           <span className="muted" aria-live="polite" title={message || undefined}>
             {tool ? `当前：${tool.name}` : "未选择工具"}
             {message ? ` · ${message}` : ""}
@@ -834,11 +842,13 @@ export function AnalysisWorkbench() {
             await queryClient.invalidateQueries({queryKey: ["datasets"]});
             await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
             await openDataset(datasetId);
+            setShowSample(false);
             setMessage(notice);
           })();
         }}
       />
 
+      {sample ? <SampleDesk key={sampleTool} tool={sampleTool} choose={chooseSample}/> : <>
       <aside className={`nav-dock${navCollapsed ? " is-collapsed" : ""}`} aria-label="资源">
         {navCollapsed ? (
           <button
@@ -907,6 +917,7 @@ export function AnalysisWorkbench() {
         inspection={inspection}
         onOpenDerived={id => void openDataset(id)}
       />
+      </>}
     </main>
   );
 }
