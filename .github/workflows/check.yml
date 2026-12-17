@@ -26,6 +26,17 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      - name: Package desktop workbench assets
+        if: runner.os == 'Linux' && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: servobuddy-workbench
+          path: |
+            src/web/dist/index.html
+            src/web/dist/assets/*.js
+            src/web/dist/assets/*.css
+          if-no-files-found: error
+          retention-days: 7
       - run: npm ci --prefix tests/web
       - if: runner.os == 'Linux'
         run: npx --prefix tests/web playwright install --with-deps chromium
