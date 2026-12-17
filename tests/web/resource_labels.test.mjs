@@ -27,7 +27,10 @@ test("ResourceTree no longer exposes 全选通道 and supports delete", () => {
   assert.doesNotMatch(tree, /取消全选/);
   assert.match(tree, /onDeleteResult/);
   assert.match(tree, /彻底删除此分析结果/);
-  assert.match(tree, /点击单独显示，勾选可叠加到同一张图/);
+  assert.doesNotMatch(tree, /type="checkbox"/);
+  assert.match(tree, /trace-color/);
+  assert.match(tree, /channel-name/);
+  assert.match(tree, /Ctrl\/⌘/);
 });
 
 test("WaveformHost fits after series update for unit changes", () => {

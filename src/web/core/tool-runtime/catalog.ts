@@ -1,7 +1,7 @@
 /** Built-in analysis tool catalog registered into Tool Registry. */
 
 import type {ToolDefinition} from "./registry";
-import type {ParameterSchema} from "./schema";
+import type {ParameterField, ParameterSchema} from "./schema";
 
 const WINDOW_OPTIONS = [
   {value: "hann", label: "Hann"},
@@ -217,29 +217,183 @@ const compareSchema: ParameterSchema = {
 
 const BINARY_OPS = new Set(["add", "subtract", "multiply", "divide"]);
 
+const FILTER_FAMILY_OPTIONS = [
+  {value: "iir", label: "IIR"},
+  {value: "fir", label: "FIR"},
+];
+const FILTER_KIND_OPTIONS = [
+  {value: "lowpass", label: "低通"},
+  {value: "highpass", label: "高通"},
+  {value: "bandpass", label: "带通"},
+  {value: "bandstop", label: "带阻"},
+];
+const FILTER_DIRECTION_OPTIONS = [
+  {value: "zero_phase", label: "零相位（双向）"},
+  {value: "forward", label: "正向"},
+];
+const DETREND_MODE_OPTIONS = [
+  {value: "linear", label: "线性"},
+  {value: "constant", label: "均值（常数）"},
+];
+const NORMALIZE_MODE_OPTIONS = [
+  {value: "zscore", label: "Z-score"},
+  {value: "minmax", label: "最小-最大"},
+  {value: "peak", label: "峰值归一"},
+];
+
+/** Expand transform defaults into labeled inputs / selects (no JSON blob). */
+function transformParameterFields(
+  operation: string,
+  defaults: Record<string, unknown>,
+): ParameterField[] {
+  if (operation === "filter") {
+    return [
+      {
+        key: "family",
+        label: "滤波器族",
+        type: "enum",
+        default: String(defaults.family ?? "iir"),
+        options: FILTER_FAMILY_OPTIONS,
+      },
+      {
+        key: "kind",
+        label: "滤波类型",
+        type: "enum",
+        default: String(defaults.kind ?? "lowpass"),
+        options: FILTER_KIND_OPTIONS,
+      },
+      {
+        key: "cutoff_hz",
+        label: "截止频率",
+        type: "number",
+        unit: "Hz",
+        default: Number(defaults.cutoff_hz ?? 50),
+        min: 0,
+        step: 0.1,
+        required: true,
+      },
+      {
+        key: "order",
+        label: "阶数",
+        type: "number",
+        default: Number(defaults.order ?? 4),
+        min: 1,
+        max: 20,
+        step: 1,
+        required: true,
+      },
+      {
+        key: "direction",
+        label: "滤波方向",
+        type: "enum",
+        default: String(defaults.direction ?? "zero_phase"),
+        options: FILTER_DIRECTION_OPTIONS,
+      },
+    ];
+  }
+  if (operation === "derivative") {
+    return [
+      {
+        key: "order",
+        label: "阶数",
+        type: "number",
+        default: Number(defaults.order ?? 1),
+        min: 1,
+        max: 4,
+        step: 1,
+        required: true,
+      },
+    ];
+  }
+  if (operation === "integral") {
+    return [
+      {
+        key: "initial",
+        label: "初值",
+        type: "number",
+        default: Number(defaults.initial ?? 0),
+      },
+    ];
+  }
+  if (operation === "detrend") {
+    return [
+      {
+        key: "mode",
+        label: "去趋势模式",
+        type: "enum",
+        default: String(defaults.mode ?? "linear"),
+        options: DETREND_MODE_OPTIONS,
+      },
+    ];
+  }
+  if (operation === "normalize") {
+    return [
+      {
+        key: "mode",
+        label: "归一化模式",
+        type: "enum",
+        default: String(defaults.mode ?? "zscore"),
+        options: NORMALIZE_MODE_OPTIONS,
+      },
+    ];
+  }
+  if (operation === "decimate" || operation === "upsample") {
+    return [
+      {
+        key: "factor",
+        label: operation === "decimate" ? "降采样因子" : "升采样因子",
+        type: "number",
+        default: Number(defaults.factor ?? (operation === "decimate" ? 4 : 2)),
+        min: 2,
+        max: 64,
+        step: 1,
+        required: true,
+      },
+    ];
+  }
+  if (operation === "scale") {
+    return [
+      {
+        key: "scale",
+        label: "缩放",
+        type: "number",
+        default: Number(defaults.scale ?? 1),
+        required: true,
+      },
+      {
+        key: "offset",
+        label: "偏置",
+        type: "number",
+        default: Number(defaults.offset ?? 0),
+      },
+    ];
+  }
+  return [];
+}
+
 function transformSchema(operation: string, defaults: Record<string, unknown>): ParameterSchema {
   return {
     schemaId: `transform_${operation}`,
     version: "1",
     fields: [
-      {
-        key: "parameters",
-        label: "运算参数",
-        type: "json",
-        default: JSON.stringify(defaults, null, 2),
-      },
+      ...transformParameterFields(operation, defaults),
       {key: "output_name", label: "输出名称", type: "string", default: ""},
       ...(BINARY_OPS.has(operation) ? comparisonFields : []),
     ],
   };
 }
 
-function parseJsonField(value: unknown): Record<string, unknown> {
-  if (typeof value === "object" && value && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
+function collectTransformParameters(
+  operation: string,
+  values: Record<string, unknown>,
+): Record<string, unknown> {
+  const keys = transformParameterFields(operation, {}).map(field => field.key);
+  const parameters: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (values[key] === undefined || values[key] === null || values[key] === "") continue;
+    parameters[key] = values[key];
   }
-  if (typeof value === "string" && value.trim()) return JSON.parse(value);
-  return {};
+  return parameters;
 }
 
 function parseBands(value: unknown): number[][] | undefined {
@@ -290,7 +444,7 @@ function transformTool(
       const body: Record<string, unknown> = {
         tool: "transform",
         operation,
-        parameters: parseJsonField(values.parameters),
+        parameters: collectTransformParameters(operation, values),
       };
       if (typeof values.output_name === "string" && values.output_name.trim()) {
         body.output_name = values.output_name.trim();

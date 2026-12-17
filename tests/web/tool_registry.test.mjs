@@ -65,6 +65,15 @@ test("filter defaults to stack presentation and creates derived signal", () => {
   assert.match(catalogSource, /createDerivedSignal: true/);
 });
 
+test("transform tools expose form fields instead of JSON blobs", () => {
+  assert.match(catalogSource, /function transformParameterFields/);
+  assert.match(catalogSource, /label: "截止频率"/);
+  assert.match(catalogSource, /label: "滤波器族"/);
+  assert.match(catalogSource, /collectTransformParameters/);
+  assert.doesNotMatch(catalogSource, /label: "运算参数"/);
+  assert.doesNotMatch(catalogSource, /type: "json"/);
+});
+
 test("presentation compatibility helper exists for overlay/stack/focus/grid/metrics", () => {
   for (const mode of ["overlay", "stack", "focus", "grid", "metrics"]) {
     assert.match(presentationSource, new RegExp(`"${mode}"`));

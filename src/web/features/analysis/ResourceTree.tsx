@@ -5,6 +5,8 @@ import {useWorkspaceStore} from "@/core/workspace/store";
 interface Props {
   tree: ResourceNode[];
   onOpenDataset: (datasetId: string) => void;
+  /** Activate a channel under a dataset. multi=true adds/toggles overlay selection. */
+  onActivateChannel?: (datasetId: string, channelId: string, multi: boolean) => void;
   onDeleteResult?: (resultId: string) => void;
   onDeleteDataset?: (datasetId: string, kind: "dataset" | "derived_signal") => void;
 }
@@ -14,30 +16,18 @@ function tooltipFor(node: ResourceNode): string | undefined {
   return payload?.titleHint || undefined;
 }
 
-export function ResourceTree({tree, onOpenDataset, onDeleteResult, onDeleteDataset}: Props) {
+export function ResourceTree({
+  tree,
+  onOpenDataset,
+  onActivateChannel,
+  onDeleteResult,
+  onDeleteDataset,
+}: Props) {
   const selectedDatasetId = useWorkspaceStore(state => state.selectedDatasetId);
   const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
   const selectedResultId = useWorkspaceStore(state => state.selectedResultId);
-  const setSelectedChannelIds = useWorkspaceStore(state => state.setSelectedChannelIds);
   const setSelectedResultId = useWorkspaceStore(state => state.setSelectedResultId);
   const setInspectorContext = useWorkspaceStore(state => state.setInspectorContext);
-
-  const setActiveTab = useWorkspaceStore(state => state.setActiveChartTab);
-  const tabs = useWorkspaceStore(state => state.chartTabs);
-  const activate = (ids: string[]) => {
-    const live = tabs.find(tab => tab.kind === "live");
-    if (live && selectedResultId) setActiveTab(live.id);
-    setSelectedChannelIds(ids);
-    setInspectorContext("tool");
-  };
-
-  const toggleChannel = (channelId: string) => {
-    if (selectedChannelIds.includes(channelId)) {
-      activate(selectedChannelIds.filter(id => id !== channelId));
-    } else {
-      activate([...selectedChannelIds, channelId]);
-    }
-  };
 
   return (
     <div className="resource-tree" aria-label="数据资源树">
@@ -53,7 +43,9 @@ export function ResourceTree({tree, onOpenDataset, onDeleteResult, onDeleteDatas
             <p className="muted">暂无</p>
           ) : (
             <ul>
-              {group.children.map(node => (
+              {group.children.map(node => {
+                const datasetId = String(node.payload?.datasetId || node.id);
+                return (
                 <li key={node.id}>
                   <div className="resource-row">
                     <button
@@ -71,7 +63,7 @@ export function ResourceTree({tree, onOpenDataset, onDeleteResult, onDeleteDatas
                           return;
                         }
                         if (node.kind === "dataset" || node.kind === "derived_signal") {
-                          onOpenDataset(String(node.payload?.datasetId || node.id));
+                          onOpenDataset(datasetId);
                           setInspectorContext(node.kind === "derived_signal" ? "derived" : "data");
                         }
                       }}
@@ -104,7 +96,7 @@ export function ResourceTree({tree, onOpenDataset, onDeleteResult, onDeleteDatas
                         onClick={event => {
                           event.stopPropagation();
                           const kind = node.kind === "derived_signal" ? "derived_signal" as const : "dataset" as const;
-                          onDeleteDataset(String(node.payload?.datasetId || node.id), kind);
+                          onDeleteDataset(datasetId, kind);
                         }}
                       >
                         删除
@@ -113,43 +105,52 @@ export function ResourceTree({tree, onOpenDataset, onDeleteResult, onDeleteDatas
                   </div>
                   {node.children?.length ? (
                     <ul className="channel-list" aria-label="通道">
-                      {node.children.map(child => (
-                        <li key={child.id}>
-                          <div className="channel-row">
-                            <input
-                              type="checkbox"
-                              aria-label={`显示 ${child.label}`}
-                              checked={selectedChannelIds.includes(child.id)}
-                              onChange={() => toggleChannel(child.id)}
-                            />
-                            <span
-                              className="trace-color"
-                              aria-hidden="true"
-                              style={{
-                                background: selectedChannelIds.includes(child.id)
-                                  ? COLORS[(
-                                    selectedChannelIds.indexOf(child.id)
-                                    + (node.kind === "derived_signal" ? 1 : 0)
-                                  ) % COLORS.length]
-                                  : "#dbe3ed",
-                              }}
-                            />
+                      {node.children.map(child => {
+                        const selected = selectedChannelIds.includes(child.id);
+                        const colorIndex = selected
+                          ? (
+                            selectedChannelIds.indexOf(child.id)
+                            + (node.kind === "derived_signal" ? 1 : 0)
+                          ) % COLORS.length
+                          : -1;
+                        return (
+                          <li key={child.id}>
                             <button
                               type="button"
-                              className="channel-primary"
-                              title={[child.label, child.meta, "点击单独显示，勾选可叠加到同一张图"].filter(Boolean).join(" · ")}
+                              className={`channel-row${selected ? " is-selected" : ""}`}
+                              title={[
+                                child.label,
+                                child.meta,
+                                "单击选择；Ctrl/⌘ 单击叠加到同一张图",
+                              ].filter(Boolean).join(" · ")}
+                              aria-label={child.label}
+                              aria-pressed={selected}
                               aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
-                              onClick={() => activate([child.id])}
+                              onClick={event => {
+                                const multi = event.metaKey || event.ctrlKey || event.shiftKey;
+                                if (onActivateChannel) {
+                                  onActivateChannel(datasetId, child.id, multi);
+                                  return;
+                                }
+                              }}
                             >
-                              {child.label}
+                              <span
+                                className="trace-color"
+                                aria-hidden="true"
+                                style={{
+                                  background: colorIndex >= 0 ? COLORS[colorIndex] : "#c5d0dc",
+                                }}
+                              />
+                              <span className="channel-name">{child.label}</span>
                             </button>
-                          </div>
-                        </li>
-                      ))}
+                          </li>
+                        );
+                      })}
                     </ul>
                   ) : null}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </section>

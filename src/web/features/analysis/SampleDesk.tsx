@@ -85,8 +85,7 @@ export function useAnalysisBoard(inspection:DatasetInspection|null,projectId?:st
     token.current++;
     setBusy(false);
     select(0);
-    const time=boards[d.dataset_id]?.config.time || defaults(d,d.end-d.first).time;
-    useWorkspaceStore.getState().setSelectedChannelIds([time]);
+    // Do not auto-pick a channel — user must click a signal before analysis.
     setBoards(prev=>prev[d.dataset_id]?prev:{...prev,[d.dataset_id]:{
       config:defaults(d,d.end-d.first),cells:[],
     }});

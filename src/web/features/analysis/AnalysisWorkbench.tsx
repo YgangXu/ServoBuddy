@@ -250,6 +250,8 @@ export function AnalysisWorkbench() {
   const [timeFrame, setTimeFrame] = useState<DisplayFrame | null>(null);
   const [resultPanels, setResultPanels] = useState<PanelSpec[]>([]);
   const [importOpen, setImportOpen] = useState(false);
+  /** Keep channel lists visible for every inspected dataset to avoid tree jump. */
+  const [channelIndex, setChannelIndex] = useState<Record<string, DatasetInspection["channels"]>>({});
   const viewActionsRef = useRef<ChartViewActions | null>(null);
 
   useEffect(() => {
@@ -328,7 +330,14 @@ export function AnalysisWorkbench() {
     });
   }, [setAnalysisRange, toolId]);
 
-  const openDataset = useCallback(async (datasetId: string) => {
+  const openDataset = useCallback(async (datasetId: string, options?: {preserveChannels?: boolean}) => {
+    if (
+      selectedDatasetId === datasetId
+      && inspection?.dataset_id === datasetId
+    ) {
+      setActiveTab(LIVE_CHART_TAB_ID);
+      return inspection;
+    }
     const seq=++openSequence.current;
     const next = await inspectDataset(datasetId);
     if (seq!==openSequence.current) return;
@@ -340,14 +349,14 @@ export function AnalysisWorkbench() {
     setRawArtifact(null);
     setGridRequested(false);
     setOverviewMode(false);
-    setChartLayout("single");
-    setDockCollapsed(true);
+    // Keep chart layout stable when switching datasets — avoid single↔stack thrash.
     setInspection(next);
+    setChannelIndex(prev => ({...prev, [datasetId]: next.channels}));
     setSelectedDatasetId(datasetId);
+    if (!options?.preserveChannels) setSelectedChannelIds([]);
     board.start(next);
-    applyFullRange(next,"analysis.statistics");
+    applyFullRange(next, toolId || "analysis.statistics");
     useWorkspaceStore.setState({history:{past:[],future:[]}});
-    setBottomTab("data");
 
     const source = next.source as {
       type?: string;
@@ -357,6 +366,7 @@ export function AnalysisWorkbench() {
       const ref = source.derivation.source_refs[0];
       try {
         const parent = await inspectDataset(ref.dataset_id);
+        setChannelIndex(prev => ({...prev, [parent.dataset_id]: parent.channels}));
         const parentChannel = parent.channels.find(item => item.channel_id === ref.channel_id)
           || parent.channels[0];
         if (parentChannel) {
@@ -375,7 +385,6 @@ export function AnalysisWorkbench() {
             frame: buildFrame(parent.time_base, start, count, points.length),
             series: [{color: COLORS[0], name: parentChannel.name || parentChannel.channel_id, points}],
           });
-          setChartLayout("stack");
         }
       } catch (error) {
         setMessage(error instanceof Error ? error.message : String(error));
@@ -384,12 +393,39 @@ export function AnalysisWorkbench() {
     return next;
   }, [
     applyFullRange,
-    setBottomTab,
-    setChartLayout,
+    inspection,
+    selectedDatasetId,
+    setActiveTab,
     setMessage,
     setSelectedChannelIds,
     setSelectedDatasetId,
+    toolId,
   ]);
+
+  const activateChannel = useCallback(async (datasetId: string, channelId: string, multi: boolean) => {
+    let next = inspection;
+    if (inspection?.dataset_id !== datasetId) {
+      next = await openDataset(datasetId, {preserveChannels: true}) || null;
+    } else {
+      setActiveTab(LIVE_CHART_TAB_ID);
+    }
+    if (!next || next.dataset_id !== datasetId) return;
+    const known = new Set(next.channels.map(channel => channel.channel_id));
+    if (!known.has(channelId)) return;
+    const current = useWorkspaceStore.getState().selectedChannelIds.filter(id => known.has(id));
+    let selected: string[];
+    if (multi) {
+      selected = current.includes(channelId)
+        ? current.filter(id => id !== channelId)
+        : [...current, channelId];
+    } else {
+      selected = [channelId];
+    }
+    setSelectedChannelIds(selected);
+    setInspector(
+      (next.source as {type?: string} | undefined)?.type === "derived" ? "derived" : "data",
+    );
+  }, [inspection, openDataset, setActiveTab, setInspector, setSelectedChannelIds]);
 
   useEffect(() => {
     const items = datasetsQuery.data || [];
@@ -624,14 +660,14 @@ export function AnalysisWorkbench() {
           datasetId: item.dataset_id,
           titleHint: time ? `${label}\n${time}` : label,
         },
-        children: inspection && inspection.dataset_id === item.dataset_id
-          ? inspection.channels.map(channel => ({
-            id: channel.channel_id,
-            kind: "view" as const,
-            label: channel.name || channel.channel_id,
-            meta: channel.unit || undefined,
-          }))
-          : undefined,
+        children: (channelIndex[item.dataset_id] || (
+          inspection && inspection.dataset_id === item.dataset_id ? inspection.channels : undefined
+        ))?.map(channel => ({
+          id: channel.channel_id,
+          kind: "view" as const,
+          label: channel.name || channel.channel_id,
+          meta: channel.unit || undefined,
+        })),
       };
     };
 
@@ -666,7 +702,7 @@ export function AnalysisWorkbench() {
         })),
       },
     ];
-  }, [datasetsQuery.data, inspection, runsQuery.data]);
+  }, [channelIndex, datasetsQuery.data, inspection, runsQuery.data]);
 
   const datasetName=resourceTree.flatMap(group=>group.children || []).find(node=>node.id===inspection?.dataset_id)?.label;
   const presentation = tool
@@ -681,8 +717,11 @@ export function AnalysisWorkbench() {
   const buildRunBody = useCallback(async () => {
     if (!tool) throw new Error("未选择工具");
     if (!inspection) throw new Error("请先打开数据集");
-    const channelId = selectedChannelIds[0] || inspection.channels[0]?.channel_id;
-    if (!channelId) throw new Error("请选择通道");
+    const channelId = selectedChannelIds[0];
+    if (!channelId) throw new Error("请先点击选择要分析的通道");
+    if (!inspection.channels.some(channel => channel.channel_id === channelId)) {
+      throw new Error("请先点击选择当前数据集中的通道");
+    }
     const errors = validateClient(tool.parametersSchema, draft);
     if (errors.length) throw new Error(errors[0]);
 
@@ -693,8 +732,8 @@ export function AnalysisWorkbench() {
       }
       if (!draftForRequest.compare_channel_id) {
         if (draftForRequest.compare_dataset_id===inspection.dataset_id) {
-          const other=selectedChannelIds[1] || inspection.channels.find(item=>item.channel_id!==channelId)?.channel_id;
-          if (!other) throw new Error("请指定对比数据集或第二个通道");
+          const other = selectedChannelIds.find(id => id !== channelId);
+          if (!other) throw new Error("该分析需要两个通道：先选主通道，再 Ctrl/⌘ 单击叠加第二个通道");
           draftForRequest.compare_channel_id=other;
         }
       }
@@ -716,9 +755,9 @@ export function AnalysisWorkbench() {
       },
     };
     if (["response","scatter"].includes(tool.backendTool)) {
-      const output=String(draft.output_channel || "");
+      const output = String(draft.output_channel || selectedChannelIds.find(id => id !== channelId) || "");
       if (output===channelId || !inspection.channels.some(c=>c.channel_id===output))
-        throw new Error("请选择不同的输入和输出通道");
+        throw new Error("该分析需要两个通道：先选输入，再 Ctrl/⌘ 单击选择输出通道");
       body.comparison={...body.input as Record<string,unknown>,channel_id:output};
     }
     if (needsComparison(tool, draftForRequest)) {
@@ -727,6 +766,18 @@ export function AnalysisWorkbench() {
     }
     return body;
   }, [analysisRange, draft, inspection, qualityPolicyMode, selectedChannelIds, tool]);
+
+  const canRunAnalysis = Boolean(
+    tool
+    && inspection
+    && selectedChannelIds[0]
+    && inspection.channels.some(channel => channel.channel_id === selectedChannelIds[0])
+    && (
+      !needsComparison(tool, draft) && !["response", "scatter"].includes(tool.backendTool)
+      || selectedChannelIds.length >= 2
+      || Boolean(draft.compare_channel_id || draft.output_channel)
+    ),
+  );
 
   const runMutation = useMutation({
     mutationFn: async () => {
@@ -775,8 +826,8 @@ export function AnalysisWorkbench() {
 
   useEffect(() => {
     if (boardVisible) setChartLayout("grid");
-    else if (live) setChartLayout(parentPreview?"stack":"single");
-  }, [boardVisible,live,parentPreview,presentation,setChartLayout]);
+    // Do not auto-flip single↔stack when datasets/channels change — that jumps the canvas.
+  }, [boardVisible, setChartLayout]);
 
   const panels = useMemo(() => {
     const timePanels: PanelSpec[] = [];
@@ -916,7 +967,8 @@ export function AnalysisWorkbench() {
             <button
               type="button"
               className="primary"
-              disabled={board.busy || runMutation.isPending || !inspection || !tool}
+              disabled={board.busy || runMutation.isPending || (composite ? !inspection : !canRunAnalysis)}
+              title={canRunAnalysis || composite ? undefined : "请先点击数据集中的通道，再运行分析"}
               onClick={() => composite ? void runBoard([0,1,2,3]) : runMutation.mutate()}
             >
               {!composite && tool?.presentation.createDerivedSignal ? "生成派生" : "运行分析"}
@@ -1007,6 +1059,9 @@ export function AnalysisWorkbench() {
               <ResourceTree
                 tree={resourceTree.filter(node => node.id !== "results")}
                 onOpenDataset={id => void openDataset(id)}
+                onActivateChannel={(datasetId, channelId, multi) => {
+                  void activateChannel(datasetId, channelId, multi);
+                }}
                 onDeleteDataset={(datasetId, kind) => {
                   const tip = kind === "derived_signal"
                     ? "确定彻底删除此派生信号？删除后不可从历史恢复。"
