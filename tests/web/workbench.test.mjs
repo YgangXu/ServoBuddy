@@ -24,7 +24,7 @@ function motorCsv() {
   return Buffer.from(`${lines.join("\n")}\n`);
 }
 
-test("React workbench: open shell, pick FFT, run analysis, see metrics", {timeout: 120000}, async () => {
+test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 120000}, async () => {
   const workspace = await mkdtemp(resolve(tmpdir(), "servobuddy-wb-"));
   const server = spawn(process.env.SERVOBUDDY_TEST_PYTHON || "python",
     ["-m", "servobuddy.web_server", "--port", "0", "--workspace", workspace], {
@@ -53,20 +53,13 @@ test("React workbench: open shell, pick FFT, run analysis, see metrics", {timeou
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
 
-    const pickFft = async () => {
-      await page.getByLabel("分析工具库").waitFor();
-      await page.getByRole("heading", {name: "常用工具"}).locator("..")
-        .getByRole("button", {name: "FFT 频谱分析"}).click();
-      await page.getByText("当前：FFT 频谱分析").waitFor();
-    };
-
     await page.goto(`${origin}/workbench/`);
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
-    await pickFft();
+    await page.getByLabel("分析工具库").waitFor();
 
-    await page.goto(`${origin}/analysis`);
     await page.getByRole("button", {name: "导入数据"}).click();
-    await page.setInputFiles("#import-file", {
+    await page.getByRole("heading", {name: "导入数据"}).waitFor();
+    await page.locator(".import-modal input[type=file]").setInputFiles({
       name: "motor.csv",
       mimeType: "text/csv",
       buffer: motorCsv(),
@@ -75,10 +68,12 @@ test("React workbench: open shell, pick FFT, run analysis, see metrics", {timeou
     await page.getByRole("button", {name: "预览与校验"}).click();
     await page.getByText(/可导入为数据集/).waitFor();
     await page.getByRole("button", {name: "提交导入"}).click();
-    await page.locator("#analysis-notice").getByText(/导入完成/).waitFor({timeout: 30000});
+    await page.getByText(/导入完成/).waitFor({timeout: 30000});
+    await page.getByLabel("分析工具库").waitFor();
 
-    await page.goto(`${origin}/workbench/`);
-    await pickFft();
+    await page.getByRole("heading", {name: "常用工具"}).locator("..")
+      .getByRole("button", {name: "FFT 频谱分析"}).click();
+    await page.getByText("当前：FFT 频谱分析").waitFor();
     await page.getByRole("button", {name: "运行分析"}).click();
     await page.waitForFunction(() => {
       const text = document.body.innerText;
@@ -87,6 +82,7 @@ test("React workbench: open shell, pick FFT, run analysis, see metrics", {timeou
     await page.getByRole("tab", {name: "结果表"}).click();
     const metrics = await page.locator(".result-body").innerText();
     assert.match(metrics, /mean|rms|dominant|主频|均方根|均值|frequency|amplitude/i);
+    assert.ok(await page.locator("canvas").count() > 0);
     assert.deepEqual(errors, []);
   } finally {
     if (browser) await browser.close();

@@ -74,6 +74,12 @@
   gap: 1rem;
 }
 
+.run-actions {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+
 .nav-dock,
 .context-inspector,
 .result-inspector,

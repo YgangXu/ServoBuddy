@@ -5,6 +5,7 @@ import {ResourceTree} from "./ResourceTree";
 import {ChartWorkspace} from "./ChartWorkspace";
 import {ResultInspector} from "./ResultInspector";
 import {ContextInspector} from "./ContextInspector";
+import {ImportWizard} from "@/features/data-import/ImportWizard";
 import {ensureCatalogLoaded, getTool} from "@/core/tool-runtime/registry";
 import {defaultValues, validateClient} from "@/core/tool-runtime/schema";
 import {resolvePresentation} from "@/core/tool-runtime/presentation";
@@ -143,6 +144,7 @@ export function AnalysisWorkbench() {
     series: WaveformSeries[];
     title: string;
   } | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     if (!tool) return;
@@ -168,7 +170,6 @@ export function AnalysisWorkbench() {
   });
 
   const openDataset = useCallback(async (datasetId: string) => {
-    setMessage("");
     setResultPanel(null);
     const next = await inspectDataset(datasetId);
     setInspection(next);
@@ -432,16 +433,34 @@ export function AnalysisWorkbench() {
             {tool ? `当前：${tool.name}` : "未选择工具"}
             {message ? ` · ${message}` : ""}
           </span>
-          <button
-            type="button"
-            className="primary"
-            disabled={runMutation.isPending || !tool}
-            onClick={() => runMutation.mutate()}
-          >
-            {tool?.presentation.createDerivedSignal ? "生成派生" : "运行分析"}
-          </button>
+          <div className="run-actions">
+            <button type="button" onClick={() => setImportOpen(true)}>导入数据</button>
+            <button
+              type="button"
+              className="primary"
+              disabled={runMutation.isPending || !tool}
+              onClick={() => runMutation.mutate()}
+            >
+              {tool?.presentation.createDerivedSignal ? "生成派生" : "运行分析"}
+            </button>
+          </div>
         </div>
       </header>
+
+      <ImportWizard
+        open={importOpen}
+        projectId={projectId}
+        onClose={() => setImportOpen(false)}
+        onMessage={setMessage}
+        onImported={(datasetId, notice) => {
+          void (async () => {
+            await queryClient.invalidateQueries({queryKey: ["datasets"]});
+            await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
+            await openDataset(datasetId);
+            setMessage(notice);
+          })();
+        }}
+      />
 
       <aside className="nav-dock">
         <div className="dock-tabs" role="tablist">
