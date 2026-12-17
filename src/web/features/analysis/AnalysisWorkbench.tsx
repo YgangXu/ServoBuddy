@@ -522,21 +522,42 @@ export function AnalysisWorkbench() {
     const derived = items.filter(item => item.source_type === "derived");
     const runs = (runsQuery.data || []).filter(run => run.status === "succeeded" && run.artifact_id);
 
-    const toNode = (item: typeof items[number], kind: "dataset" | "derived_signal"): ResourceNode => ({
-      id: item.dataset_id,
-      kind,
-      label: item.label || item.dataset_id.slice(0, 8),
-      meta: item.operation || item.source_type || item.status,
-      payload: {datasetId: item.dataset_id},
-      children: inspection && inspection.dataset_id === item.dataset_id
-        ? inspection.channels.map(channel => ({
-          id: channel.channel_id,
-          kind: "view" as const,
-          label: channel.name || channel.channel_id,
-          meta: channel.unit || undefined,
-        }))
-        : undefined,
-    });
+    const formatLocalTime = (iso?: string) => {
+      if (!iso) return "";
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) return iso;
+      const pad = (value: number) => String(value).padStart(2, "0");
+      return [
+        date.getFullYear(),
+        pad(date.getMonth() + 1),
+        pad(date.getDate()),
+      ].join("-")
+        + ` ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+    };
+
+    const toNode = (item: typeof items[number], kind: "dataset" | "derived_signal"): ResourceNode => {
+      const name = item.original_filename
+        || item.label
+        || item.operation
+        || item.dataset_id.slice(0, 8);
+      const time = formatLocalTime(item.created_at || item.finalized_at);
+      return {
+        id: item.dataset_id,
+        kind,
+        label: name,
+        payload: {
+          datasetId: item.dataset_id,
+          titleHint: time ? `${name}\n${time}` : name,
+        },
+        children: inspection && inspection.dataset_id === item.dataset_id
+          ? inspection.channels.map(channel => ({
+            id: channel.channel_id,
+            kind: "view" as const,
+            label: channel.name || channel.channel_id,
+          }))
+          : undefined,
+      };
+    };
 
     return [
       {
@@ -559,7 +580,13 @@ export function AnalysisWorkbench() {
           id: run.analysis_run_id,
           kind: "analysis_result" as const,
           label: `${run.tool} · ${(run.label || run.analysis_run_id).slice(0, 18)}`,
-          meta: run.status,
+          meta: formatLocalTime(run.created_at) || run.status,
+          payload: {
+            titleHint: [
+              `${run.tool} · ${(run.label || run.analysis_run_id).slice(0, 18)}`,
+              formatLocalTime(run.created_at),
+            ].filter(Boolean).join("\n"),
+          },
         })),
       },
     ];
@@ -868,7 +895,10 @@ export function AnalysisWorkbench() {
               </button>
             </div>
             {leftTab === "resources" ? (
-              <ResourceTree tree={resourceTree} onOpenDataset={id => void openDataset(id)} />
+              <ResourceTree
+                tree={resourceTree.filter(node => node.id !== "results")}
+                onOpenDataset={id => void openDataset(id)}
+              />
             ) : (
               <ResourceTree
                 tree={resourceTree.filter(node => node.id === "results")}
