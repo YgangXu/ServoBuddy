@@ -264,9 +264,13 @@ export function AnalysisWorkbench() {
   useEffect(() => {
     // Seed defaults once when the catalog tool is known and the draft is still empty.
     // Do not reset on every tool identity tick — that races with ParameterForm edits.
+    // Tools with no parameter defaults (e.g. scatter) must not hydrate {} — that
+    // retriggers this effect forever (React #185 / blank workbench).
     if (!tool) return;
     if (Object.keys(draft).length) return;
-    hydrateParameterDraft(defaultValues(tool.parametersSchema));
+    const defaults = defaultValues(tool.parametersSchema);
+    if (!Object.keys(defaults).length) return;
+    hydrateParameterDraft(defaults);
   }, [tool, draft, hydrateParameterDraft]);
 
   useEffect(() => {

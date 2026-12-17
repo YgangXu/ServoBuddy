@@ -36,6 +36,15 @@ test("ResourceTree: checkbox=visibility, name click=select; no 全选通道", ()
   assert.match(tree, /Ctrl\/⌘/);
 });
 
+test("hydrateParameterDraft skips empty-default tools to avoid React #185", () => {
+  const workbench = readFileSync(
+    path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
+    "utf8",
+  );
+  assert.match(workbench, /if \(!Object\.keys\(defaults\)\.length\) return;/);
+  assert.match(workbench, /React #185|empty parameter defaults|no parameter defaults/);
+});
+
 test("channelLink keeps visibility and selection independent", () => {
   const link = readFileSync(
     path.join(root, "src/web/core/workspace/channelLink.ts"),

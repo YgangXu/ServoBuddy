@@ -215,7 +215,17 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
       setToolQuery: toolQuery => set({toolQuery}),
       setParameterDraft: parameterDraft => set(state => withHistory(state, {parameterDraft})),
-      hydrateParameterDraft: parameterDraft => set({parameterDraft}),
+      hydrateParameterDraft: parameterDraft => set(state => {
+        const current = state.parameterDraft;
+        const keys = Object.keys(parameterDraft);
+        if (
+          keys.length === Object.keys(current).length
+          && keys.every(key => parameterDraft[key] === current[key])
+        ) {
+          return state;
+        }
+        return {parameterDraft};
+      }),
       patchParameterDraft: patch => set(state => withHistory(state, {
         parameterDraft: {...state.parameterDraft, ...patch},
       })),
