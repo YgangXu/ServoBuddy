@@ -1,9 +1,9 @@
 .workbench-shell {
-  --nav: 260px;
-  --insp: 300px;
-  --dock: 220px;
+  --nav: 240px;
+  --insp: 280px;
+  --dock: 160px;
   display: grid;
-  grid-template-columns: var(--nav) 5px minmax(0, 1fr) 5px var(--insp);
+  grid-template-columns: var(--nav) 5px minmax(420px, 1fr) 5px var(--insp);
   grid-template-rows: auto minmax(0, 1fr) 5px var(--dock);
   grid-template-areas:
     "top top top top top"
@@ -13,6 +13,38 @@
   height: 100%;
   gap: 0;
   min-height: 0;
+  overflow: hidden;
+}
+
+.workbench-shell.nav-collapsed {
+  grid-template-columns: var(--nav) 0 minmax(420px, 1fr) 5px var(--insp);
+  grid-template-areas:
+    "top top top top top"
+    "nav canvas canvas vinsp insp"
+    "nav hsplit hsplit hsplit hsplit"
+    "nav dock dock dock dock";
+}
+
+.workbench-shell.insp-collapsed {
+  grid-template-columns: var(--nav) 5px minmax(420px, 1fr) 0 var(--insp);
+  grid-template-areas:
+    "top top top top top"
+    "nav vnav canvas canvas insp"
+    "nav vnav hsplit hsplit hsplit"
+    "nav vnav dock dock dock";
+}
+
+.workbench-shell.nav-collapsed.insp-collapsed {
+  grid-template-columns: var(--nav) 0 minmax(420px, 1fr) 0 var(--insp);
+  grid-template-areas:
+    "top top top top top"
+    "nav canvas canvas canvas insp"
+    "nav hsplit hsplit hsplit hsplit"
+    "nav dock dock dock dock";
+}
+
+.workbench-shell.dock-collapsed {
+  grid-template-rows: auto minmax(0, 1fr) 0 var(--dock);
 }
 
 .split-v {
@@ -40,10 +72,11 @@
 .workbench-top {
   grid-area: top;
   display: grid;
-  gap: 0.65rem;
-  padding: 0.65rem 0.85rem;
+  gap: 0.4rem;
+  padding: 0.45rem 0.85rem 0.55rem;
   border-bottom: 1px solid var(--sb-line);
   background: color-mix(in srgb, var(--sb-panel) 88%, #d9e7f8);
+  min-width: 0;
 }
 
 .brand-row {
@@ -166,8 +199,99 @@
 }
 
 .run-actions > button,
-.run-actions .task-entry > button {
+.run-actions .task-entry > button,
+.chrome-more-trigger {
   min-height: 2rem;
+}
+
+.chrome-more {
+  position: relative;
+}
+
+.chrome-more-panel {
+  position: absolute;
+  z-index: 50;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 10rem;
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.35rem;
+  border: 1px solid var(--sb-line);
+  border-radius: 8px;
+  background: var(--sb-panel, #fff);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+.chrome-more-panel > button,
+.chrome-more-link {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  text-align: left;
+  padding: 0.4rem 0.55rem;
+  font: inherit;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.chrome-more-panel > button:hover,
+.chrome-more-link:hover {
+  background: color-mix(in srgb, var(--sb-accent, #3b82f6) 12%, transparent);
+}
+
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.panel-head .dock-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.panel-collapse-btn,
+.panel-rail-btn {
+  flex: 0 0 auto;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0.15rem 0.35rem;
+  font-size: 0.85rem;
+}
+
+.panel-rail-btn {
+  width: 100%;
+  height: 100%;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  letter-spacing: 0.12em;
+  border-radius: 0;
+  border: 0;
+  background: color-mix(in srgb, var(--sb-panel) 92%, #e8eef6);
+}
+
+.nav-dock.is-collapsed,
+.context-inspector.is-collapsed {
+  padding: 0;
+  overflow: hidden;
+}
+
+.result-inspector.is-collapsed {
+  grid-template-rows: auto;
+}
+
+.result-inspector.is-collapsed .result-body {
+  display: none;
+}
+
+.hint-tooltip {
+  cursor: help;
+  width: fit-content;
 }
 
 .nav-dock,
@@ -181,13 +305,16 @@
 .nav-dock {
   grid-area: nav;
   border-right: 1px solid var(--sb-line);
-  padding: 0.65rem;
+  padding: 0.55rem;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0.45rem;
 }
 
 .context-inspector {
   grid-area: insp;
   border-left: 1px solid var(--sb-line);
-  padding: 0.75rem;
+  padding: 0.65rem;
 }
 
 .chart-tabs {
@@ -239,12 +366,25 @@
 .chart-workspace {
   grid-area: canvas;
   background: var(--sb-panel);
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
-  padding: 0.75rem;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
-  gap: 0.65rem;
+  padding: 0.55rem 0.75rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.panel-overflow-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  align-items: center;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--sb-warn, #b08900) 45%, var(--sb-line));
+  border-radius: var(--sb-radius);
+  background: color-mix(in srgb, var(--sb-warn, #b08900) 10%, var(--sb-panel));
+  font-size: 0.85rem;
 }
 
 .result-inspector {
@@ -382,6 +522,7 @@ button.linkish:hover {
 .chart-grid {
   display: grid;
   gap: 0.55rem;
+  flex: 1 1 auto;
   min-height: 160px;
   overflow: auto;
 }
@@ -433,15 +574,63 @@ button.linkish:hover {
 
 .chart-panel-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.25rem;
   align-items: center;
   justify-content: flex-end;
+  min-width: 0;
 }
 
-.chart-panel-actions button {
+.chart-panel-actions > button,
+.panel-more-trigger {
   font-size: 0.75rem;
   padding: 0.15rem 0.4rem;
+  white-space: nowrap;
+}
+
+.panel-more {
+  position: relative;
+}
+
+.panel-more-panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 8.5rem;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.3rem;
+  border: 1px solid var(--sb-line);
+  border-radius: 8px;
+  background: var(--sb-panel, #fff);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+.panel-more-panel > button {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.panel-more-panel > button:hover {
+  background: color-mix(in srgb, var(--sb-accent, #3b82f6) 12%, transparent);
+}
+
+.mode-pill {
+  max-width: 5.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: var(--sb-accent-ink);
 }
 
 .chart-panel.is-drop-target {
@@ -451,11 +640,6 @@ button.linkish:hover {
 
 .chart-grid.is-maximized .chart-panel {
   min-height: 280px;
-}
-
-.mode-pill {
-  font-size: 0.75rem;
-  color: var(--sb-accent-ink);
 }
 
 .chart-panel-body {
@@ -582,8 +766,33 @@ button.linkish:hover {
   margin: 0;
 }
 
+@media (max-width: 1280px) {
+  .workbench-shell,
+  .workbench-shell.nav-collapsed,
+  .workbench-shell.insp-collapsed,
+  .workbench-shell.nav-collapsed.insp-collapsed {
+    grid-template-columns: var(--nav) 5px minmax(320px, 1fr) 5px var(--insp);
+  }
+
+  .workbench-shell.nav-collapsed {
+    grid-template-columns: var(--nav) 0 minmax(320px, 1fr) 5px var(--insp);
+  }
+
+  .workbench-shell.insp-collapsed {
+    grid-template-columns: var(--nav) 5px minmax(320px, 1fr) 0 var(--insp);
+  }
+
+  .workbench-shell.nav-collapsed.insp-collapsed {
+    grid-template-columns: var(--nav) 0 minmax(320px, 1fr) 0 var(--insp);
+  }
+}
+
 @media (max-width: 1100px) {
-  .workbench-shell {
+  .workbench-shell,
+  .workbench-shell.nav-collapsed,
+  .workbench-shell.insp-collapsed,
+  .workbench-shell.nav-collapsed.insp-collapsed,
+  .workbench-shell.dock-collapsed {
     grid-template-columns: 1fr;
     grid-template-rows: auto auto minmax(280px, 1fr) auto auto;
     grid-template-areas:
@@ -593,10 +802,27 @@ button.linkish:hover {
       "insp"
       "dock";
     height: auto;
+    overflow: visible;
   }
 
   .split-v,
   .split-h {
     display: none;
+  }
+
+  .nav-dock.is-collapsed,
+  .context-inspector.is-collapsed,
+  .result-inspector.is-collapsed {
+    min-height: 36px;
+  }
+
+  .panel-rail-btn {
+    writing-mode: horizontal-tb;
+    letter-spacing: normal;
+  }
+
+  .run-actions {
+    width: 100%;
+    justify-content: flex-start;
   }
 }

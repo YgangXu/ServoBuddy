@@ -55,6 +55,12 @@ export interface WorkspaceState {
   navWidth: number;
   inspectorWidth: number;
   dockHeight: number;
+  /** Fold left resource tree to a thin rail. */
+  navCollapsed: boolean;
+  /** Fold right context inspector to a thin rail. */
+  inspectorCollapsed: boolean;
+  /** Fold bottom result inspector to tabs-only strip. */
+  dockCollapsed: boolean;
   chartLayout: ChartLayoutTemplate;
   chartTabs: ChartTab[];
   activeChartTabId: string;
@@ -84,6 +90,9 @@ export interface WorkspaceState {
   setLeftTab: (tab: "resources" | "history") => void;
   setBottomTab: (tab: WorkspaceState["bottomTab"]) => void;
   setSizes: (sizes: Partial<Pick<WorkspaceState, "navWidth" | "inspectorWidth" | "dockHeight">>) => void;
+  setNavCollapsed: (collapsed: boolean) => void;
+  setInspectorCollapsed: (collapsed: boolean) => void;
+  setDockCollapsed: (collapsed: boolean) => void;
   setChartLayout: (layout: ChartLayoutTemplate) => void;
   openOrFocusChartTab: (next: {resultId: string; label: string}) => void;
   setActiveChartTab: (tabId: string) => void;
@@ -153,9 +162,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       inspectorContext: "tool",
       leftTab: "resources",
       bottomTab: "results",
-      navWidth: 260,
-      inspectorWidth: 300,
-      dockHeight: 220,
+      navWidth: 240,
+      inspectorWidth: 280,
+      dockHeight: 160,
+      navCollapsed: false,
+      inspectorCollapsed: false,
+      dockCollapsed: false,
       chartLayout: "single",
       chartTabs: [createLiveChartTab()],
       activeChartTabId: LIVE_CHART_TAB_ID,
@@ -180,6 +192,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setLeftTab: leftTab => set({leftTab}),
       setBottomTab: bottomTab => set({bottomTab}),
       setSizes: sizes => set(sizes),
+      setNavCollapsed: navCollapsed => set({navCollapsed}),
+      setInspectorCollapsed: inspectorCollapsed => set({inspectorCollapsed}),
+      setDockCollapsed: dockCollapsed => set({dockCollapsed}),
       setChartLayout: chartLayout => set(state => withHistory(state, {chartLayout})),
       openOrFocusChartTab: next => set(state => {
         const routed = openOrFocusChartTabPure(state.chartTabs, next);
@@ -283,6 +298,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         navWidth: state.navWidth,
         inspectorWidth: state.inspectorWidth,
         dockHeight: state.dockHeight,
+        navCollapsed: state.navCollapsed,
+        inspectorCollapsed: state.inspectorCollapsed,
+        dockCollapsed: state.dockCollapsed,
         chartLayout: state.chartLayout,
         toolId: state.toolId,
         qualityPolicyMode: state.qualityPolicyMode,

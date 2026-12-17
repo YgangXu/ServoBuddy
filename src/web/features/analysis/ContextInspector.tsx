@@ -37,6 +37,8 @@ export function ContextInspector({
   const chartLayout = useWorkspaceStore(state => state.chartLayout);
   const activeChartTabId = useWorkspaceStore(state => state.activeChartTabId);
   const chartTabs = useWorkspaceStore(state => state.chartTabs);
+  const inspectorCollapsed = useWorkspaceStore(state => state.inspectorCollapsed);
+  const setInspectorCollapsed = useWorkspaceStore(state => state.setInspectorCollapsed);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const clientErrors = useMemo(
@@ -49,17 +51,44 @@ export function ContextInspector({
     || inspection?.channels[0]?.channel_id
     || "—";
 
+  if (inspectorCollapsed) {
+    return (
+      <aside className="context-inspector is-collapsed" aria-label="上下文检查器">
+        <button
+          type="button"
+          className="panel-rail-btn"
+          aria-label="展开属性区"
+          title="展开属性区"
+          onClick={() => setInspectorCollapsed(false)}
+        >
+          属性
+        </button>
+      </aside>
+    );
+  }
+
   return (
     <aside className="context-inspector" aria-label="上下文检查器">
-      <header>
-        <h2>
-          {context === "tool" ? "工具参数"
-            : context === "chart" ? "图形属性"
-              : context === "data" ? "数据集"
-                : context === "derived" ? "派生信号"
-                  : "分析记录"}
-        </h2>
-        {tool && context === "tool" ? <p className="muted">{tool.name}</p> : null}
+      <header className="panel-head">
+        <div>
+          <h2>
+            {context === "tool" ? "工具参数"
+              : context === "chart" ? "图形属性"
+                : context === "data" ? "数据集"
+                  : context === "derived" ? "派生信号"
+                    : "分析记录"}
+          </h2>
+          {tool && context === "tool" ? <p className="muted">{tool.name}</p> : null}
+        </div>
+        <button
+          type="button"
+          className="panel-collapse-btn"
+          aria-label="折叠属性区"
+          title="折叠属性区"
+          onClick={() => setInspectorCollapsed(true)}
+        >
+          ⟩
+        </button>
       </header>
 
       {context === "tool" && tool ? (
@@ -104,7 +133,12 @@ export function ContextInspector({
                 {clientErrors.map(error => <li key={error}>{error}</li>)}
               </ul>
             ) : (
-              <p className="muted">前端即时校验通过；后端仍会完整校验。</p>
+              <p
+                className="muted hint-tooltip"
+                title="前端即时校验通过；后端仍会完整校验。"
+              >
+                参数校验通过
+              </p>
             )}
           </section>
           {tool.category === "spectral" && tool.presentation.chartType === "spectrum" ? (
@@ -142,9 +176,15 @@ export function ContextInspector({
                 ))}
               </select>
             </label>
-            <p className="muted">
-              默认：{PRESENTATION_LABEL[tool.presentation.defaultLayout]}
-              {tool.presentation.createDerivedSignal ? " · 生成派生信号" : " · 不新建时域通道"}
+            <p
+              className="muted hint-tooltip"
+              title={
+                `默认：${PRESENTATION_LABEL[tool.presentation.defaultLayout]}`
+                + (tool.presentation.createDerivedSignal ? " · 生成派生信号" : " · 不新建时域通道")
+              }
+            >
+              {PRESENTATION_LABEL[tool.presentation.defaultLayout]}
+              {tool.presentation.createDerivedSignal ? " · 派生" : ""}
             </p>
           </section>
           {onRunWorkflow && !tool.presentation.createDerivedSignal ? (
@@ -235,7 +275,12 @@ export function ContextInspector({
               {activeTab?.kind === "result" ? ` · 结果 ${activeTab.resultId}` : " · 实时波形"}
             </p>
           </section>
-          <p className="muted">点击波形面板可继续查看光标读数；布局切换见画布工具条。</p>
+          <p
+            className="muted hint-tooltip"
+            title="点击波形面板可继续查看光标读数；布局切换见画布工具条。"
+          >
+            光标与布局提示
+          </p>
         </div>
       ) : null}
     </aside>
