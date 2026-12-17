@@ -155,6 +155,14 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
     await page.getByRole("navigation", {name: "主导航"}).getByRole("link", {name: "分析", exact: true}).waitFor();
+    assert.equal(await page.locator(".sample-plot").count(), 4);
+    await page.locator(".sample-plot button").first().click();
+    assert.equal(await page.locator(".sample-plot").count(), 1);
+    await pickTool(page, "频域分析", "FFT 频谱分析");
+    assert.equal(await page.locator(".sample-plot").count(), 3);
+    await pickTool(page, "频域分析", "Bode 图");
+    await page.getByLabel("传递函数").waitFor();
+    assert.equal(await page.locator(".sample-plot").count(), 1);
     assert.equal(
       await page.getByRole("navigation", {name: "主导航"}).getByRole("link", {name: "经典分析"}).count(),
       0,
@@ -188,6 +196,7 @@ test("React workbench: category menus list tools without search/favorites rails"
     page.on("pageerror", error => errors.push(error.message));
 
     await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByRole("button", {name: "返回数据工作区"}).click();
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
     assert.equal(await page.getByLabel("搜索分析工具").count(), 0);
@@ -231,6 +240,7 @@ test("React workbench: undo and redo view layout changes", {timeout: 90000}, asy
     page.on("pageerror", error => errors.push(error.message));
 
     await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByRole("button", {name: "返回数据工作区"}).click();
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
 
@@ -260,6 +270,7 @@ test("React workbench: chart panel reorder with move buttons", {timeout: 120000}
     page.on("pageerror", error => errors.push(error.message));
 
     await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByRole("button", {name: "返回数据工作区"}).click();
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await importMotorCsv(page);
     await pickTool(page, "频域分析", "FFT 频谱分析");
@@ -294,6 +305,7 @@ test("React workbench: chart panel maximize copy close and layout templates", {t
     page.on("pageerror", error => errors.push(error.message));
 
     await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByRole("button", {name: "返回数据工作区"}).click();
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await importMotorCsv(page);
 
@@ -340,6 +352,7 @@ test("React workbench: Schema Inspector advanced fold and Welch conditions", {ti
     page.on("pageerror", error => errors.push(error.message));
 
     await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByRole("button", {name: "返回数据工作区"}).click();
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
 
@@ -376,6 +389,7 @@ test("React workbench: chart tabs open on successive runs and close back to live
     page.on("pageerror", error => errors.push(error.message));
 
     await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByRole("button", {name: "返回数据工作区"}).click();
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
     await importMotorCsv(page);
@@ -406,6 +420,7 @@ test("React workbench: Task Center drawer opens and closes", {timeout: 60000}, a
     page.on("pageerror", error => errors.push(error.message));
 
     await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByRole("button", {name: "返回数据工作区"}).click();
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByRole("button", {name: "任务中心"}).click();
     await page.getByRole("dialog", {name: "任务中心"}).waitFor();
@@ -429,6 +444,7 @@ test("React workbench: STFT spectrogram panel smoke", {timeout: 120000}, async (
     page.on("pageerror", error => errors.push(error.message));
 
     await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByRole("button", {name: "返回数据工作区"}).click();
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
     await importMotorCsv(page);
@@ -452,6 +468,7 @@ test("React workbench: lowpass derived signal smoke", {timeout: 120000}, async (
     page.on("pageerror", error => errors.push(error.message));
 
     await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByRole("button", {name: "返回数据工作区"}).click();
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
     await importMotorCsv(page);
@@ -476,6 +493,7 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     page.on("pageerror", error => errors.push(error.message));
 
     await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByRole("button", {name: "返回数据工作区"}).click();
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
 
@@ -610,6 +628,7 @@ test("React workbench: foldable docks and viewport geometry", {timeout: 120000},
     page.on("pageerror", error => errors.push(error.message));
 
     await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByRole("button", {name: "返回数据工作区"}).click();
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
 
