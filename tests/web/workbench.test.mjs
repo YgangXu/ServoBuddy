@@ -199,6 +199,39 @@ test("React workbench: undo and redo view layout changes", {timeout: 90000}, asy
   }
 });
 
+test("React workbench: chart panel reorder with move buttons", {timeout: 120000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await importMotorCsv(page);
+    await pickTool(page, "常用工具", "FFT 频谱分析").click();
+    await clickRunAndWait(page);
+    await page.getByRole("group", {name: "布局模板"}).getByRole("button", {name: "左右"}).click();
+    await page.locator('.chart-panel[data-panel-id="amplitude"]').waitFor();
+    await page.locator('.chart-panel[data-panel-id="psd"]').waitFor();
+
+    const before = await page.locator(".chart-panel").evaluateAll(
+      nodes => nodes.map(node => node.getAttribute("data-panel-id")),
+    );
+    assert.ok(before.includes("amplitude") && before.includes("psd"));
+
+    await page.getByRole("button", {name: "下移 幅度谱"}).evaluate(node => node.click());
+    const after = await page.locator(".chart-panel").evaluateAll(
+      nodes => nodes.map(node => node.getAttribute("data-panel-id")),
+    );
+    assert.ok(after.indexOf("amplitude") > after.indexOf("psd"));
+
+    assert.deepEqual(errors, []);
+  } finally {
+    await shutdown(ctx);
+  }
+});
+
 test("React workbench: chart panel maximize copy close and layout templates", {timeout: 120000}, async () => {
   const ctx = await bootWorkbench();
   try {

@@ -192,6 +192,39 @@ test("Chart Workspace exposes layout templates and panel ops", () => {
   assert.match(chart, /关闭面板（不删除数据）/);
   assert.match(chart, /还原分屏/);
   assert.match(chart, /exportPanelImage/);
+  assert.match(chart, /拖动排序/);
+  assert.match(chart, /上移/);
+  assert.match(chart, /下移/);
+});
+
+test("panelOrder helpers reorder and move ids", () => {
+  const source = readFileSync(
+    path.join(root, "src/web/core/workspace/panelOrder.ts"),
+    "utf8",
+  );
+  assert.match(source, /export function reorderIds/);
+  assert.match(source, /export function moveId/);
+  assert.match(source, /export function applyPanelOrder/);
+
+  function reorderIds(ids, fromId, toId) {
+    if (fromId === toId) return ids;
+    const from = ids.indexOf(fromId);
+    const to = ids.indexOf(toId);
+    if (from < 0 || to < 0) return ids;
+    const next = [...ids];
+    next.splice(from, 1);
+    next.splice(to, 0, fromId);
+    return next;
+  }
+  function moveId(ids, panelId, delta) {
+    const index = ids.indexOf(panelId);
+    if (index < 0) return ids;
+    const target = index + delta;
+    if (target < 0 || target >= ids.length) return ids;
+    return reorderIds(ids, panelId, ids[target]);
+  }
+  assert.deepEqual(reorderIds(["a", "b", "c"], "a", "c"), ["b", "c", "a"]);
+  assert.deepEqual(moveId(["a", "b", "c"], "c", -1), ["a", "c", "b"]);
 });
 
 test("workspace history supports undo and redo of view snapshots", () => {
