@@ -159,3 +159,18 @@ cancel submits a request and waits for the authoritative Task status.
 
 The final DisplayFrame transport encoding, the full local API security suite,
 the target-machine benchmark and Workspace layout restore remain at later gates.
+
+## Render preview
+
+The local command does not change. A Render service runs the same process from `Dockerfile`: it builds the React workbench, then starts `python -m servobuddy.web_server`. The workspace is `/var/data` on a persistent disk, so imported CSV, datasets, derived signals, and analysis results remain after a restart. Hardware adapters are not started.
+
+Render console, done in the account that will pay for the disk:
+
+1. Push this branch. In GitHub, the repository variable `SERVOBUDDY_PREVIEW_BRANCH` is the branch to deploy. The matching `branch` in `render.yaml` is `cursor/browser-analysis-1307`; change both together when the preview branch changes.
+2. Render → New → Blueprint. Connect GitHub `YgangXu/ServoBuddy` and select this branch so Render reads `render.yaml`. Apply the blueprint. The service name is `servobuddy-preview`, region Singapore, plan Starter. A free instance cannot attach the disk, and its filesystem is wiped on every deploy.
+3. Environment → `SERVOBUDDY_ACCESS_PASSWORD`: set a password. Do not commit it. Save and redeploy once.
+4. Account Settings → API Keys → create a key. GitHub repository secrets: `RENDER_API_KEY` is that key, `RENDER_SERVICE_ID` is the service id on the Render service page (`srv-...`).
+5. Leave Auto-Deploy off. The workflow `.github/workflows/deploy-render.yml` runs only after it is on `main`. A push to the preview branch deploys that commit only when the Ubuntu and Windows checks both succeed.
+6. Open the Render URL, enter the password, then open `/workbench/`. The bar shows `预览 <branch> · <commit>`. The same line is on the monitor at `/`.
+
+`GET /api/v1/health` stays open for Render's health check and returns only status, branch, and commit.

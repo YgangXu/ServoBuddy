@@ -1,0 +1,42 @@
+# Deploys one development branch to Render after ServoBuddy checks succeed.
+# This file only runs from the default branch. Set repository variable
+# SERVOBUDDY_PREVIEW_BRANCH to the branch Render tracks, and secrets
+# RENDER_API_KEY and RENDER_SERVICE_ID. Missing secrets skip the deploy.
+
+name: Deploy Render preview
+
+on:
+  workflow_run:
+    workflows: ["ServoBuddy checks"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == vars.SERVOBUDDY_PREVIEW_BRANCH
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy the commit that passed checks
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -eu
+          if [ -z "${RENDER_API_KEY}" ] || [ -z "${RENDER_SERVICE_ID}" ]; then
+            echo "RENDER_API_KEY or RENDER_SERVICE_ID is unset; skip deploy."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer ${RENDER_API_KEY}" \
+            --header "Content-Type: application/json" \
+            --data "{\"commitId\":\"${COMMIT}\",\"clearCache\":\"do_not_clear\"}" \
+            "https://api.render.com/v1/services/${RENDER_SERVICE_ID}/deploys"
+          echo
+          echo "Requested deploy of ${COMMIT}"

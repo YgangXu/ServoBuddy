@@ -11,11 +11,15 @@ export class ApiError extends Error {
 
 let authToken = "";
 
-/** Published pages are not the loopback Python service. */
+/** Static hosts that serve the built page without the Python server. */
 export function isPublishedPreview(): boolean {
   if (typeof window === "undefined") return false;
   const host = window.location.hostname;
-  return host !== "127.0.0.1" && host !== "localhost" && host !== "[::1]";
+  if (host === "127.0.0.1" || host === "localhost" || host === "[::1]") return false;
+  const meta = document.querySelector('meta[name="servobuddy-bootstrap"]');
+  const bootstrap = meta?.getAttribute("content") || "";
+  // Render and any real server replace this placeholder before the page is sent.
+  return !bootstrap || bootstrap === "BOOTSTRAP_TOKEN";
 }
 
 export function setAuthToken(token: string): void {
