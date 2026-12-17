@@ -42,6 +42,8 @@ interface Props {
     frame: DisplayFrame | null;
     series: WaveformSeries[];
   };
+  rangeBounds?: {first: number; end: number; total: number; limit: number} | null;
+  onSelectFullRange?: () => void;
 }
 
 function nearestPoint(series: WaveformSeries, index: number) {
@@ -73,7 +75,7 @@ function formatCursor(index: number, panel: WaveformPanel): string {
   return [`#${index}`, axis, ...parts].filter(Boolean).join(" · ");
 }
 
-export function ChartWorkspace({title, subtitle, mode, panels, overview}: Props) {
+export function ChartWorkspace({title, subtitle, mode, panels, overview, rangeBounds, onSelectFullRange}: Props) {
   const chartLayout = useWorkspaceStore(state => state.chartLayout);
   const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
   const analysisRange = useWorkspaceStore(state => state.analysisRange);
@@ -195,30 +197,62 @@ export function ChartWorkspace({title, subtitle, mode, panels, overview}: Props)
           selection={selection}
           onChange={(first, count) => setAnalysisRange({first, count})}
         />
-        <label className="field">
-          <span>起始样本</span>
-          <input
-            type="number"
-            min={0}
-            value={analysisRange.first}
-            onChange={event => setAnalysisRange({
-              first: Number(event.target.value) || 0,
-              count: analysisRange.count,
-            })}
-          />
-        </label>
-        <label className="field">
-          <span>样本数量</span>
-          <input
-            type="number"
-            min={1}
-            value={analysisRange.count}
-            onChange={event => setAnalysisRange({
-              first: analysisRange.first,
-              count: Math.max(1, Number(event.target.value) || 1),
-            })}
-          />
-        </label>
+        <div className="range-controls">
+          <label className="field">
+            <span>起始样本</span>
+            <input
+              type="number"
+              min={rangeBounds?.first ?? 0}
+              value={analysisRange.first}
+              onChange={event => setAnalysisRange({
+                first: Number(event.target.value) || 0,
+                count: analysisRange.count,
+              })}
+            />
+          </label>
+          <label className="field">
+            <span>样本数量</span>
+            <input
+              type="number"
+              min={1}
+              max={rangeBounds?.limit}
+              value={analysisRange.count}
+              onChange={event => setAnalysisRange({
+                first: analysisRange.first,
+                count: Math.max(1, Number(event.target.value) || 1),
+              })}
+            />
+          </label>
+          <button type="button" disabled={!onSelectFullRange} onClick={() => onSelectFullRange?.()}>
+            全部样本
+          </button>
+          <button
+            type="button"
+            disabled={!rangeBounds}
+            onClick={() => {
+              const bounds = hostRefs.current.time?.bounds();
+              if (!bounds || !rangeBounds) return;
+              const from = Math.max(rangeBounds.first, Math.ceil(bounds.first));
+              const to = Math.min(rangeBounds.end - 1, Math.floor(bounds.last));
+              setAnalysisRange({
+                first: from,
+                count: Math.max(1, Math.min(rangeBounds.limit, to - from + 1)),
+              });
+            }}
+          >
+            当前视图
+          </button>
+          {rangeBounds ? (
+            <span className="range-hint muted">
+              {analysisRange.count} / {rangeBounds.total} 样本
+              {analysisRange.count === rangeBounds.limit && analysisRange.count < rangeBounds.total
+                ? ` · 当前工具单次最多 ${rangeBounds.limit} 样本`
+                : ""}
+            </span>
+          ) : (
+            <span className="range-hint muted">打开数据集后自动选择全部样本。</span>
+          )}
+        </div>
       </div>
     </section>
   );

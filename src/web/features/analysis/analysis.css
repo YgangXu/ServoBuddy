@@ -249,9 +249,59 @@
 
 .range-strip {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px 120px;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
   gap: 0.75rem;
   align-items: end;
+}
+
+.range-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem 0.55rem;
+  align-items: end;
+}
+
+.range-hint,
+.error-text {
+  grid-column: 1 / -1;
+  font-size: 0.8rem;
+}
+
+.error-text {
+  color: #9a3444;
+}
+
+.sample-toolbar {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.dataset-details {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.dataset-details > div {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 0.5rem;
+}
+
+.dataset-details dt {
+  color: var(--sb-muted);
+}
+
+.dataset-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.workflow-panel textarea {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
 }
 
 .result-body {

@@ -70,3 +70,14 @@ export async function createAnalysisRun(
 ): Promise<Record<string, unknown>> {
   return runAcceptedTask(`/api/v1/projects/${projectId}/analysis-runs`, body);
 }
+
+export async function rerunAnalysisRun(analysisResultId: string): Promise<Record<string, unknown>> {
+  return runAcceptedTask(`/api/v1/analysis-runs/${analysisResultId}/rerun`, {});
+}
+
+export async function createAnalysisWorkflow(
+  projectId: string,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return runAcceptedTask(`/api/v1/projects/${projectId}/analysis-workflows`, body);
+}

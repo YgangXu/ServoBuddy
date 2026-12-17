@@ -2,7 +2,7 @@
 
 import {create} from "zustand";
 import {persist} from "zustand/middleware";
-import type {PresentationMode} from "@/shared/types/analysis";
+import type {PresentationMode, QualityPolicy} from "@/shared/types/analysis";
 
 export type InspectorContext =
   | "tool"
@@ -12,6 +12,20 @@ export type InspectorContext =
   | "result";
 
 export type ChartLayoutTemplate = "single" | "stack" | "split" | "grid";
+
+export type QualityPolicyMode = "valid" | "valid_saturated";
+
+export const QUALITY_POLICIES: Record<QualityPolicyMode, QualityPolicy> = {
+  valid: {include_codes: [0], exclude_codes: [1, 2, 3, 4]},
+  valid_saturated: {include_codes: [0, 2], exclude_codes: [1, 3, 4]},
+};
+
+export interface ComparisonSelection {
+  datasetId: string;
+  channelId: string;
+  first: number;
+  manifestHash?: string;
+}
 
 export interface WorkspaceState {
   toolId: string;
@@ -29,6 +43,9 @@ export interface WorkspaceState {
   selectedChannelIds: string[];
   selectedResultId?: string;
   analysisRange: {first: number; count: number};
+  qualityPolicyMode: QualityPolicyMode;
+  comparison?: ComparisonSelection;
+  spectralColumn: number;
   message: string;
   setToolId: (toolId: string) => void;
   setToolQuery: (query: string) => void;
@@ -44,7 +61,14 @@ export interface WorkspaceState {
   setSelectedChannelIds: (ids: string[]) => void;
   setSelectedResultId: (id?: string) => void;
   setAnalysisRange: (range: {first: number; count: number}) => void;
+  setQualityPolicyMode: (mode: QualityPolicyMode) => void;
+  setComparison: (comparison?: ComparisonSelection) => void;
+  setSpectralColumn: (column: number) => void;
   setMessage: (message: string) => void;
+}
+
+export function toolSampleLimit(toolId: string): number {
+  return toolId === "analysis.fft" ? 8192 : 32768;
 }
 
 export const useWorkspaceStore = create<WorkspaceState>()(
@@ -63,6 +87,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       chartLayout: "single",
       selectedChannelIds: [],
       analysisRange: {first: 0, count: 2048},
+      qualityPolicyMode: "valid",
+      spectralColumn: 2,
       message: "",
       setToolId: toolId => set({toolId, inspectorContext: "tool"}),
       setToolQuery: toolQuery => set({toolQuery}),
@@ -84,6 +110,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         bottomTab: "results",
       }),
       setAnalysisRange: analysisRange => set({analysisRange}),
+      setQualityPolicyMode: qualityPolicyMode => set({qualityPolicyMode}),
+      setComparison: comparison => set({comparison}),
+      setSpectralColumn: spectralColumn => set({spectralColumn}),
       setMessage: message => set({message}),
     }),
     {
@@ -94,6 +123,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         dockHeight: state.dockHeight,
         chartLayout: state.chartLayout,
         toolId: state.toolId,
+        qualityPolicyMode: state.qualityPolicyMode,
+        spectralColumn: state.spectralColumn,
       }),
     },
   ),

@@ -155,3 +155,40 @@ export function isStftFrames(bins: SeriesBin[]): bins is Array<[number, number[]
 export const COLORS = [
   "#1765cc", "#c65a19", "#2f8f5b", "#8b3d9a", "#b08900", "#0f7a8a", "#a33b5c", "#4a5568",
 ];
+
+export interface SampleRow {
+  index: number;
+  time_ns: number;
+  value: number | null;
+  quality: number;
+}
+
+export async function fetchSampleRows(
+  datasetId: string,
+  channelId: string,
+  fromSampleIndex: number,
+  sampleCount: number,
+  token: string,
+  timeBase: {t0_ns: number; period_ns: number},
+): Promise<SampleRow[]> {
+  const buffer = await fetchSamplesBinary(
+    datasetId,
+    channelId,
+    fromSampleIndex,
+    sampleCount,
+    token,
+  );
+  const view = new DataView(buffer);
+  const rows: SampleRow[] = [];
+  let index = fromSampleIndex;
+  for (let offset = 0; offset < buffer.byteLength; offset += 5, index++) {
+    const quality = view.getUint8(offset + 4);
+    rows.push({
+      index,
+      time_ns: timeBase.t0_ns + index * timeBase.period_ns,
+      value: quality === 0 ? view.getFloat32(offset, true) : null,
+      quality,
+    });
+  }
+  return rows;
+}

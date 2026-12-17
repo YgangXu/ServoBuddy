@@ -105,6 +105,31 @@ const stftSchema: ParameterSchema = {
   ],
 };
 
+const comparisonFields: ParameterSchema["fields"] = [
+  {
+    key: "compare_dataset_id",
+    label: "对比数据集 ID",
+    type: "string",
+    default: "",
+    required: true,
+    description: "可从资源树复制，或默认使用当前数据集",
+  },
+  {
+    key: "compare_channel_id",
+    label: "对比通道 ID",
+    type: "string",
+    default: "",
+    required: true,
+  },
+  {
+    key: "compare_first",
+    label: "对比起始样本",
+    type: "number",
+    default: 0,
+    min: 0,
+  },
+];
+
 const correlationSchema: ParameterSchema = {
   schemaId: "correlation_parameters",
   version: "1",
@@ -143,6 +168,7 @@ const correlationSchema: ParameterSchema = {
       ],
       when: {field: "mode", equals: "cross"},
     },
+    ...comparisonFields.map(field => ({...field, when: {field: "mode", equals: "cross" as const}})),
   ],
 };
 
@@ -170,6 +196,7 @@ const compareSchema: ParameterSchema = {
         {value: "time", label: "绝对时间"},
       ],
     },
+    ...comparisonFields,
     {key: "compare_xcorr", label: "计算互相关", type: "boolean", default: false},
     {
       key: "max_lag",
@@ -181,6 +208,8 @@ const compareSchema: ParameterSchema = {
     },
   ],
 };
+
+const BINARY_OPS = new Set(["add", "subtract", "multiply", "divide"]);
 
 function transformSchema(operation: string, defaults: Record<string, unknown>): ParameterSchema {
   return {
@@ -194,6 +223,7 @@ function transformSchema(operation: string, defaults: Record<string, unknown>): 
         default: JSON.stringify(defaults, null, 2),
       },
       {key: "output_name", label: "输出名称", type: "string", default: ""},
+      ...(BINARY_OPS.has(operation) ? comparisonFields : []),
     ],
   };
 }
@@ -434,5 +464,12 @@ export const ANALYSIS_TOOLS: ToolDefinition[] = [
   transformTool("analysis.normalize", "归一化", "normalize", {mode: "zscore"}),
   transformTool("analysis.decimate", "降采样", "decimate", {factor: 4}),
   transformTool("analysis.upsample", "升采样", "upsample", {factor: 2}),
+  transformTool("analysis.abs", "绝对值", "abs", {}),
+  transformTool("analysis.square", "平方", "square", {}),
+  transformTool("analysis.sqrt", "平方根", "sqrt", {}),
+  transformTool("analysis.scale", "缩放偏置", "scale", {scale: 1, offset: 0}),
+  transformTool("analysis.add", "两信号相加", "add", {}),
   transformTool("analysis.subtract", "两信号相减", "subtract", {}),
+  transformTool("analysis.multiply", "两信号相乘", "multiply", {}),
+  transformTool("analysis.divide", "两信号相除", "divide", {}),
 ];
