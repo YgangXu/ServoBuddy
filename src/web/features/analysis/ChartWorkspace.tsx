@@ -475,13 +475,15 @@ export function ChartWorkspace({
       <div className="cursor-readout muted" aria-live="polite">{cursorReadout}</div>
 
       <div className="range-strip">
-        <OverviewHost
-          frame={overview.frame}
-          series={overview.series}
-          selection={selection}
-          onChange={(first, count) => setAnalysisRange({first, count})}
-        />
-        <div className="range-controls">
+        <div className="overview-wrap">
+          <OverviewHost
+            frame={overview.frame}
+            series={overview.series}
+            selection={selection}
+            onChange={(first, count) => setAnalysisRange({first, count})}
+          />
+        </div>
+        <div className="range-controls" role="group" aria-label="分析范围">
           <label className="field">
             <span>起始样本</span>
             <input

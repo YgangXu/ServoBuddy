@@ -168,6 +168,26 @@ test("React workbench: category menus list tools without search/favorites rails"
     assert.equal(await page.getByRole("heading", {name: "常用工具"}).count(), 0);
     assert.equal(await page.getByRole("heading", {name: "最近使用"}).count(), 0);
 
+    const chrome = page.locator(".chrome-row");
+    assert.equal(await chrome.locator(".tool-library").count(), 1);
+    assert.equal(await chrome.locator(".run-actions").count(), 1);
+    const aligned = await chrome.evaluate(node => {
+      const tools = node.querySelector(".tool-menu-trigger");
+      const action = node.querySelector(".run-actions > button, .run-actions .task-entry button");
+      if (!tools || !action) return false;
+      const a = tools.getBoundingClientRect();
+      const b = action.getBoundingClientRect();
+      return Math.abs(a.top - b.top) <= 2 && Math.abs(a.height - b.height) <= 4;
+    });
+    assert.equal(aligned, true);
+
+    assert.equal(await page.locator(".range-strip .overview-wrap").count(), 1);
+    const rangeStacked = await page.locator(".range-strip").evaluate(node => {
+      const style = getComputedStyle(node);
+      return style.gridTemplateColumns.split(" ").filter(Boolean).length === 1;
+    });
+    assert.equal(rangeStacked, true);
+
     await pickTool(page, "频域分析", "STFT 时频分析");
     await page.getByText("当前：STFT 时频分析").waitFor();
 

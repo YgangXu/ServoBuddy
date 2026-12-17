@@ -738,12 +738,8 @@ export function AnalysisWorkbench() {
             <a href="/analysis" title="维护模式，对照用">经典分析</a>
           </nav>
         </div>
-        <ToolLibrary />
-        <div className="run-row">
-          <span className="muted" aria-live="polite">
-            {tool ? `当前：${tool.name}` : "未选择工具"}
-            {message ? ` · ${message}` : ""}
-          </span>
+        <div className="chrome-row">
+          <ToolLibrary />
           <div className="run-actions">
             <TaskCenter />
             <button
@@ -797,6 +793,12 @@ export function AnalysisWorkbench() {
               {tool?.presentation.createDerivedSignal ? "生成派生" : "运行分析"}
             </button>
           </div>
+        </div>
+        <div className="run-row">
+          <span className="muted" aria-live="polite">
+            {tool ? `当前：${tool.name}` : "未选择工具"}
+            {message ? ` · ${message}` : ""}
+          </span>
         </div>
       </header>
 
