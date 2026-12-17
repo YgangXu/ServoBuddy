@@ -15,7 +15,7 @@
 .import-modal-panel {
   position: relative;
   z-index: 1;
-  width: min(560px, 92vw);
+  width: min(760px, 94vw);
   max-height: 85vh;
   overflow: auto;
   background: var(--sb-panel);
@@ -91,6 +91,19 @@
   font-size: 0.85rem;
   color: var(--sb-muted);
   line-height: 1.4;
+}
+
+.import-layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.5rem;
+  align-items: end;
+  margin-bottom: 0.5rem;
+}
+
+.import-row-index {
+  color: var(--sb-muted);
+  width: 2rem;
 }
 
 .import-preview {

@@ -6,6 +6,8 @@ import csv
 import io
 from collections import Counter
 
+from ..import_layout import column_specs, orient_grid, slice_data, suggest_region
+
 ADAPTER_CSV_TXT = "csv_txt"
 ADAPTER_VERSION = "0.1.0"
 
@@ -47,14 +49,6 @@ def _sniff_delimiter(sample: str, *, filename: str = "") -> str:
     return ","
 
 
-def _trim_trailing_empty(row: list[str]) -> list[str]:
-    """Drop trailing empty cells from ragged instrument exports (header ends with tab)."""
-    end = len(row)
-    while end > 0 and not str(row[end - 1]).strip():
-        end -= 1
-    return row[:end] if end else row
-
-
 def probe_csv_txt(raw: bytes, *, filename: str = "table.csv") -> dict:
     if len(raw) > 64 * 1024 * 1024:
         raise ValueError("CSV/TXT exceeds 64 MiB import limit")
@@ -73,24 +67,8 @@ def probe_csv_txt(raw: bytes, *, filename: str = "table.csv") -> dict:
             break
     if not rows:
         raise ValueError("CSV/TXT has no data rows")
-    # Instrument .txt headers often end with a trailing delimiter; keep data-row
-    # empty cells (MISSING) intact and only trim the header width.
-    header_candidate = _trim_trailing_empty(rows[0])
-    rows[0] = header_candidate
-
-    def _numeric(cell: str) -> bool:
-        try:
-            float(cell.replace(",", "."))
-            return True
-        except ValueError:
-            return False
-
-    header_non_numeric = sum(1 for cell in header_candidate if cell and not _numeric(cell))
-    if len(rows) > 1:
-        body_numeric = sum(1 for cell in rows[1] if cell and _numeric(cell))
-        has_header = header_non_numeric > 0 or body_numeric >= max(1, len(header_candidate) // 2)
-    else:
-        has_header = header_non_numeric > 0
+    header_row, data_start = suggest_region(rows)
+    specs = column_specs(rows, header_row)
     return {
         "adapter_name": ADAPTER_CSV_TXT,
         "adapter_version": ADAPTER_VERSION,
@@ -99,21 +77,18 @@ def probe_csv_txt(raw: bytes, *, filename: str = "table.csv") -> dict:
         "encoding": encoding,
         "delimiter": delimiter,
         "decimal": ".",
-        "has_header_suggestion": has_header,
-        "header_row_suggestion": 0 if has_header else None,
-        "column_count": len(header_candidate),
+        "has_header_suggestion": header_row is not None,
+        "header_row_suggestion": header_row,
+        "data_start_suggestion": data_start,
+        "column_count": len(specs),
         "preview_rows": rows[:MAX_PREVIEW_ROWS],
-        "suggested_columns": [
-            {"index": index, "name": (header_candidate[index].strip() or f"col_{index}")
-             if has_header else f"col_{index}"}
-            for index in range(len(header_candidate))
-        ],
+        "suggested_columns": specs,
     }
 
 
-def read_csv_txt_table(raw: bytes, probe: dict, mapping: dict) -> list[list[str]]:
+def read_csv_txt_grid(raw: bytes, probe: dict) -> list[list[str]]:
     text, _ = _decode(raw)
-    delimiter = mapping.get("delimiter") or probe["delimiter"]
+    delimiter = probe["delimiter"]
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)
     rows = []
     for row in reader:
@@ -122,10 +97,12 @@ def read_csv_txt_table(raw: bytes, probe: dict, mapping: dict) -> list[list[str]
         if row[0].lstrip().startswith("#"):
             continue
         rows.append([cell.strip() for cell in row])
-    header_row = mapping.get("header_row")
-    data_start = mapping.get("data_start_row")
-    if data_start is None:
-        data_start = (header_row + 1) if header_row is not None else 0
-    if data_start < 0 or data_start > len(rows):
-        raise ValueError("data_start_row out of range")
-    return rows[data_start:]
+    if not rows:
+        raise ValueError("CSV/TXT has no data rows")
+    return rows
+
+
+def read_csv_txt_table(raw: bytes, probe: dict, mapping: dict) -> list[list[str]]:
+    grid = read_csv_txt_grid(raw, {**probe, "delimiter": mapping.get("delimiter") or probe["delimiter"]})
+    oriented = orient_grid(grid, str(mapping.get("orientation") or "columns"))
+    return slice_data(oriented, mapping)

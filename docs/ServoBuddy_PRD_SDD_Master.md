@@ -85,6 +85,7 @@
 | V1.12-A0A5 | 2026-12-16 | 记录 A0～A5 实现状态与测试证据（§10.3）：A2 窗函数/Welch/峰值/THD/频带/SNR/STFT；A3 微积分、FIR/IIR/Notch、重采样、相关、信号运算与派生 Dataset（`source.type=derived` + derivation，§7.12.4.1，待评审确认）；A4 中文工作台与导入向导；A5 时间对齐对比、误差指标、工作流与重跑。修复：常量序列偏度/峰度返回未定义、导入时间戳 float32 精度丢失。Gate 2 仍待评审 |
 | V1.13-Frontend-Architecture | 2026-12-17 | 冻结 React + TypeScript + Vite 技术栈及 TanStack Query / Zustand 状态分工；新增 §3.12 前端目录边界、Workspace/Tool/Visualization/Result/Resource/Inspector 六引擎、ChartSpec、渐进迁移和前端验收门禁；保留 Python 后端、REST/SSE、现有 Waveform 与 D01～D05。此修订为设计基线，不代表代码迁移或 Gate 2 已完成 |
 | V1.14-Extensible-Workbench | 2026-12-17 | 产品确认：固定「左数据/中波形/右参数/下结果」五区不足以支撑工具持续扩展。扩展 §7.12.6 与 §3.12：工具库（分类/搜索/收藏）+ Schema 驱动动态参数检查器 + 多图形 Chart Workspace + 与 AnalysisResult 绑定的 Result Inspector + 数据资源树；定义 Overlay/Stack/Focus/Grid/Metrics 五种展示模式；明确 Dataset、DerivedSignal、AnalysisResult、View 四类对象及保存与展示解耦。现有五区实现视为过渡脚手架。此修订为设计基线，不代表工作台重构或 Gate 2 已完成 |
+| V1.15-Import-Wizard | 2026-12-17 | 产品补充（不改写 2026-12-16 冻结的首刀表）：导入向导覆盖说明行、表头行、数据起始行、无表头列名、无时间列时的显式采样率、s/ms/μs/ns、转置、多时间列择一、非均匀识别并标记、缺失值与通道单位；多文件可分别导入，或在表头一致时追加合并。对齐与重采样仍只生成派生 Dataset。MAT v4/v5/v7（不含 v7.3/HDF5）纳入该向导。NPY/NPZ 仍属 A0.1 |
 
 ---
 
@@ -2016,6 +2017,8 @@ Data Import 位于外部文件与 Dataset/Analysis 之间，是独立的导入�
 - XLSX：多 Sheet、区域选择、多行表头、空行和合并单元格诊断；只读缓存值，不执行公式。
 
 **A0.1（紧随，不堵 A0 Gate 2）：** MAT v4/v5/v7（不含 v7.3）、NPY/NPZ。
+
+**2026-12-17 补充（许）：** 导入向导在 CSV/TXT/XLSX 上增加说明行、自定义表头行与数据起始行、无表头时的 `col_N` 或手动命名、无时间列时必须填写采样率、时间单位 s/ms/μs/ns、行列转置、同一文件多组时间轴由用户指定其中一列、非均匀采样识别并标记、空值与无法解析单元格按既有质量码处理、通道单位。多文件可按同一列映射分别导入；表头一致的 CSV/TXT 可追加合并为一个新数据集。对齐与重采样不在导入里静默执行，仍由既有处理生成派生 Dataset。同日将 MAT v4/v5/v7（不含 v7.3/HDF5）纳入该向导。NPY/NPZ 仍不做。上述补充不改写本表第 2 行在 2026-12-16 的冻结表述。
 
 **更后 Adapter：**旧式 XLS、MAT v7.3/HDF5、TDMS、MDF/MF4、厂商专有 Binary。凭内容/签名识别，不凭扩展名宣称兼容。
 

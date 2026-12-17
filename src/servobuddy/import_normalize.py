@@ -9,6 +9,7 @@ import struct
 from uuid import uuid4
 
 from .errors import AppError
+from .import_layout import alias_time_unit
 from .import_units import convert_value, normalize_unit_token
 
 VALID = 0
@@ -153,7 +154,7 @@ def time_cell_to_ns(raw: str, *, mode: str, unit: str = "s") -> tuple[int | None
         return None, DECODE_ERROR
     if not value.is_finite():
         return None, DECODE_ERROR
-    token = normalize_unit_token(unit)
+    token = normalize_unit_token(alias_time_unit(unit) or unit)
     if mode == "relative":
         scale = {"ns": 1, "us": 1_000, "ms": 1_000_000, "s": 1_000_000_000}.get(token)
         if scale is None:
@@ -167,7 +168,13 @@ def time_cell_to_ns(raw: str, *, mode: str, unit: str = "s") -> tuple[int | None
 
 def build_channel_samples(table_rows, mapping) -> dict:
     """Apply mapping to produce time_ns + channel samples with quality codes."""
-    time_col = mapping["time_column"]
+    time_col = mapping.get("time_column")
+    if time_col in ("", "none"):
+        time_col = None
+    elif isinstance(time_col, str) and time_col.lstrip("-").isdigit():
+        time_col = int(time_col)
+    if time_col is not None and int(time_col) < 0:
+        time_col = None
     time_unit = mapping.get("time_unit", "s")
     time_mode = mapping.get("time_mode", "relative")
     if time_mode != "relative":
@@ -188,14 +195,17 @@ def build_channel_samples(table_rows, mapping) -> dict:
         for item in channels_map
     }
     for row in table_rows:
-        if time_col >= len(row):
+        if time_col is None:
+            times.append(None)
+        elif time_col >= len(row):
             times.append(None)
             for series in channel_series.values():
                 series["values"].append(0.0)
                 series["qualities"].append(DECODE_ERROR)
             continue
-        t_ns, t_quality = time_cell_to_ns(row[time_col], mode="relative", unit=time_unit)
-        times.append(t_ns if t_quality == VALID else None)
+        else:
+            t_ns, t_quality = time_cell_to_ns(row[time_col], mode="relative", unit=time_unit)
+            times.append(t_ns if t_quality == VALID else None)
         for item in channels_map:
             index = item["column"]
             name = item["name"]
@@ -255,6 +265,11 @@ def build_channel_samples(table_rows, mapping) -> dict:
             )
 
     axis_mode = str(mapping.get("time_axis_mode") or "column")
+    if time_col is None and axis_mode != "declared_rate":
+        raise AppError(
+            422, "IMPORT_TIME_COLUMN_REQUIRED", "validation",
+            "没有时间列时必须填写采样率",
+        )
     if axis_mode == "declared_rate":
         # §7.11.1.3: time may come from explicit user-declared sample rate.
         synthesized = declared_rate_timebase(len(times), mapping.get("sample_rate_hz"))

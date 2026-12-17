@@ -7,6 +7,8 @@ import zipfile
 from io import BytesIO
 from xml.etree import ElementTree as ET
 
+from ..import_layout import column_specs, orient_grid, slice_data, suggest_region
+
 ADAPTER_XLSX = "xlsx"
 ADAPTER_VERSION = "0.1.0"
 _NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
@@ -117,7 +119,8 @@ def probe_xlsx(raw: bytes, *, filename: str = "book.xlsx") -> dict:
     preview = _sheet_matrix(archive, first_path, shared, limit_rows=MAX_PREVIEW_ROWS + 4)
     if not preview:
         raise ValueError("XLSX sheet is empty")
-    header = preview[0]
+    header_row, data_start = suggest_region(preview)
+    specs = column_specs(preview, header_row)
     return {
         "adapter_name": ADAPTER_XLSX,
         "adapter_version": ADAPTER_VERSION,
@@ -125,19 +128,17 @@ def probe_xlsx(raw: bytes, *, filename: str = "book.xlsx") -> dict:
         "filename": filename,
         "sheets": [{"name": name, "path": path} for name, path in sheets],
         "sheet_suggestion": first_name,
-        "has_header_suggestion": True,
-        "header_row_suggestion": 0,
-        "column_count": len(header),
+        "has_header_suggestion": header_row is not None,
+        "header_row_suggestion": header_row,
+        "data_start_suggestion": data_start,
+        "column_count": len(specs),
         "preview_rows": preview[:MAX_PREVIEW_ROWS],
-        "suggested_columns": [
-            {"index": index, "name": (header[index].strip() or f"col_{index}")}
-            for index in range(len(header))
-        ],
+        "suggested_columns": specs,
         "merged_cells_note": "Merged cells are not expanded; empty cached formula values stay empty",
     }
 
 
-def read_xlsx_table(raw: bytes, mapping: dict) -> list[list[str]]:
+def read_xlsx_grid(raw: bytes, mapping: dict) -> list[list[str]]:
     archive = zipfile.ZipFile(BytesIO(raw))
     for info in archive.infolist():
         name = info.filename.replace("\\", "/")
@@ -149,9 +150,9 @@ def read_xlsx_table(raw: bytes, mapping: dict) -> list[list[str]]:
     if path is None:
         raise ValueError(f"Sheet not found: {sheet_name}")
     shared = _shared_strings(archive)
-    rows = _sheet_matrix(archive, path, shared)
-    header_row = mapping.get("header_row")
-    data_start = mapping.get("data_start_row")
-    if data_start is None:
-        data_start = (header_row + 1) if header_row is not None else 0
-    return rows[data_start:]
+    return _sheet_matrix(archive, path, shared)
+
+
+def read_xlsx_table(raw: bytes, mapping: dict) -> list[list[str]]:
+    oriented = orient_grid(read_xlsx_grid(raw, mapping), str(mapping.get("orientation") or "columns"))
+    return slice_data(oriented, mapping)

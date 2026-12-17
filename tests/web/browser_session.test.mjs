@@ -4,6 +4,15 @@ import test from "node:test";
 import {parseCsv, timeColumnIndex} from "../../src/web/browser/csv.ts";
 import {browserApi, browserSampleBytes} from "../../src/web/browser/session.ts";
 
+test("csv preamble keeps the header above the first numeric row", () => {
+  const table = parseCsv("说明\n不要删\nt_ms,current(A)\n0,1\n1,2\n");
+  assert.deepEqual(table.headers, ["t_ms", "current(A)"]);
+  assert.equal(table.headerRow, 2);
+  assert.equal(table.dataStart, 3);
+  assert.equal(table.rows.length, 2);
+  assert.equal(timeColumnIndex(table.headers, 2), 0);
+});
+
 test("csv keeps a time column and numeric channels", () => {
   const table = parseCsv("time,current\n0,1.5\n0.001,2.5\n0.002,3.5\n");
   assert.equal(table.delimiter, ",");

@@ -1,6 +1,18 @@
 /** In-browser project, import, and analysis. Data stays in this tab. */
 
-import {isNumeric, parseCsv, timeColumnIndex, type CsvTable} from "./csv";
+import {
+  aliasTimeUnit,
+  isIndexName,
+  isNumeric,
+  isTimeName,
+  layoutTable,
+  parseCsv,
+  splitNameUnit,
+  suggestRegion,
+  tableFromGrid,
+  timeColumnIndex,
+  type CsvTable,
+} from "./csv";
 import type {BrowserSignal} from "./engine";
 
 const PROJECT_ID = "browser";
@@ -99,7 +111,7 @@ export async function browserApi(
     return {dataset_id: dataset[1], status: "discarded"};
   }
   if (method === "POST" && url.pathname === `/api/v1/projects/${PROJECT_ID}/imports/sources`) {
-    return registerSource(body);
+    return await registerSource(body);
   }
   const sourcePath = url.pathname.match(/^\/api\/v1\/projects\/[^/]+\/imports\/sources\/([^/]+)\/(probe|preview|map|validate|commit)$/);
   if (method === "POST" && sourcePath) {
@@ -172,27 +184,49 @@ function inspect(datasetId: string) {
   };
 }
 
-function registerSource(body: Record<string, unknown>) {
+async function registerSource(body: Record<string, unknown>) {
   const encoded = String(body.content_base64 || "");
-  const text = decodeBase64(encoded);
-  const table = parseCsv(text);
+  const filename = String(body.filename || "import.csv");
+  const bytes = decodeBase64Bytes(encoded);
+  let text = "";
+  let table: CsvTable;
+  if (/\.(xlsx|mat)$/i.test(filename)) {
+    const {decodeImportGrid} = await import("./engine");
+    const grid = await decodeImportGrid(filename, bytes);
+    table = tableFromGrid(grid);
+    text = filename;
+  } else {
+    text = new TextDecoder().decode(bytes);
+    table = parseCsv(text);
+  }
   const source_id = newId();
-  sources.set(source_id, {source_id, filename: String(body.filename || "import.csv"), text, table});
-  return {source_id, content_sha256: hash(text), filename: body.filename};
+  sources.set(source_id, {source_id, filename, text, table});
+  return {source_id, content_sha256: hash(text || filename), filename};
 }
 
 function sourceAction(sourceId: string, action: string, body: Record<string, unknown>) {
   const source = sources.get(sourceId);
   if (!source) throw new Error("导入文件不存在");
-  const mapping = (body.mapping || defaultMapping(source.table)) as Record<string, unknown>;
+  const requested = (body.mapping && typeof body.mapping === "object")
+    ? body.mapping as Record<string, unknown>
+    : null;
+  let mapping: Record<string, unknown> = requested || defaultMapping(source.table);
   if (action === "probe") {
     return {probe: probe(source)};
   }
   if (action === "preview") {
-    return {mapping: defaultMapping(source.table), preview_rows: previewRows(source.table)};
+    if (mapping.redetect_region) mapping = redetectMapping(source.table, mapping);
+    const laid = layoutTable(source.table, mapping);
+    return {
+      mapping,
+      preview_rows: laid.rows.slice(0, 32),
+      grid_preview: laid.grid.slice(0, 16),
+      columns: columnSpecs(laid),
+    };
   }
   if (action === "map") {
-    return {preview_rows: previewRows(source.table)};
+    const laid = layoutTable(source.table, mapping);
+    return {preview_rows: laid.rows.slice(0, 8)};
   }
   if (action === "validate") {
     return validate(source.table, mapping);
@@ -207,61 +241,99 @@ function sourceAction(sourceId: string, action: string, body: Record<string, unk
 }
 
 function probe(source: SourceRecord) {
-  const width = Math.max(source.table.headers?.length || 0, source.table.rows[0]?.length || 0);
-  const headers = source.table.headers;
+  const specs = columnSpecs(source.table);
   return {
-    adapter_name: "csv",
+    adapter_name: /\.mat$/i.test(source.filename) ? "mat" : (/\.xlsx$/i.test(source.filename) ? "xlsx" : "csv"),
     adapter_version: "browser-1",
     delimiter: source.table.delimiter,
-    suggested_columns: Array.from({length: width}, (_, index) => ({
-      index,
-      name: headers?.[index] || `列${index + 1}`,
-    })),
+    has_header_suggestion: source.table.headerRow !== null,
+    header_row_suggestion: source.table.headerRow,
+    data_start_suggestion: source.table.dataStart,
+    suggested_columns: specs,
   };
 }
 
+function columnSpecs(table: CsvTable) {
+  const width = Math.max(table.headers?.length || 0, table.rows[0]?.length || 0, table.grid[0]?.length || 0);
+  return Array.from({length: width}, (_, index) => {
+    const raw = table.headers?.[index]?.trim() || `col_${index}`;
+    const split = table.headers ? splitNameUnit(raw) : {name: raw, unit: "1"};
+    return {index, name: raw, channel_name: split.name || raw, unit: split.unit || "1"};
+  });
+}
+
 function defaultMapping(table: CsvTable) {
-  const width = Math.max(table.headers?.length || 0, table.rows[0]?.length || 0);
-  const timeColumn = timeColumnIndex(table.headers, width);
+  const specs = columnSpecs(table);
+  const timeColumn = timeColumnIndex(table.headers, specs.length);
+  const timeSpec = specs[timeColumn];
+  const hinted = timeSpec && isTimeName(timeSpec.name) ? aliasTimeUnit(timeSpec.unit) : null;
   const channels = [];
-  for (let index = 0; index < width; index += 1) {
-    if (index === timeColumn) continue;
+  for (const spec of specs) {
+    if (spec.index === timeColumn || isIndexName(spec.name)) continue;
     channels.push({
-      column: index,
-      name: table.headers?.[index] || `列${index + 1}`,
-      unit: "1",
-      source_unit: "1",
+      column: spec.index,
+      name: spec.channel_name,
+      unit: spec.unit || "1",
+      source_unit: spec.unit || "1",
     });
   }
   return {
+    header_row: table.headerRow,
+    data_start_row: table.dataStart,
+    orientation: "columns",
+    delimiter: table.delimiter,
     time_column: timeColumn,
-    time_unit: "s",
+    time_unit: hinted || "s",
     time_axis_mode: "column",
     auto_declared_rate: true,
     channels,
   };
 }
 
-function previewRows(table: CsvTable): unknown[][] {
-  const header = table.headers ? [table.headers] : [];
-  return [...header, ...table.rows.slice(0, 8)];
+function redetectMapping(table: CsvTable, mapping: Record<string, unknown>) {
+  const orientation = String(mapping.orientation || "columns");
+  const grid = orientation === "rows" ? transposeGrid(table.grid) : table.grid.map(row => [...row]);
+  const region = suggestRegion(grid);
+  const synthetic: CsvTable = {
+    delimiter: table.delimiter,
+    grid,
+    headerRow: region.headerRow,
+    dataStart: region.dataStart,
+    headers: region.headerRow === null ? null : (grid[region.headerRow] || []).map(cell => cell.trim()),
+    rows: grid.slice(region.dataStart),
+  };
+  return {
+    ...defaultMapping(synthetic),
+    orientation,
+    delimiter: table.delimiter,
+  };
+}
+
+function transposeGrid(grid: string[][]): string[][] {
+  const width = Math.max(0, ...grid.map(row => row.length), 0);
+  if (!width || !grid.length) return [];
+  return Array.from({length: width}, (_, column) => grid.map(row => row[column] ?? ""));
 }
 
 function validate(table: CsvTable, mapping: Record<string, unknown>) {
-  const timeColumn = Number(mapping.time_column ?? 0);
-  const times = columnNumbers(table, timeColumn).map(value => scaleTime(value, String(mapping.time_unit || "s")));
+  const laid = layoutTable(table, mapping);
+  const noTime = mapping.time_column === null || mapping.time_column === -1;
+  const timeColumn = noTime ? null : Number(mapping.time_column ?? 0);
+  const times = timeColumn === null
+    ? []
+    : columnNumbers(laid, timeColumn).map(value => scaleTime(value, String(mapping.time_unit || "s")));
   const finiteTimes = times.filter((value): value is number => value !== null);
   const channels = (mapping.channels as Array<Record<string, unknown>> | undefined) || [];
   let rate = Number(mapping.sample_rate_hz);
   let uniform = false;
-  if (finiteTimes.length >= 2) {
+  if (!noTime && finiteTimes.length >= 2) {
     const step = medianDiff(finiteTimes);
     const spread = finiteTimes.slice(1).map((value, index) => Math.abs(value - finiteTimes[index] - step));
     uniform = step > 0 && Math.max(...spread) / step < 1e-3;
     if (uniform) rate = 1 / step;
   }
   const declared = Number(mapping.sample_rate_hz);
-  const auto = mapping.auto_declared_rate !== false;
+  const auto = mapping.auto_declared_rate !== false && !noTime;
   if (!Number.isFinite(rate) || rate <= 0) {
     if (Number.isFinite(declared) && declared > 0) rate = declared;
     else if (auto && finiteTimes.length >= 2) {
@@ -269,23 +341,31 @@ function validate(table: CsvTable, mapping: Record<string, unknown>) {
       if (step > 0) rate = 1 / step;
     }
   }
-  const sampleCount = Math.max(table.rows.length, finiteTimes.length);
-  const ok = channels.length > 0 && sampleCount >= 2 && Number.isFinite(rate) && rate > 0;
+  const sampleCount = laid.rows.length;
+  const ok = channels.length > 0 && sampleCount >= 2 && Number.isFinite(rate) && rate > 0
+    && (noTime ? mapping.time_axis_mode === "declared_rate" : true);
+  const marked = ok && !uniform;
   return {
     sample_count: sampleCount,
     ok_for_dataset: ok,
     suggested_sample_rate_hz: Number.isFinite(rate) ? rate : undefined,
-    mapping_override: ok && !uniform ? {sample_rate_hz: rate, time_axis_mode: "declared_rate"} : undefined,
-    timebase: ok ? {kind: uniform ? "column" : "declared_rate", source: "browser"} : {reason: "时间轴不可用"},
-    import_asset: ok ? undefined : {reason: "时间轴不可用"},
+    sampling: !ok ? "non_uniform" : (uniform ? "uniform" : "non_uniform_marked"),
+    mapping_override: marked ? {sample_rate_hz: rate, time_axis_mode: "declared_rate"} : undefined,
+    timebase: ok
+      ? {kind: uniform ? "uniform" : "declared_rate", source: uniform ? "column" : "declared_rate", rebuilt_from: marked ? "browser" : undefined}
+      : {kind: "non_uniform", reason: noTime ? "missing_time_column" : "时间轴不可用"},
+    import_asset: ok ? undefined : {reason: noTime ? "没有时间列时必须填写采样率" : "时间轴不可用"},
   };
 }
 
 function commitDataset(source: SourceRecord, mapping: Record<string, unknown>, check: {suggested_sample_rate_hz?: number}) {
-  const table = source.table;
+  const table = layoutTable(source.table, mapping);
   const rate = Number(mapping.sample_rate_hz || check.suggested_sample_rate_hz);
-  const timeColumn = Number(mapping.time_column ?? 0);
-  const times = columnNumbers(table, timeColumn).map(value => scaleTime(value, String(mapping.time_unit || "s")));
+  const noTime = mapping.time_column === null || mapping.time_column === -1;
+  const timeColumn = noTime ? null : Number(mapping.time_column ?? 0);
+  const times = timeColumn === null
+    ? []
+    : columnNumbers(table, timeColumn).map(value => scaleTime(value, String(mapping.time_unit || "s")));
   const t0 = times.find((value): value is number => value !== null) ?? 0;
   const channels = ((mapping.channels as Array<Record<string, unknown>>) || []).map(channel => {
     const numbers = columnNumbers(table, Number(channel.column));
@@ -492,9 +572,10 @@ function columnNumbers(table: CsvTable, column: number): Array<number | null> {
 
 function scaleTime(value: number | null, unit: string): number | null {
   if (value === null) return null;
-  if (unit === "ms") return value / 1e3;
-  if (unit === "us") return value / 1e6;
-  if (unit === "ns") return value / 1e9;
+  const key = aliasTimeUnit(unit) || unit;
+  if (key === "ms") return value / 1e3;
+  if (key === "us") return value / 1e6;
+  if (key === "ns") return value / 1e9;
   return value;
 }
 
@@ -505,10 +586,9 @@ function medianDiff(values: number[]): number {
   return steps[Math.floor(steps.length / 2)];
 }
 
-function decodeBase64(encoded: string): string {
+function decodeBase64Bytes(encoded: string): Uint8Array {
   const binary = atob(encoded);
-  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
-  return new TextDecoder().decode(bytes);
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
 
 function hash(text: string): string {

@@ -1,15 +1,16 @@
-/** Modal import wizard for CSV / TXT / XLSX (A0 first knife). */
+/** Modal import wizard: CSV / TXT / Excel / MAT, with row and time mapping. */
 
 import {useMemo, useState} from "react";
+import {parseCsv} from "@/browser/csv";
 import {readArtifactContent} from "@/services/api/datasets";
 import {
   commitImportSource,
-  mapImportSource,
   previewImportSource,
   probeImportSource,
   registerImportSource,
   validateImportSource,
   type ImportChannelMapping,
+  type ImportColumn,
   type ImportMapping,
   type ImportProbe,
   type ImportSource,
@@ -32,23 +33,29 @@ interface Props {
 }
 
 export function ImportWizard({open, projectId, onClose, onImported, onMessage}: Props) {
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileMode, setFileMode] = useState<"separate" | "append">("separate");
   const [busy, setBusy] = useState(false);
   const [source, setSource] = useState<ImportSource | null>(null);
   const [probe, setProbe] = useState<ImportProbe | null>(null);
   const [mappingBase, setMappingBase] = useState<ImportMapping | null>(null);
+  const [columns, setColumns] = useState<ImportColumn[]>([]);
+  const [headerRow, setHeaderRow] = useState("");
+  const [dataStart, setDataStart] = useState("");
+  const [orientation, setOrientation] = useState<"columns" | "rows">("columns");
   const [timeColumn, setTimeColumn] = useState(0);
   const [timeUnit, setTimeUnit] = useState("s");
-  /** When true (default), uneven time columns rebuild from suggested Hz. */
   const [autoDeclaredRate, setAutoDeclaredRate] = useState(true);
   const [sampleRateHz, setSampleRateHz] = useState("");
   const [suggestedRateHz, setSuggestedRateHz] = useState<number | null>(null);
   const [forceStrictColumn, setForceStrictColumn] = useState(false);
   const [channels, setChannels] = useState<ChannelDraft[]>([]);
+  const [gridPreview, setGridPreview] = useState<unknown[][]>([]);
   const [previewRows, setPreviewRows] = useState<unknown[][]>([]);
   const [report, setReport] = useState("");
   const [validated, setValidated] = useState<ImportMapping | null>(null);
   const [okForDataset, setOkForDataset] = useState(false);
+  const file = files[0] || null;
 
   const probeSummary = useMemo(() => {
     if (!file || !probe || !source) return "";
@@ -56,9 +63,10 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
       ? ` · 分隔符 "${probe.delimiter === "\t" ? "Tab" : probe.delimiter}"`
       : "";
     const sheet = probe.sheet_suggestion ? ` · 工作表 ${probe.sheet_suggestion}` : "";
-    return `${file.name} · ${probe.adapter_name} ${probe.adapter_version}${delimiter}${sheet}`
+    const extra = files.length > 1 ? ` · 共 ${files.length} 个文件` : "";
+    return `${file.name} · ${probe.adapter_name} ${probe.adapter_version}${delimiter}${sheet}${extra}`
       + ` · SHA-256 ${source.content_sha256.slice(0, 12)}…`;
-  }, [file, probe, source]);
+  }, [file, files.length, probe, source]);
 
   if (!open) return null;
 
@@ -67,26 +75,69 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
     setOkForDataset(false);
   };
 
+  const applyColumns = (nextColumns: ImportColumn[], mapping: ImportMapping) => {
+    setColumns(nextColumns);
+    setChannels(nextColumns.map(column => {
+      const mapped = mapping.channels.find(item => item.column === column.index);
+      return {
+        column: column.index,
+        name: mapped?.name || column.channel_name || column.name,
+        unit: mapped?.unit || (column.unit && column.unit !== "s" && column.unit !== "ms" ? column.unit : "1"),
+        include: Boolean(mapped),
+      };
+    }));
+  };
+
+  const applyPreview = (preview: {
+    mapping: ImportMapping;
+    preview_rows?: unknown[][];
+    grid_preview?: unknown[][];
+    columns?: ImportColumn[];
+  }, probed?: ImportProbe) => {
+    const mapping = preview.mapping;
+    setMappingBase(mapping);
+    setHeaderRow(mapping.header_row === null || mapping.header_row === undefined ? "" : String(mapping.header_row));
+    setDataStart(mapping.data_start_row === null || mapping.data_start_row === undefined ? "" : String(mapping.data_start_row));
+    setOrientation(mapping.orientation === "rows" ? "rows" : "columns");
+    setTimeColumn(mapping.time_column === null || mapping.time_column === undefined ? -1 : Number(mapping.time_column));
+    setTimeUnit(String(mapping.time_unit || "s"));
+    const nextColumns = preview.columns?.length
+      ? preview.columns
+      : (probed?.suggested_columns || []);
+    applyColumns(nextColumns, mapping);
+    setPreviewRows(preview.preview_rows || []);
+    setGridPreview(preview.grid_preview || []);
+  };
+
   const buildMapping = (): ImportMapping => {
     if (!mappingBase) throw new Error("请先上传并探测文件");
+    const noTime = timeColumn < 0;
     const selected = channels
-      .filter(channel => channel.include && channel.column !== timeColumn)
+      .filter(channel => channel.include && (noTime || channel.column !== timeColumn))
       .map((channel): ImportChannelMapping => ({
         column: channel.column,
-        name: channel.name.trim(),
+        name: channel.name.trim() || `col_${channel.column}`,
         unit: channel.unit.trim() || "1",
         source_unit: channel.unit.trim() || "1",
       }));
     if (!selected.length) throw new Error("至少选择一个数据通道");
     const mapping: ImportMapping = {
       ...mappingBase,
-      time_column: timeColumn,
+      header_row: headerRow.trim() === "" ? null : Number(headerRow),
+      data_start_row: dataStart.trim() === "" ? null : Number(dataStart),
+      orientation,
+      time_column: noTime ? null : timeColumn,
       time_unit: timeUnit,
       channels: selected,
     };
     const explicitRate = Number(sampleRateHz);
     const hasExplicitRate = sampleRateHz.trim() !== "" && Number.isFinite(explicitRate) && explicitRate > 0;
-    if (forceStrictColumn) {
+    if (noTime) {
+      if (!hasExplicitRate) throw new Error("没有时间列时必须填写采样率");
+      mapping.time_axis_mode = "declared_rate";
+      mapping.sample_rate_hz = explicitRate;
+      mapping.auto_declared_rate = false;
+    } else if (forceStrictColumn) {
       mapping.time_axis_mode = "column";
       mapping.auto_declared_rate = false;
       delete mapping.sample_rate_hz;
@@ -95,11 +146,11 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
       mapping.sample_rate_hz = explicitRate;
       mapping.auto_declared_rate = false;
     } else {
-      // Default: try the time column; if uneven, backend rebuilds from median Δt.
       mapping.time_axis_mode = "column";
       mapping.auto_declared_rate = autoDeclaredRate;
       delete mapping.sample_rate_hz;
     }
+    delete mapping.redetect_region;
     return mapping;
   };
 
@@ -151,7 +202,8 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
       : reason === "spacing_exceeds_tolerance"
         ? "时间间隔不均匀（仪器导出常见）"
         : reason;
-    const rebuilt = timebase.source === "declared_rate" || Boolean(override);
+    const rebuilt = timebase.source === "declared_rate" || Boolean(timebase.rebuilt_from) || Boolean(override);
+    const marked = result.sampling === "non_uniform" || result.sampling === "non_uniform_marked" || Boolean(timebase.rebuilt_from);
     setReport([
       `${result.sample_count} 行 · 时间轴 ${timebase.kind || ""}`
         + `${timebase.period_ns ? ` · 周期 ${timebase.period_ns} ns` : ""}`,
@@ -160,16 +212,18 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
           ? `可导入为数据集（已按 ${effective.sample_rate_hz ?? suggested ?? "?"} Hz 重建均匀时间轴）`
           : "可导入为数据集")
         : `不能生成数据集：${reasonHint}。可填写采样率 Hz 后再次校验，或取消“仅用时间列（严格）”。`,
+      marked ? "非均匀采样已识别并标记" : "",
       ...qualityText,
       ...warnings,
-    ].join(" · "));
+    ].filter(Boolean).join(" · "));
     return effective;
   };
 
   const validateMapping = async (mapping: ImportMapping, sourceId = source?.source_id) => {
     if (!projectId || !sourceId) throw new Error("请先上传并探测文件");
-    const mapped = await mapImportSource(projectId, sourceId, mapping);
+    const mapped = await previewImportSource(projectId, sourceId, mapping);
     setPreviewRows(mapped.preview_rows || []);
+    if (mapped.grid_preview?.length) setGridPreview(mapped.grid_preview);
     const result = await validateImportSource(projectId, sourceId, mapping);
     return applyValidateResult(mapping, result);
   };
@@ -182,31 +236,17 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
     const preview = await previewImportSource(projectId, registered.source_id);
     setSource(registered);
     setProbe(probed.probe);
-    setMappingBase(preview.mapping);
-    setTimeColumn(Number(preview.mapping.time_column));
-    setTimeUnit(String(preview.mapping.time_unit || "s"));
     setAutoDeclaredRate(true);
     setForceStrictColumn(false);
     setSuggestedRateHz(null);
     setSampleRateHz("");
-    const columns = probed.probe.suggested_columns || [];
-    setChannels(columns.map(column => {
-      const mapped = preview.mapping.channels.find(item => item.column === column.index);
-      return {
-        column: column.index,
-        name: mapped?.name || column.name,
-        unit: mapped?.unit || "1",
-        include: Boolean(mapped),
-      };
-    }));
-    setPreviewRows(preview.preview_rows || []);
+    applyPreview(preview, probed.probe);
     setValidated(null);
     setOkForDataset(false);
     setReport("正在自动校验时间轴…");
-    // Auto-validate so instrument CSVs land on a green “可导入” without extra clicks.
     const mapping: ImportMapping = {
       ...preview.mapping,
-      time_column: Number(preview.mapping.time_column),
+      time_column: preview.mapping.time_column === null ? null : Number(preview.mapping.time_column),
       time_unit: String(preview.mapping.time_unit || "s"),
       time_axis_mode: "column",
       auto_declared_rate: true,
@@ -226,28 +266,119 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
     await validateMapping(buildMapping());
   });
 
+  const refreshRegion = () => run(async () => {
+    if (!projectId || !source || !mappingBase) throw new Error("请先上传并探测文件");
+    const preview = await previewImportSource(projectId, source.source_id, {
+      ...mappingBase,
+      orientation,
+      header_row: null,
+      data_start_row: null,
+      redetect_region: true,
+      channels: [],
+    });
+    applyPreview(preview, probe || undefined);
+    resetCommit();
+    setReport("已按当前方向重新识别表头和数据起始行。请再点预览与校验。");
+  });
+
+  const commitOne = async (sourceId: string, mapping: ImportMapping) => {
+    if (!projectId) throw new Error("未找到项目");
+    const check = await validateImportSource(projectId, sourceId, mapping);
+    if (!check.ok_for_dataset) {
+      throw new Error(check.import_asset?.reason || "时间轴仍不可用，无法生成数据集");
+    }
+    const effective = check.mapping_override
+      ? {...mapping, ...check.mapping_override, auto_declared_rate: false}
+      : mapping;
+    const task = await commitImportSource(projectId, sourceId, effective);
+    const outcome = await readArtifactContent(String(task.artifact_id || ""));
+    if (!outcome.dataset_id) throw new Error("未生成可分析数据集");
+    return String(outcome.dataset_id);
+  };
+
   const commit = () => run(async () => {
     if (!projectId || !source) throw new Error("请先上传并探测文件");
-    // Re-validate so auto_declared_rate / typed Hz apply even if the user skipped
-    // “预览与校验”, then commit the effective mapping (with declared rate if rebuilt).
     const draft = validated && okForDataset ? validated : buildMapping();
     const check = await validateImportSource(projectId, source.source_id, draft);
     const effective = applyValidateResult(draft, check);
     if (!check.ok_for_dataset) {
       throw new Error("时间轴仍不可用，无法生成数据集。请填写采样率后重试。");
     }
-    const task = await commitImportSource(projectId, source.source_id, effective);
-    const outcome = await readArtifactContent(String(task.artifact_id || ""));
-    if (!outcome.dataset_id) {
-      setReport("已保存为导入资产（时间轴不兼容，未生成可分析数据集）。");
+    if (fileMode === "append" && files.length > 1) {
+      const datasetId = await commitAppended(effective);
+      const message = `导入完成：合并数据集 ${datasetId.slice(0, 8)}`;
+      setReport(message);
+      onImported(datasetId, message);
+      onClose();
       return;
     }
-    const datasetId = String(outcome.dataset_id);
-    const message = `导入完成：数据集 ${datasetId.slice(0, 8)}`;
+    const ids: string[] = [];
+    const problems: string[] = [];
+    const list = files.length ? files : [];
+    for (let index = 0; index < Math.max(list.length, 1); index += 1) {
+      const currentFile = list[index];
+      try {
+        if (index === 0) {
+          ids.push(await commitOne(source.source_id, effective));
+          continue;
+        }
+        if (!currentFile) continue;
+        const registered = await registerImportSource(projectId, currentFile);
+        const probed = await probeImportSource(projectId, registered.source_id);
+        const width = probed.probe.suggested_columns?.length || 0;
+        const needed = Math.max(
+          effective.time_column ?? 0,
+          ...effective.channels.map(channel => channel.column),
+        );
+        if (width <= needed) throw new Error("列数与第一个文件不一致");
+        ids.push(await commitOne(registered.source_id, {
+          ...effective,
+          delimiter: probed.probe.delimiter || effective.delimiter,
+        }));
+      } catch (error) {
+        const text = error instanceof Error ? error.message : String(error);
+        problems.push(`${currentFile?.name || "文件"}：${text}`);
+      }
+    }
+    if (!ids.length) throw new Error(problems.join("；") || "没有文件完成导入");
+    const datasetId = ids[ids.length - 1];
+    const message = `导入完成：${ids.length} 个数据集 ${datasetId.slice(0, 8)}`
+      + (problems.length ? `；未导入 ${problems.join("；")}` : "");
     setReport(message);
     onImported(datasetId, message);
     onClose();
   });
+
+  const commitAppended = async (mapping: ImportMapping) => {
+    if (!projectId) throw new Error("未找到项目");
+    if (orientation === "rows") throw new Error("转置后的表请分别导入，再使用对齐或重采样");
+    if (files.some(item => !/\.(csv|txt|tsv)$/i.test(item.name))) {
+      throw new Error("合并只支持 CSV / TXT。Excel 和 MAT 请分别导入");
+    }
+    const tables = await Promise.all(files.map(async item => parseCsv(await item.text())));
+    const header = tables[0]?.headers;
+    if (!header) throw new Error("合并需要每个文件都能识别表头");
+    const signature = header.join("\0");
+    if (tables.some(table => (table.headers || []).join("\0") !== signature)) {
+      throw new Error("文件表头不一致，不能合并。请改为分别导入");
+    }
+    const delimiter = tables[0].delimiter || ",";
+    const lines = [
+      header.map(cell => csvCell(cell, delimiter)).join(delimiter),
+      ...tables.flatMap(table => table.rows.map(row => row.map(cell => csvCell(cell, delimiter)).join(delimiter))),
+    ];
+    const merged = new File([lines.join("\n")], delimiter === "\t" ? "merged.txt" : "merged.csv", {type: "text/plain"});
+    const registered = await registerImportSource(projectId, merged);
+    return commitOne(registered.source_id, {
+      ...mapping,
+      header_row: 0,
+      data_start_row: 1,
+      orientation: "columns",
+      delimiter,
+    });
+  };
+
+  const shownGrid = gridPreview.length ? gridPreview : previewRows;
 
   return (
     <div className="import-modal" role="dialog" aria-modal="true" aria-labelledby="import-title">
@@ -260,12 +391,13 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
 
         <section className="import-step">
           <label className="file-label">
-            CSV / TXT / TSV / XLSX（上限 64 MiB）
+            CSV / TXT / TSV / Excel / MAT（上限 64 MiB，可多选）
             <input
               type="file"
-              accept=".csv,.txt,.tsv,.xlsx"
+              multiple
+              accept=".csv,.txt,.tsv,.xlsx,.mat"
               onChange={event => {
-                setFile(event.target.files?.[0] || null);
+                setFiles(Array.from(event.target.files || []));
                 setSource(null);
                 setProbe(null);
                 setMappingBase(null);
@@ -274,6 +406,18 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
               }}
             />
           </label>
+          {files.length > 1 ? (
+            <label className="field">
+              <span>多文件</span>
+              <select value={fileMode} onChange={event => setFileMode(event.target.value as "separate" | "append")}>
+                <option value="separate">分别导入，每个文件一个数据集</option>
+                <option value="append">表头一致时追加合并为一个新数据集</option>
+              </select>
+            </label>
+          ) : null}
+          {files.length > 1 ? (
+            <p className="muted">合并只拼接行，不重采样。时间对不齐时请分别导入，再用对齐或重采样生成新数据集。</p>
+          ) : null}
           <button type="button" disabled={!file || busy} onClick={uploadAndProbe}>
             上传并探测
           </button>
@@ -282,6 +426,48 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
         {probe ? (
           <section className="import-step">
             <p className="muted">{probeSummary}</p>
+            <div className="import-layout">
+              <label className="field">
+                <span>方向</span>
+                <select
+                  value={orientation}
+                  onChange={event => {
+                    setOrientation(event.target.value as "columns" | "rows");
+                    resetCommit();
+                  }}
+                >
+                  <option value="columns">每列一个通道</option>
+                  <option value="rows">每行一个通道（转置）</option>
+                </select>
+              </label>
+              <label className="field">
+                <span>表头行（从 0 开始，空表示无表头）</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={headerRow}
+                  aria-label="表头行"
+                  onChange={event => {
+                    setHeaderRow(event.target.value);
+                    resetCommit();
+                  }}
+                />
+              </label>
+              <label className="field">
+                <span>数据起始行（从 0 开始）</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={dataStart}
+                  aria-label="数据起始行"
+                  onChange={event => {
+                    setDataStart(event.target.value);
+                    resetCommit();
+                  }}
+                />
+              </label>
+              <button type="button" disabled={busy} onClick={refreshRegion}>按表头刷新</button>
+            </div>
             <label className="field">
               <span>时间列</span>
               <select
@@ -291,7 +477,8 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
                   resetCommit();
                 }}
               >
-                {(probe.suggested_columns || []).map(column => (
+                <option value={-1}>无时间列（使用采样率）</option>
+                {(columns.length ? columns : probe.suggested_columns || []).map(column => (
                   <option key={column.index} value={column.index}>
                     {column.index}: {column.name}
                   </option>
@@ -309,18 +496,18 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
               >
                 <option value="s">秒 s</option>
                 <option value="ms">毫秒 ms</option>
-                <option value="us">微秒 us</option>
+                <option value="us">微秒 μs</option>
                 <option value="ns">纳秒 ns</option>
               </select>
             </label>
             <label className="field">
-              <span>采样率 Hz{suggestedRateHz ? `（建议 ${suggestedRateHz}）` : "（时间列不齐时用于重建）"}</span>
+              <span>采样率 Hz{suggestedRateHz ? `（建议 ${suggestedRateHz}）` : "（无时间列，或时间列不齐时）"}</span>
               <input
                 type="number"
                 min={0}
                 step="any"
                 value={sampleRateHz}
-                placeholder={suggestedRateHz ? String(suggestedRateHz) : "自动从时间列推算"}
+                placeholder={suggestedRateHz ? String(suggestedRateHz) : "无时间列时必填"}
                 aria-label="采样率 Hz"
                 onChange={event => {
                   setSampleRateHz(event.target.value);
@@ -346,8 +533,8 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
                 <div className="import-channel" key={channel.column}>
                   <input
                     type="checkbox"
-                    checked={channel.include && channel.column !== timeColumn}
-                    disabled={channel.column === timeColumn}
+                    checked={channel.include && (timeColumn < 0 || channel.column !== timeColumn)}
+                    disabled={timeColumn >= 0 && channel.column === timeColumn}
                     aria-label={`导入列 ${channel.name}`}
                     onChange={event => {
                       const next = [...channels];
@@ -395,8 +582,9 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
             <div className="import-preview">
               <table>
                 <tbody>
-                  {previewRows.slice(0, 8).map((row, rowIndex) => (
+                  {shownGrid.slice(0, 12).map((row, rowIndex) => (
                     <tr key={rowIndex}>
+                      <td className="import-row-index">{rowIndex}</td>
                       {(row as unknown[]).map((cell, cellIndex) => (
                         <td key={cellIndex}>{cell === null || cell === undefined ? "" : String(cell)}</td>
                       ))}
@@ -410,4 +598,11 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
       </div>
     </div>
   );
+}
+
+function csvCell(value: string, delimiter: string): string {
+  if (value.includes(delimiter) || value.includes("\"") || value.includes("\n")) {
+    return `"${value.replaceAll("\"", "\"\"")}"`;
+  }
+  return value;
 }
