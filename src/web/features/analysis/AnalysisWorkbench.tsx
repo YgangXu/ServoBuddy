@@ -610,14 +610,13 @@ export function AnalysisWorkbench() {
         ? "Dataset "+rawNumbers.get(item.dataset_id)
         : (item.operation || "派生")+" "+derivedNumbers.get(item.dataset_id);
       const time = formatLocalTime(item.created_at || item.finalized_at);
-      const detail = item.original_filename || item.label || "";
       return {
         id: item.dataset_id,
         kind,
         label,
         payload: {
           datasetId: item.dataset_id,
-          titleHint: [label, detail, time].filter(Boolean).join("\n"),
+          titleHint: time ? `${label}\n${time}` : label,
         },
         children: inspection && inspection.dataset_id === item.dataset_id
           ? inspection.channels.map(channel => ({
