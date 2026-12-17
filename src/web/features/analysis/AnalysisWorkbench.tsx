@@ -475,7 +475,7 @@ export function AnalysisWorkbench() {
           if (cancelled) return;
           series.push({
             color: COLORS[(parentPreview ? index + 1 : index) % COLORS.length],
-            name: (channel?.name || channelId) + (channel?.unit ? " ("+channel.unit+")" : ""),
+            name: (channel?.name || channelId) + (channel?.unit && channel.unit!=="1" ? " ("+channel.unit+")" : ""),
             points,
           });
         }
@@ -635,6 +635,7 @@ export function AnalysisWorkbench() {
     ];
   }, [datasetsQuery.data, inspection, runsQuery.data]);
 
+  const datasetName=resourceTree.flatMap(group=>group.children || []).find(node=>node.id===inspection?.dataset_id)?.label;
   const presentation = tool
     ? resolvePresentation(
       tool.presentation,
@@ -952,7 +953,7 @@ export function AnalysisWorkbench() {
         <div className="run-row">
           <span className="muted" aria-live="polite" title={message || undefined}>
             {composite ? "当前：综合分析" : tool ? `当前：${tool.name}` : "未选择工具"}
-            {message ? ` · ${message}` : ""}
+            {message ? ` · ${message.startsWith("导入完成")?"导入完成":message}` : ""}
           </span>
         </div>
       </header>
@@ -1018,7 +1019,7 @@ export function AnalysisWorkbench() {
 
       <ChartWorkspace
         key={inspection?.dataset_id}
-        title={boardVisible?"综合分析":resourceTree.flatMap(group=>group.children || []).find(node=>node.id===inspection?.dataset_id)?.label || "分析画布"}
+        title={boardVisible?"综合分析":datasetName || "分析画布"}
         selectedPanel={boardVisible?"board-"+board.selected:undefined}
         onPanelSelect={boardVisible?id=>{
           if (!id.startsWith("board-")) return;
@@ -1043,7 +1044,7 @@ export function AnalysisWorkbench() {
         tool={tool}
         result={activeResult}
         inspection={inspection}
-        datasetLabel={inspection?.label || inspection?.dataset_id}
+        datasetLabel={datasetName || inspection?.label || inspection?.dataset_id}
         onRunWorkflow={runWorkflow}
       />
 

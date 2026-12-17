@@ -91,7 +91,7 @@ export function ContextInspector({
     <aside className="context-inspector" aria-label="上下文检查器">
       <header className="panel-head">
         <div>
-          <button type="button" className="linkish" onClick={()=>setInspectorContext("tool")}>分析参数</button>
+          {context!=="tool" && <button type="button" className="linkish" onClick={()=>setInspectorContext("tool")}>分析参数</button>}
           <h2>
             {context === "tool" ? "工具参数"
               : context === "chart" ? "图形属性"

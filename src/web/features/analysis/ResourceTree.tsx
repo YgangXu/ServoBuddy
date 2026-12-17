@@ -1,3 +1,4 @@
+import {COLORS} from "@/services/api/samples";
 import type {ResourceNode} from "@/shared/types/analysis";
 import {useWorkspaceStore} from "@/core/workspace/store";
 
@@ -82,6 +83,11 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
                               checked={selectedChannelIds.includes(child.id)}
                               onChange={() => toggleChannel(child.id)}
                             />
+                            <span className="trace-color" aria-hidden="true" style={{
+                              background:selectedChannelIds.includes(child.id)
+                                ? COLORS[(selectedChannelIds.indexOf(child.id)+(node.kind==="derived_signal"?1:0))%COLORS.length]
+                                : "#dbe3ed"
+                            }}/>
                             <button
                               type="button"
                               className="channel-primary"
