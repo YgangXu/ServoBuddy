@@ -6,6 +6,7 @@ import {ChartWorkspace, type PanelSpec} from "./ChartWorkspace";
 import {ResultInspector} from "./ResultInspector";
 import {ContextInspector} from "./ContextInspector";
 import {ImportWizard} from "@/features/data-import/ImportWizard";
+import {TaskCenter} from "@/features/tasks/TaskCenter";
 import {ensureCatalogLoaded, getTool} from "@/core/tool-runtime/registry";
 import {defaultValues, validateClient} from "@/core/tool-runtime/schema";
 import {resolvePresentation} from "@/core/tool-runtime/presentation";
@@ -465,6 +466,7 @@ export function AnalysisWorkbench() {
             <a href="/workbench/" aria-current="page">分析</a>
             <a href="/analysis">经典分析</a>
           </nav>
+          <TaskCenter />
         </div>
         <ToolLibrary />
         <div className="run-row">

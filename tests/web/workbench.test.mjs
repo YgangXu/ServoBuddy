@@ -111,6 +111,29 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
   }
 });
 
+test("React workbench: Task Center drawer opens and closes", {timeout: 60000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await page.getByRole("button", {name: "任务中心"}).click();
+    await page.getByRole("dialog", {name: "任务中心"}).waitFor();
+    await page.getByText("暂无后台任务").waitFor();
+    await page.getByRole("button", {name: "关闭"}).click();
+    await page.waitForFunction(() => {
+      const drawer = document.getElementById("task-drawer");
+      return drawer?.dataset.open === "false";
+    });
+    assert.deepEqual(errors, []);
+  } finally {
+    await shutdown(ctx);
+  }
+});
+
 test("React workbench: STFT spectrogram panel smoke", {timeout: 120000}, async () => {
   const ctx = await bootWorkbench();
   try {

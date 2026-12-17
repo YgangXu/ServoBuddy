@@ -1,0 +1,24 @@
+/* Reuse classic Task Center styles inside the React workbench shell.
+   Classic pages still load /task-center.css as a standalone asset — untouched. */
+@import "../../task-center.css";
+
+/* Map classic CSS vars to the React design-system tokens. */
+.workbench-shell,
+.task-drawer {
+  --paper: var(--sb-panel);
+  --line: var(--sb-line);
+  --muted: var(--sb-muted);
+}
+
+.task-notice {
+  min-height: 30px;
+  margin: 0;
+  padding: 9px 16px;
+  border-top: 1px solid var(--sb-line);
+  color: var(--sb-danger);
+  font-size: 12px;
+}
+
+.brand-row .task-entry {
+  margin-left: auto;
+}
