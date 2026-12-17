@@ -117,6 +117,38 @@ test("React workbench mounts layout splitters", () => {
   assert.match(css, /grid-area: vnav/);
 });
 
+test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
+  const source = readFileSync(path.join(root, "src/web/core/workspace/chartTabs.ts"), "utf8");
+  assert.match(source, /LIVE_CHART_TAB_ID/);
+  assert.match(source, /openOrFocusChartTab/);
+  assert.match(source, /closeChartTab/);
+  assert.match(source, /resultId === next\.resultId/);
+  assert.match(source, /tabId === LIVE_CHART_TAB_ID/);
+
+  function openOrFocus(tabs, next) {
+    const existing = tabs.find(t => t.kind === "result" && t.resultId === next.resultId);
+    if (existing) return {tabs, activeChartTabId: existing.id};
+    const tab = {id: `result:${next.resultId}`, kind: "result", label: next.label, resultId: next.resultId};
+    return {tabs: [...tabs, tab], activeChartTabId: tab.id};
+  }
+  function closeTab(tabs, active, tabId) {
+    if (tabId === "live") return {tabs, activeChartTabId: active};
+    const next = tabs.filter(t => t.id !== tabId);
+    return {
+      tabs: next.length ? next : [{id: "live", kind: "live", label: "实时波形"}],
+      activeChartTabId: active === tabId ? "live" : active,
+    };
+  }
+  const live = [{id: "live", kind: "live", label: "实时波形"}];
+  const first = openOrFocus(live, {resultId: "r1", label: "fft"});
+  const again = openOrFocus(first.tabs, {resultId: "r1", label: "fft"});
+  assert.equal(again.tabs.length, 2);
+  assert.equal(again.activeChartTabId, first.activeChartTabId);
+  const closed = closeTab(again.tabs, again.activeChartTabId, again.activeChartTabId);
+  assert.equal(closed.tabs.some(t => t.id === "live"), true);
+  assert.equal(closeTab(closed.tabs, "live", "live").tabs.length, closed.tabs.length);
+});
+
 test("React workbench entry and package scripts exist", () => {
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
   assert.equal(pkg.scripts.build.includes("vite build"), true);

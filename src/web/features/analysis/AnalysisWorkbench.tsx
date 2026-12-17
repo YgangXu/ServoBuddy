@@ -14,6 +14,7 @@ import {
   composeWorkbenchPanels,
   resolvePresentation,
 } from "@/core/tool-runtime/presentation";
+import {LIVE_CHART_TAB_ID} from "@/core/workspace/chartTabs";
 import {LayoutSplitters} from "./LayoutSplitters";
 import {
   QUALITY_POLICIES,
@@ -207,6 +208,8 @@ export function AnalysisWorkbench() {
   const setSelectedDatasetId = useWorkspaceStore(state => state.setSelectedDatasetId);
   const setSelectedChannelIds = useWorkspaceStore(state => state.setSelectedChannelIds);
   const setSelectedResultId = useWorkspaceStore(state => state.setSelectedResultId);
+  const openOrFocusChartTab = useWorkspaceStore(state => state.openOrFocusChartTab);
+  const activeChartTabId = useWorkspaceStore(state => state.activeChartTabId);
   const setAnalysisRange = useWorkspaceStore(state => state.setAnalysisRange);
   const setBottomTab = useWorkspaceStore(state => state.setBottomTab);
   const setMessage = useWorkspaceStore(state => state.setMessage);
@@ -338,10 +341,13 @@ export function AnalysisWorkbench() {
     presentedArtifactId.current = artifactId;
     setRawArtifact(raw);
     setActiveResult(view);
-    if (view.analysisResultId && view.analysisResultId !== selectedResultIdRef.current) {
-      setSelectedResultId(view.analysisResultId);
+    if (view.analysisResultId) {
+      openOrFocusChartTab({
+        resultId: view.analysisResultId,
+        label: `${view.analysisType} · ${view.analysisResultId.slice(0, 8)}`,
+      });
     }
-  }, [setSelectedResultId]);
+  }, [openOrFocusChartTab]);
 
   useEffect(() => {
     if (!selectedResultId) return;
@@ -350,6 +356,14 @@ export function AnalysisWorkbench() {
     void presentArtifact(artifactId)
       .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
   }, [selectedResultId, artifactByResult, presentArtifact, setMessage]);
+
+  useEffect(() => {
+    if (activeChartTabId !== LIVE_CHART_TAB_ID) return;
+    setResultPanels([]);
+    setActiveResult(null);
+    setRawArtifact(null);
+    presentedArtifactId.current = null;
+  }, [activeChartTabId]);
 
   useEffect(() => {
     if (!inspection || !selectedChannelIds.length) {
@@ -667,8 +681,10 @@ export function AnalysisWorkbench() {
         series: timeSeries,
       });
     }
-    return composeWorkbenchPanels(presentation, timePanels, resultPanels);
-  }, [parentPreview, presentation, resultPanels, timeFrame, timeSeries]);
+    const resultsForTab = activeChartTabId === LIVE_CHART_TAB_ID ? [] : resultPanels;
+    const modeForTab = activeChartTabId === LIVE_CHART_TAB_ID ? "metrics" : presentation;
+    return composeWorkbenchPanels(modeForTab, timePanels, resultsForTab);
+  }, [activeChartTabId, parentPreview, presentation, resultPanels, timeFrame, timeSeries]);
 
   const rangeBounds = inspection
     ? {

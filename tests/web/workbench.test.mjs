@@ -133,8 +133,41 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     const metrics = await page.locator(".result-body").innerText();
     assert.match(metrics, /mean|rms|dominant|主频|均方根|均值|frequency|amplitude/i);
     assert.ok(await page.locator("canvas").count() > 0);
+    await page.getByRole("tablist", {name: "分析页签"}).getByRole("tab").nth(1).waitFor();
     await page.getByRole("button", {name: "适应窗口"}).click();
     await page.getByText("点击波形查看光标处数值").waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await shutdown(ctx);
+  }
+});
+
+test("React workbench: chart tabs open on successive runs and close back to live", {timeout: 120000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await page.getByLabel("分析工具库").waitFor();
+    await importMotorCsv(page);
+
+    await page.getByRole("heading", {name: "常用工具"}).locator("..")
+      .getByRole("button", {name: "基础统计"}).click();
+    await clickRunAndWait(page);
+    await page.getByRole("tablist", {name: "分析页签"}).getByRole("tab").nth(1).waitFor();
+
+    await page.getByRole("heading", {name: "常用工具"}).locator("..")
+      .getByRole("button", {name: "FFT 频谱分析"}).click();
+    await clickRunAndWait(page);
+    const tabs = page.getByRole("tablist", {name: "分析页签"}).getByRole("tab");
+    assert.ok(await tabs.count() >= 3); // live + statistics + fft
+    await page.getByRole("tab", {name: "实时波形"}).click();
+    await page.getByRole("button", {name: "仅计算指标"}).waitFor();
+    await page.getByLabel("分析页签").getByRole("button", {name: /关闭/}).first().click();
+    assert.ok(await tabs.count() >= 2);
     assert.deepEqual(errors, []);
   } finally {
     await shutdown(ctx);

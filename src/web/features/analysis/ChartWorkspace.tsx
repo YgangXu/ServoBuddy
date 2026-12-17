@@ -89,6 +89,10 @@ export function ChartWorkspace({
   const chartLayout = useWorkspaceStore(state => state.chartLayout);
   const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
   const setPresentationOverride = useWorkspaceStore(state => state.setPresentationOverride);
+  const chartTabs = useWorkspaceStore(state => state.chartTabs);
+  const activeChartTabId = useWorkspaceStore(state => state.activeChartTabId);
+  const setActiveChartTab = useWorkspaceStore(state => state.setActiveChartTab);
+  const closeChartTab = useWorkspaceStore(state => state.closeChartTab);
   const analysisRange = useWorkspaceStore(state => state.analysisRange);
   const setAnalysisRange = useWorkspaceStore(state => state.setAnalysisRange);
   const setInspectorContext = useWorkspaceStore(state => state.setInspectorContext);
@@ -126,6 +130,30 @@ export function ChartWorkspace({
 
   return (
     <section className="chart-workspace" aria-label="图形工作区">
+      <div className="chart-tabs" role="tablist" aria-label="分析页签">
+        {chartTabs.map(tab => (
+          <div key={tab.id} className="chart-tab">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeChartTabId === tab.id}
+              onClick={() => setActiveChartTab(tab.id)}
+            >
+              {tab.label}
+            </button>
+            {tab.kind === "result" ? (
+              <button
+                type="button"
+                className="chart-tab-close"
+                aria-label={`关闭 ${tab.label}`}
+                onClick={() => closeChartTab(tab.id)}
+              >
+                ×
+              </button>
+            ) : null}
+          </div>
+        ))}
+      </div>
       <header className="chart-workspace-head">
         <div>
           <h1>{title}</h1>
