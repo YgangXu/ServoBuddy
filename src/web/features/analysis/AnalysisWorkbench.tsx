@@ -192,6 +192,7 @@ export function AnalysisWorkbench() {
   const toolId = useWorkspaceStore(state => state.toolId);
   const draft = useWorkspaceStore(state => state.parameterDraft);
   const setParameterDraft = useWorkspaceStore(state => state.setParameterDraft);
+  const hydrateParameterDraft = useWorkspaceStore(state => state.hydrateParameterDraft);
   const presentationOverride = useWorkspaceStore(state => state.presentationOverride);
   const selectedDatasetId = useWorkspaceStore(state => state.selectedDatasetId);
   const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
@@ -213,6 +214,10 @@ export function AnalysisWorkbench() {
   const setAnalysisRange = useWorkspaceStore(state => state.setAnalysisRange);
   const setBottomTab = useWorkspaceStore(state => state.setBottomTab);
   const setMessage = useWorkspaceStore(state => state.setMessage);
+  const undo = useWorkspaceStore(state => state.undo);
+  const redo = useWorkspaceStore(state => state.redo);
+  const canUndo = useWorkspaceStore(state => state.history.past.length > 0);
+  const canRedo = useWorkspaceStore(state => state.history.future.length > 0);
   const message = useWorkspaceStore(state => state.message);
 
   const tool = getTool(toolId);
@@ -235,8 +240,28 @@ export function AnalysisWorkbench() {
     // Do not reset on every tool identity tick — that races with ParameterForm edits.
     if (!tool) return;
     if (Object.keys(draft).length) return;
-    setParameterDraft(defaultValues(tool.parametersSchema));
-  }, [tool, draft, setParameterDraft]);
+    hydrateParameterDraft(defaultValues(tool.parametersSchema));
+  }, [tool, draft, hydrateParameterDraft]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      const mod = event.metaKey || event.ctrlKey;
+      if (!mod) return;
+      if (key === "z" && !event.shiftKey) {
+        if (undo()) event.preventDefault();
+      } else if ((key === "z" && event.shiftKey) || key === "y") {
+        if (redo()) event.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [redo, undo]);
 
   const projectsQuery = useQuery({
     queryKey: ["projects"],
@@ -721,6 +746,24 @@ export function AnalysisWorkbench() {
           </span>
           <div className="run-actions">
             <TaskCenter />
+            <button
+              type="button"
+              disabled={!canUndo}
+              aria-label="撤销"
+              title="撤销视图变更 (Ctrl+Z)"
+              onClick={() => undo()}
+            >
+              撤销
+            </button>
+            <button
+              type="button"
+              disabled={!canRedo}
+              aria-label="重做"
+              title="重做视图变更 (Ctrl+Shift+Z)"
+              onClick={() => redo()}
+            >
+              重做
+            </button>
             <button type="button" onClick={() => setImportOpen(true)}>导入数据</button>
             <button
               type="button"

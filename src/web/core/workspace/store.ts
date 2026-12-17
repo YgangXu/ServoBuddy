@@ -11,6 +11,13 @@ import {
   openOrFocusChartTab as openOrFocusChartTabPure,
   type ChartTab,
 } from "./chartTabs";
+import {
+  type HistoryState,
+  type UndoableSnapshot,
+  pushHistory,
+  redoHistory,
+  undoHistory,
+} from "./history";
 
 export type InspectorContext =
   | "tool"
@@ -65,9 +72,12 @@ export interface WorkspaceState {
   comparison?: ComparisonSelection;
   spectralColumn: number;
   message: string;
+  history: HistoryState;
   setToolId: (toolId: string) => void;
   setToolQuery: (query: string) => void;
   setParameterDraft: (draft: Record<string, unknown>) => void;
+  /** Replace draft without recording undo history (tool defaults / hydration). */
+  hydrateParameterDraft: (draft: Record<string, unknown>) => void;
   patchParameterDraft: (patch: Record<string, unknown>) => void;
   setPresentationOverride: (mode?: PresentationMode) => void;
   setInspectorContext: (context: InspectorContext) => void;
@@ -88,15 +98,54 @@ export interface WorkspaceState {
   setComparison: (comparison?: ComparisonSelection) => void;
   setSpectralColumn: (column: number) => void;
   setMessage: (message: string) => void;
+  undo: () => boolean;
+  redo: () => boolean;
+  canUndo: () => boolean;
+  canRedo: () => boolean;
 }
 
 export function toolSampleLimit(toolId: string): number {
   return toolId === "analysis.fft" ? 8192 : 32768;
 }
 
+function captureUndoable(state: WorkspaceState): UndoableSnapshot {
+  return {
+    presentationOverride: state.presentationOverride,
+    chartLayout: state.chartLayout,
+    analysisRange: {...state.analysisRange},
+    selectedChannelIds: [...state.selectedChannelIds],
+    spectralColumn: state.spectralColumn,
+    parameterDraft: {...state.parameterDraft},
+  };
+}
+
+function applyUndoable(snapshot: UndoableSnapshot) {
+  return {
+    presentationOverride: snapshot.presentationOverride as PresentationMode | undefined,
+    chartLayout: snapshot.chartLayout as ChartLayoutTemplate,
+    analysisRange: {...snapshot.analysisRange},
+    selectedChannelIds: [...snapshot.selectedChannelIds],
+    spectralColumn: snapshot.spectralColumn,
+    parameterDraft: {...snapshot.parameterDraft},
+  };
+}
+
+function withHistory(
+  state: WorkspaceState,
+  patch: Partial<WorkspaceState>,
+): Partial<WorkspaceState> {
+  const next = {...state, ...patch} as WorkspaceState;
+  const previous = captureUndoable(state);
+  const upcoming = captureUndoable(next);
+  return {
+    ...patch,
+    history: pushHistory(state.history, previous, upcoming),
+  };
+}
+
 export const useWorkspaceStore = create<WorkspaceState>()(
   persist(
-    set => ({
+    (set, get) => ({
       toolId: "analysis.statistics",
       toolQuery: "",
       parameterDraft: {},
@@ -118,18 +167,20 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       qualityPolicyMode: "valid",
       spectralColumn: 2,
       message: "",
+      history: {past: [], future: []},
       setToolId: toolId => set({toolId, inspectorContext: "tool"}),
       setToolQuery: toolQuery => set({toolQuery}),
-      setParameterDraft: parameterDraft => set({parameterDraft}),
-      patchParameterDraft: patch => set(state => ({
+      setParameterDraft: parameterDraft => set(state => withHistory(state, {parameterDraft})),
+      hydrateParameterDraft: parameterDraft => set({parameterDraft}),
+      patchParameterDraft: patch => set(state => withHistory(state, {
         parameterDraft: {...state.parameterDraft, ...patch},
       })),
-      setPresentationOverride: presentationOverride => set({presentationOverride}),
+      setPresentationOverride: presentationOverride => set(state => withHistory(state, {presentationOverride})),
       setInspectorContext: inspectorContext => set({inspectorContext}),
       setLeftTab: leftTab => set({leftTab}),
       setBottomTab: bottomTab => set({bottomTab}),
       setSizes: sizes => set(sizes),
-      setChartLayout: chartLayout => set({chartLayout}),
+      setChartLayout: chartLayout => set(state => withHistory(state, {chartLayout})),
       openOrFocusChartTab: next => set(state => {
         const routed = openOrFocusChartTabPure(state.chartTabs, next);
         return {
@@ -189,7 +240,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         recentToolIds: pushRecentToolId(state.recentToolIds, toolId),
       })),
       setSelectedDatasetId: selectedDatasetId => set({selectedDatasetId}),
-      setSelectedChannelIds: selectedChannelIds => set({selectedChannelIds}),
+      setSelectedChannelIds: selectedChannelIds => set(state => withHistory(state, {selectedChannelIds})),
       setSelectedResultId: selectedResultId => set(state => {
         if (state.selectedResultId === selectedResultId) return state;
         return {
@@ -198,11 +249,33 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           bottomTab: "results",
         };
       }),
-      setAnalysisRange: analysisRange => set({analysisRange}),
+      setAnalysisRange: analysisRange => set(state => withHistory(state, {analysisRange})),
       setQualityPolicyMode: qualityPolicyMode => set({qualityPolicyMode}),
       setComparison: comparison => set({comparison}),
-      setSpectralColumn: spectralColumn => set({spectralColumn}),
+      setSpectralColumn: spectralColumn => set(state => withHistory(state, {spectralColumn})),
       setMessage: message => set({message}),
+      undo: () => {
+        const state = get();
+        const stepped = undoHistory(state.history, captureUndoable(state));
+        if (!stepped) return false;
+        set({
+          ...applyUndoable(stepped.snapshot),
+          history: stepped.history,
+        });
+        return true;
+      },
+      redo: () => {
+        const state = get();
+        const stepped = redoHistory(state.history, captureUndoable(state));
+        if (!stepped) return false;
+        set({
+          ...applyUndoable(stepped.snapshot),
+          history: stepped.history,
+        });
+        return true;
+      },
+      canUndo: () => get().history.past.length > 0,
+      canRedo: () => get().history.future.length > 0,
     }),
     {
       name: "servobuddy.workbench.layout.v1",
