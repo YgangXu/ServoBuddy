@@ -1,5 +1,31 @@
 /* Analysis workbench layout: command bar + nav/canvas/inspector + bottom dock. */
 
+.classic-deprecation{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+  padding:8px 14px;
+  background:#fff7e8;
+  border-bottom:1px solid #f0d7a8;
+  color:#5c4813;
+  font-size:13px;
+  line-height:1.45;
+}
+.classic-deprecation p{margin:0;max-width:72rem}
+.classic-deprecation a{color:#8a5a00;font-weight:650}
+.classic-deprecation-cta{
+  display:inline-flex;
+  align-items:center;
+  padding:4px 10px;
+  border:1px solid #d4a84b;
+  border-radius:6px;
+  background:#fff;
+  text-decoration:none;
+  white-space:nowrap;
+}
+
 .workbench{
   --nav:225px;--insp:260px;--dock:240px;
   display:grid;

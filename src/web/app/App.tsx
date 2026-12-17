@@ -35,7 +35,7 @@ export function App() {
       <div style={{padding: "2rem"}}>
         <h1>无法连接本地服务</h1>
         <p>{error}</p>
-        <p><a href="/analysis">返回经典分析页</a></p>
+        <p><a href="/">返回监视器</a> · <a href="/analysis">打开经典分析（维护模式）</a></p>
       </div>
     );
   }

@@ -735,7 +735,7 @@ export function AnalysisWorkbench() {
           <nav>
             <a href="/">监视器</a>
             <a href="/workbench/" aria-current="page">分析</a>
-            <a href="/analysis">经典分析</a>
+            <a href="/analysis" title="维护模式，对照用">经典分析</a>
           </nav>
         </div>
         <ToolLibrary />
