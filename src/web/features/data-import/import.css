@@ -1,0 +1,101 @@
+.import-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+}
+
+.import-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 35, 55, 0.35);
+}
+
+.import-modal-panel {
+  position: relative;
+  z-index: 1;
+  width: min(560px, 92vw);
+  max-height: 85vh;
+  overflow: auto;
+  background: var(--sb-panel);
+  border: 1px solid var(--sb-line);
+  border-radius: 8px;
+  color: var(--sb-ink);
+}
+
+.import-modal-head,
+.import-step {
+  padding: 0.75rem 0.9rem;
+}
+
+.import-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--sb-line);
+}
+
+.import-modal-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.import-step {
+  display: grid;
+  gap: 0.65rem;
+  border-bottom: 1px solid var(--sb-line);
+}
+
+.file-label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+}
+
+.import-channels {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.import-channel {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 0.8fr);
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.import-channel input[type="checkbox"] {
+  width: auto;
+}
+
+.button-row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.import-report {
+  font-size: 0.85rem;
+  color: var(--sb-muted);
+  line-height: 1.4;
+}
+
+.import-preview {
+  overflow: auto;
+  border: 1px solid var(--sb-line);
+  border-radius: var(--sb-radius);
+}
+
+.import-preview table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.import-preview td {
+  border-bottom: 1px solid var(--sb-line);
+  padding: 0.25rem 0.4rem;
+  white-space: nowrap;
+}

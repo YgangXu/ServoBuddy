@@ -1,0 +1,189 @@
+import {useEffect, useState} from "react";
+import type {AnalysisResultView} from "@/shared/types/analysis";
+import type {DatasetInspection} from "@/services/api/datasets";
+import {getAuthToken} from "@/services/api/client";
+import {fetchSampleRows, type SampleRow} from "@/services/api/samples";
+import {useWorkspaceStore} from "@/core/workspace/store";
+import {
+  featureRowsFromTables,
+  formatMetricValue,
+  metricLabel,
+  shouldShowMetric,
+} from "./metricFormat";
+
+interface Props {
+  result?: AnalysisResultView | null;
+  inspection?: DatasetInspection | null;
+  onOpenDerived?: (datasetId: string) => void;
+}
+
+const TABS = [
+  ["results", "结果表"],
+  ["features", "频谱特征"],
+  ["samples", "原始样本"],
+  ["dataset", "数据集信息"],
+  ["messages", "消息"],
+] as const;
+
+const QUALITY = ["有效", "缺失", "饱和", "解码错误", "时钟不确定"];
+
+export function ResultInspector({result, inspection, onOpenDerived}: Props) {
+  const bottomTab = useWorkspaceStore(state => state.bottomTab);
+  const setBottomTab = useWorkspaceStore(state => state.setBottomTab);
+  const message = useWorkspaceStore(state => state.message);
+  const analysisRange = useWorkspaceStore(state => state.analysisRange);
+  const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
+  const [rows, setRows] = useState<SampleRow[]>([]);
+  const [rowError, setRowError] = useState("");
+  const [rowStart, setRowStart] = useState(0);
+
+  useEffect(() => {
+    if (bottomTab !== "samples" || !inspection || !selectedChannelIds[0]) {
+      setRows([]);
+      return;
+    }
+    let cancelled = false;
+    const channelId = selectedChannelIds[0];
+    const start = Math.max(inspection.first, analysisRange.first + rowStart);
+    const count = Math.min(12, Math.max(1, analysisRange.count - rowStart));
+    void fetchSampleRows(
+      inspection.dataset_id,
+      channelId,
+      start,
+      count,
+      getAuthToken(),
+      inspection.time_base,
+    ).then(next => {
+      if (!cancelled) {
+        setRows(next);
+        setRowError("");
+      }
+    }).catch(error => {
+      if (!cancelled) setRowError(error instanceof Error ? error.message : String(error));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [analysisRange, bottomTab, inspection, rowStart, selectedChannelIds]);
+
+  useEffect(() => {
+    setRowStart(0);
+  }, [analysisRange.first, analysisRange.count, inspection?.dataset_id, selectedChannelIds[0]]);
+
+  const metrics = (result?.metrics || []).filter(metric => shouldShowMetric(metric.name));
+  const features = featureRowsFromTables(result?.tables || []);
+  const derivedId = result?.derivedSignalRefs?.[0];
+
+  return (
+    <section className="result-inspector" aria-label="结果检查器">
+      <div className="dock-tabs" role="tablist">
+        {TABS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={bottomTab === id}
+            onClick={() => setBottomTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="result-body">
+        {bottomTab === "results" ? (
+          <>
+            {derivedId ? (
+              <p>
+                <button type="button" onClick={() => onOpenDerived?.(derivedId)}>
+                  打开派生数据集
+                </button>
+              </p>
+            ) : null}
+            {metrics.length ? (
+              <table>
+                <thead>
+                  <tr><th>指标</th><th>数值</th><th>单位</th></tr>
+                </thead>
+                <tbody>
+                  {metrics.map(metric => (
+                    <tr key={metric.name}>
+                      <td>
+                        <div>{metricLabel(metric.name)}</div>
+                        <small className="muted">{metric.name}</small>
+                      </td>
+                      <td>{formatMetricValue(metric.value)}</td>
+                      <td>{metric.unit && metric.unit !== "1" ? metric.unit : metric.unit === "1" ? "无量纲" : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : <p className="muted">尚未选中分析结果。运行工具或从资源树打开历史记录。</p>}
+          </>
+        ) : null}
+        {bottomTab === "features" ? (
+          features.length ? (
+            <table>
+              <thead>
+                <tr><th>类型</th><th>频率</th><th>幅值/RMS</th><th>备注</th></tr>
+              </thead>
+              <tbody>
+                {features.map((row, index) => (
+                  <tr key={`${row.kind}-${index}`}>
+                    <td>{row.kind}</td>
+                    <td>{row.frequency == null ? "—" : formatMetricValue(row.frequency)}</td>
+                    <td>{row.amplitude == null ? "—" : formatMetricValue(row.amplitude)}</td>
+                    <td>{row.note || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <p className="muted">当前结果没有特征表。</p>
+        ) : null}
+        {bottomTab === "samples" ? (
+          inspection ? (
+            <div className="sample-table">
+              <div className="sample-toolbar">
+                <button type="button" disabled={rowStart <= 0} onClick={() => setRowStart(value => Math.max(0, value - 12))}>上一页</button>
+                <button type="button" onClick={() => setRowStart(value => value + 12)}>下一页</button>
+                <span className="muted">从分析范围偏移 {rowStart}</span>
+              </div>
+              {rowError ? <p className="error-text">{rowError}</p> : null}
+              <table>
+                <thead>
+                  <tr><th>#</th><th>时间 (ms)</th><th>数值</th><th>质量</th></tr>
+                </thead>
+                <tbody>
+                  {rows.map(row => (
+                    <tr key={row.index}>
+                      <td>{row.index}</td>
+                      <td>{((row.time_ns - inspection.time_base.t0_ns) / 1e6).toFixed(3)}</td>
+                      <td>{row.value == null ? "—" : formatMetricValue(row.value)}</td>
+                      <td>{QUALITY[row.quality] || row.quality}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <p className="muted">请先打开数据集。</p>
+        ) : null}
+        {bottomTab === "dataset" ? (
+          inspection ? (
+            <dl className="dataset-details">
+              <div><dt>标签</dt><dd>{inspection.label || inspection.dataset_id}</dd></div>
+              <div><dt>数据集</dt><dd>{inspection.dataset_id}</dd></div>
+              <div><dt>采样率</dt><dd>{inspection.rate_hz ?? "—"} Hz</dd></div>
+              <div><dt>样本范围</dt><dd>{inspection.first} – {inspection.end - 1}</dd></div>
+              <div><dt>通道数</dt><dd>{inspection.channels.length}</dd></div>
+              <div><dt>来源</dt><dd>{String((inspection.source as {type?: string} | undefined)?.type || "raw")}</dd></div>
+              <div><dt>Manifest</dt><dd><code>{inspection.manifest_hash.slice(0, 16)}…</code></dd></div>
+              <div><dt>校验</dt><dd>已校验完成</dd></div>
+            </dl>
+          ) : <p className="muted">无数据集上下文。</p>
+        ) : null}
+        {bottomTab === "messages" ? (
+          <p>{message || "暂无消息"}</p>
+        ) : null}
+      </div>
+    </section>
+  );
+}

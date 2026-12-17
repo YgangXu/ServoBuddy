@@ -22,6 +22,7 @@ from .signal_analysis import AnalysisError
 
 
 WEB = Path(__file__).resolve().parents[1] / "web"
+WORKBENCH_DIST = WEB / "dist"
 STATIC = {"/": ("index.html", "text/html"), "/monitor.css": ("monitor.css", "text/css"),
           "/monitor.js": ("monitor.js", "text/javascript"),
           "/waveform.js": ("waveform.js", "text/javascript"),
@@ -30,10 +31,20 @@ STATIC = {"/": ("index.html", "text/html"), "/monitor.css": ("monitor.css", "tex
           "/analysis.css": ("analysis.css", "text/css"),
           "/task-center.js": ("task-center.js", "text/javascript"),
           "/task-center.css": ("task-center.css", "text/css")}
+WORKBENCH_MIME = {
+    ".html": "text/html",
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".map": "application/json",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+}
 
 
 def resolve_static(path):
-    """Map URL paths to files under WEB. Allows /analysis/<module>.js workbench modules."""
+    """Map URL paths to files under WEB. Allows /analysis/<module>.js and /workbench/*."""
     if path in STATIC:
         return STATIC[path]
     if path.startswith("/analysis/") and path.endswith(".js"):
@@ -43,6 +54,19 @@ def resolve_static(path):
         file = WEB / name
         if file.is_file():
             return (name, "text/javascript")
+    if path == "/workbench" or path == "/workbench/":
+        index = WORKBENCH_DIST / "index.html"
+        if index.is_file():
+            return ("dist/index.html", "text/html")
+        return None
+    if path.startswith("/workbench/"):
+        relative = path[len("/workbench/"):]
+        if not relative or ".." in relative.split("/"):
+            return None
+        file = WORKBENCH_DIST / relative
+        if file.is_file():
+            mime = WORKBENCH_MIME.get(file.suffix.lower(), "application/octet-stream")
+            return (f"dist/{relative}", mime)
     return None
 DATASET_ID = r"[0-9a-f-]{36}"
 TICKET_TTL_SECONDS = 30
@@ -204,9 +228,13 @@ class Handler(BaseHTTPRequestHandler):
         if get and static:
             name, mime = static
             payload = (WEB / name).read_bytes()
-            if path in ("/", "/analysis"):
+            if path in ("/", "/analysis", "/workbench", "/workbench/") or (
+                path.startswith("/workbench/") and name.endswith("index.html")
+            ):
                 payload = payload.replace(b"BOOTSTRAP_TOKEN", server.bootstrap().encode())
-            self.respond(200, payload, f"{mime}; charset=utf-8")
+            charset = "" if mime.startswith(("image/", "font/", "application/octet-stream")) else "; charset=utf-8"
+            # Static assets (especially the React workbench bundle) exceed DisplayFrame limits.
+            self.respond(200, payload, f"{mime}{charset}", limit=16 * 1024 * 1024)
             return
         if get and path in ("/api/v1/health", "/api/v1/ready"):
             self.respond(200, {"status": "ok"})

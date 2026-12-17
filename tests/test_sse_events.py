@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import socket
 import tempfile
 import threading
 import time
 import unittest
 from http.client import HTTPConnection
+from pathlib import Path
 
 from servobuddy.data_engine import Simulator, Stream
 from servobuddy.web_server import Server
@@ -17,10 +19,12 @@ from servobuddy.web_server import Server
 
 class SseAndTaskCenterHttpTests(unittest.TestCase):
     def setUp(self):
-        directory = self.enterContext(tempfile.TemporaryDirectory())
-        self.server = Server(0, directory)
+        # Manual cleanup: Windows can keep analysis.sqlite locked briefly after close.
+        self._workspace = Path(tempfile.mkdtemp(prefix="servobuddy-sse-"))
+        self.server = Server(0, str(self._workspace))
         thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         thread.start()
+        self.addCleanup(self._cleanup_workspace)
         self.addCleanup(self.close, thread)
         self.token = None
 
@@ -28,6 +32,15 @@ class SseAndTaskCenterHttpTests(unittest.TestCase):
         self.server.shutdown()
         thread.join(timeout=5)
         self.server.server_close()
+
+    def _cleanup_workspace(self):
+        for _ in range(20):
+            try:
+                shutil.rmtree(self._workspace)
+                return
+            except OSError:
+                time.sleep(0.05)
+        shutil.rmtree(self._workspace, ignore_errors=True)
 
     def request(self, path, *, method="GET", body=None, headers=None, timeout=5):
         connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=timeout)
