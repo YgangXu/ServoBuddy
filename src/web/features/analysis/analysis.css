@@ -1173,26 +1173,11 @@ button.linkish:hover {
 .nav-dock,.context-inspector,.chart-workspace,.result-inspector {border-radius:8px;background:white}
 .split-h,.split-v {background:transparent}
 
-.composite .chart-grid {gap:5px;grid-auto-rows:minmax(145px,1fr)}
-.composite .chart-grid.layout-grid {
-  grid-template-columns:repeat(2,minmax(0,1fr));
-  grid-template-rows:repeat(2,minmax(155px,1fr));
-}
 .chart-grid .chart-canvas-body {min-height:0;min-width:0;overflow:hidden}
 .chart-panel {min-width:0;background:#fff}
 .chart-panel-title strong {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .chart-panel[data-selected=true] {border-color:#2988f2;box-shadow:inset 0 0 0 1px #2988f2}
 .chart-panel[data-selected=true] .chart-panel-head {background:#edf6ff;color:#075da9}
-.composite .chart-panel-head {padding:.28rem .45rem;font-size:.89rem}
-.composite .chart-workspace {padding:.35rem .55rem;gap:.35rem}
-.composite .chart-workspace-head h1 {font-size:1rem}
-.composite .chart-panel .empty {padding:6px;overflow-wrap:anywhere}
-.board-settings label {margin:.5rem 0}
-.board-settings input[type=checkbox] {width:auto;accent-color:#1476da}
-.board-settings p {font-size:.82rem;color:#516780;overflow-wrap:anywhere}
-.board-settings button {background:#eef6ff;color:#085aae}
-.board-settings [role=alert] {color:#ab3043}
-.composite .result-body table {font-variant-numeric:tabular-nums}
 @media(max-width:1350px){.chrome-row button{padding-inline:6px}}
 
 /* Dense desktop workbench. Tab and range bars reflow with the canvas. */

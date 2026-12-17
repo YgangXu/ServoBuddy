@@ -2,7 +2,7 @@ import {useCallback, useMemo, useState, type MutableRefObject} from "react";
 import {useMutation, useQueryClient} from "@tanstack/react-query";
 import {executeTool} from "@/core/tool-runtime/execution";
 import {formatToolError} from "@/core/tool-runtime/errors";
-import {getTool, type ToolDefinition} from "@/core/tool-runtime/registry";
+import type {ToolDefinition} from "@/core/tool-runtime/registry";
 import {validateClient, type ValidationContext} from "@/core/tool-runtime/schema";
 import {QUALITY_POLICIES, useWorkspaceStore} from "@/core/workspace/store";
 import {
@@ -298,10 +298,9 @@ export function useAnalysisExecution(input: {
       if (!input.projectId) throw new Error("未找到项目");
       let analysisBody = built.body;
       if (analysisBody.tool === "transform" || !analysisBody.tool) {
-        const stats = getTool("analysis.statistics");
-        if (!stats) throw new Error("未注册基础统计");
         analysisBody = {
-          ...stats.buildRequest({variance_mode: "population"}),
+          tool: "statistics",
+          variance_mode: "population",
           count: analysisBody.count,
           quality_policy: analysisBody.quality_policy,
           input: analysisBody.input,

@@ -15,7 +15,6 @@ import {SourcePane} from "./inspector/SourcePane";
 
 interface Props {
   datasets?: DatasetSummary[];
-  boardSettings?: React.ReactNode;
   tool?: ToolDefinition;
   result?: AnalysisResultView | null;
   inspection?: DatasetInspection | null;
@@ -29,7 +28,6 @@ interface Props {
  * Pane bodies are isolated so each can grow independently.
  */
 export function ContextInspector({
-  boardSettings,
   datasets = [],
   tool,
   result,
@@ -80,18 +78,6 @@ export function ContextInspector({
         >
           属性
         </button>
-      </aside>
-    );
-  }
-
-  if (boardSettings) {
-    return (
-      <aside className="context-inspector" aria-label="属性检查器">
-        <header className="panel-head">
-          <h2>综合分析</h2>
-          <button type="button" aria-label="折叠属性区" onClick={() => setInspectorCollapsed(true)}>⟩</button>
-        </header>
-        {boardSettings}
       </aside>
     );
   }

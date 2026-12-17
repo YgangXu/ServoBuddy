@@ -217,20 +217,16 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     await current.click();
     await trace.filter({hasText:"current"}).waitFor();
     assert.equal(autoRuns,0);
-    await page.getByRole("button",{name:"综合分析",exact:true}).click();
-    await page.locator('canvas[data-mode="scatter"][data-count="1000"]').waitFor();
-    await page.locator('canvas[data-mode="bode"]').waitFor();
-    assert.equal(await page.locator(".chart-panel").count(), 4);
-    assert.equal(await current.getAttribute("aria-pressed"),"true");
-    await voltage.click({modifiers:["ControlOrMeta"]});
-    await page.locator('.chart-panel[data-panel-id="board-0"] strong').filter({hasText:"voltage"}).waitFor();
-    await current.click({modifiers:["ControlOrMeta"]});
+    assert.equal(await page.getByRole("button", {name: "综合分析", exact: true}).count(), 0);
+    assert.equal(await current.getAttribute("aria-pressed"), "true");
+    await voltage.click({modifiers: ["ControlOrMeta"]});
+    await trace.filter({hasText: "voltage"}).waitFor();
+    await current.click({modifiers: ["ControlOrMeta"]});
     assert.equal(
       await page.locator(".channel-select[aria-current=true] .channel-name").innerText(),
       "voltage",
     );
-    assert.equal(await voltage.getAttribute("aria-pressed"),"true");
-    // Legend reverse-selects the channel as analysis input.
+    assert.equal(await voltage.getAttribute("aria-pressed"), "true");
     const legendCurrent = page.getByRole("button", {name: "定位通道 current"});
     await legendCurrent.waitFor({timeout: 10000});
     await legendCurrent.click();
@@ -239,33 +235,14 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
       await page.locator(".channel-select[aria-current=true] .channel-name").innerText(),
       "current",
     );
-    // Sole selected channel: click again clears analysis selection.
     await current.click();
     assert.equal(await current.getAttribute("aria-pressed"), "false");
     assert.equal(await voltage.getAttribute("aria-pressed"), "false");
     await current.click();
     assert.equal(await current.getAttribute("aria-pressed"), "true");
-    await page.getByLabel("当前图表").selectOption("1");
-    await page.locator(".result-body").getByText("主频", {exact:true}).waitFor();
-    const frequency=await page.locator(".result-body tr").filter({has:page.getByText("主频",{exact:true})}).locator("td").nth(1).innerText();
-    assert.ok(Math.abs(Number(frequency)-50)<1, "Expected 50 Hz, received "+frequency);
-    let requests=0;
-    page.on("request",r=>{if (r.method()==="POST" && r.url().endsWith("/analysis-runs")) requests++;});
-    await page.getByRole("button",{name:"显示 PSD"}).click();
-    await page.getByLabel("当前图表").selectOption("2");
-    await page.getByRole("button",{name:"显示 Nyquist"}).click();
-    await page.locator('canvas[data-mode="nyquist"]').waitFor();
-    assert.equal(requests,0);
-    await page.getByLabel("当前图表").selectOption("3");
-    await page.getByLabel("样本数量").fill("500");
-    await clickRunAndWait(page,"仅运行当前图表");
-    await page.locator('canvas[data-mode="scatter"][data-count="500"]').waitFor();
-    assert.equal(requests,1);
-    await page.getByLabel("样本数量").fill("1000");
-    await page.getByText(/请运行分析更新指标/).waitFor();
 
     await pickTool(page, "频域分析", "FFT 频谱分析");
-    assert.equal(await page.locator(".chart-panel").count(),4);
+    assert.equal(await page.locator(".chart-panel").count(), 1);
     await expectCurrentTool(page, "FFT 频谱分析");
     await clickRunAndWait(page);
     await page.getByRole("tab", {name: "关键指标"}).click();

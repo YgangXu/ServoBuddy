@@ -6,7 +6,7 @@ import {COLORS, fetchAllSeriesBins, isStftFrames, type SeriesBin} from "@/servic
 import {readArtifactContent} from "@/services/api/datasets";
 import type {AnalysisResultView} from "@/shared/types/analysis";
 import type {PanelSpec} from "../ChartWorkspace";
-import {measuredPanel} from "../SampleDesk";
+import {measuredPanel} from "../resultPanels";
 import {columnSeries, metricMap, stftMetricsFromResult, toResultView} from "../resultModel";
 
 interface RunRef {

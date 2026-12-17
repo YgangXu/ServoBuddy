@@ -1,4 +1,3 @@
-import {BoardSettings, previewPanel, useAnalysisBoard} from "./SampleDesk";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {useQuery, useQueryClient} from "@tanstack/react-query";
 import {ToolLibrary} from "./ToolLibrary";
@@ -10,7 +9,6 @@ import {ImportWizard} from "@/features/data-import/ImportWizard";
 import {TaskCenter} from "@/features/tasks/TaskCenter";
 import {ensureCatalogLoaded, getTool} from "@/core/tool-runtime/registry";
 import {defaultValues} from "@/core/tool-runtime/schema";
-import {useCanvasController} from "./hooks/useCanvasController";
 import {nextChannelSelection} from "./hooks/useChannelSelection";
 import {
   COLLAPSED_RAIL,
@@ -56,7 +54,7 @@ const resultNames:Record<string,string> = {
   transient:"阶跃响应",workflow:"工作流",
 };
 
-import {toResultView} from "./resultModel";
+import {previewPanel} from "./resultPanels";
 import {useDatasetController} from "./hooks/useDatasetController";
 import {useResultController} from "./hooks/useResultController";
 import {isClientTool, useAnalysisExecution} from "./hooks/useAnalysisExecution";
@@ -95,7 +93,6 @@ export function AnalysisWorkbench() {
   const setNavCollapsed = useWorkspaceStore(state => state.setNavCollapsed);
   const leftTab = useWorkspaceStore(state => state.leftTab);
   const setLeftTab = useWorkspaceStore(state => state.setLeftTab);
-  const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
   const setSelectedDatasetId = useWorkspaceStore(state => state.setSelectedDatasetId);
   const setSelectedChannelIds = useWorkspaceStore(state => state.setSelectedChannelIds);
   const setSelectedResultId = useWorkspaceStore(state => state.setSelectedResultId);
@@ -163,24 +160,11 @@ export function AnalysisWorkbench() {
   });
   const projectId = projectsQuery.data?.[0]?.id;
 
-  const board = useAnalysisBoard(inspection,projectId);
   const setActiveTab = useWorkspaceStore(state=>state.setActiveChartTab);
   const setInspector = useWorkspaceStore(state=>state.setInspectorContext);
   const activeTabKind = chartTabs.find(tab => tab.id === activeChartTabId)?.kind || "live";
   /** Observe canvas (dataset / empty live) vs analysis-result canvas. */
   const live = activeTabKind !== "result";
-  const setDockCollapsed=useWorkspaceStore(state=>state.setDockCollapsed);
-  const {
-    boardVisible,
-    composite,
-    exitComposite,
-    demoteToBoard,
-    enterComposite,
-  } = useCanvasController({
-    live,
-    hasInspection: Boolean(inspection),
-    hasParentPreview: Boolean(parentPreview),
-  });
   const importing = useRef(false);
   const openSequence = useRef(0);
   const datasetsQuery = useQuery({
@@ -231,10 +215,8 @@ export function AnalysisWorkbench() {
     setChannelIndex,
     setParentPreview,
     setMessage,
-    exitComposite,
     clearResult: results.clearResult,
     applyFullRange,
-    boardStart: board.start,
   });
   const execution = useAnalysisExecution({
     tool,
@@ -250,9 +232,8 @@ export function AnalysisWorkbench() {
     activeResult,
   });
   const {canRunAnalysis, runMutation, rerunMutation, runProcessChain, chainPending, chainCutoffHz} = execution;
-  const boardRaw = boardVisible && !board.dirty[board.selected] ? board.cell?.raw : undefined;
-  const selectedRaw = boardVisible ? boardRaw : rawArtifact;
-  const displayed = boardVisible ? (boardRaw ? toResultView(boardRaw) : null) : activeResult;
+  const selectedRaw = rawArtifact;
+  const displayed = activeResult;
   const source=(selectedRaw?.sources as {dataset_id:string;channel_name:string;first:number;count:number}[]|undefined)?.[0];
   const savedInspection=useQuery({
     queryKey:["peer-inspection",source?.dataset_id],
@@ -470,11 +451,6 @@ export function AnalysisWorkbench() {
     )
     : "metrics";
 
-  useEffect(() => {
-    if (boardVisible) setChartLayout("grid");
-    // Do not auto-flip single↔stack when datasets/channels change — that jumps the canvas.
-  }, [boardVisible, setChartLayout]);
-
   const panels = useMemo(() => {
     // Layer 1 — 数据观察: multi-channel overlay only (never dump analysis charts here).
     const observePanels: PanelSpec[] = [];
@@ -558,40 +534,12 @@ export function AnalysisWorkbench() {
     timeSeries,
   ]);
 
-  const boardPanels = useMemo<PanelSpec[]>(()=>{
-    if (!boardVisible || !timeFrame || !timeSeries.length) return board.panels;
-    const pending=board.dirty[0];
-    const title="时域 · "+timeSeries.map(item=>item.name).join(" + ")+(pending?"（指标待更新）":"");
-    return [{id:"board-0",kind:"waveform",title,frame:timeFrame,series:timeSeries},...board.panels.slice(1)];
-  },[board.panels,boardVisible,timeFrame,timeSeries]);
-  const runBoard = async (indices:number[]) => {
-    if (!inspection || board.busy) return;
-    setMessage("综合分析运行中…");
-    const failed=await board.run(inspection,indices);
-    if (failed===undefined) return;
-    setBottomTab("metrics");
-    setMessage(failed ? "分析结束，"+failed+" 张图未生成，请查看对应图表提示" : "分析完成");
-  };
-  const showBoard=()=>{
-    if (composite) {
-      exitComposite();
-      setChartLayout("single");
-      return;
-    }
-    enterComposite();
-    setDockCollapsed(false);
-    setActiveTab(LIVE_CHART_TAB_ID);
-    setInspector("tool");
-    setChartLayout("grid");
-    setBottomTab("metrics");
-    if (!board.cell && inspection && !board.busy) void runBoard([0,1,2,3]);
-  };
   const rangeBounds = inspection
     ? {
       first: inspection.first,
       end: inspection.end,
       total: inspection.end - inspection.first,
-      limit: composite ? 32768 : toolSampleLimit(toolId),
+      limit: toolSampleLimit(toolId),
     }
     : null;
 
@@ -599,7 +547,6 @@ export function AnalysisWorkbench() {
     <main
       className={[
         "workbench-shell",
-        boardVisible ? "composite" : "",
         navCollapsed ? "nav-collapsed" : "",
         inspectorCollapsed ? "insp-collapsed" : "",
         dockCollapsed ? "dock-collapsed" : "",
@@ -618,10 +565,9 @@ export function AnalysisWorkbench() {
             <a href="/workbench/" aria-current="page">分析</a>
             <span>学习</span><span>知识库</span><span>项目</span>
             </nav>
-            <button disabled={!inspection || !!parentPreview} aria-pressed={composite} onClick={showBoard}>{composite?"返回波形":"综合分析"}</button>
         </div>
         <div className="chrome-row">
-          <ToolLibrary onSelectTool={() => demoteToBoard()} />
+          <ToolLibrary />
           <div className="run-actions">
             <button type="button" onClick={() => {
               setMessage("");
@@ -649,15 +595,15 @@ export function AnalysisWorkbench() {
             <button
               type="button"
               className="primary"
-              disabled={board.busy || runMutation.isPending || (composite ? !inspection : !canRunAnalysis)}
-              title={canRunAnalysis || composite
+              disabled={runMutation.isPending || !canRunAnalysis}
+              title={canRunAnalysis
                 ? undefined
                 : (isClientTool(tool) ? "请先选择工具并填写参数" : "请先点击数据集中的通道，再运行分析")}
-              onClick={() => composite ? void runBoard([0,1,2,3]) : runMutation.mutate()}
+              onClick={() => runMutation.mutate()}
             >
-              {!composite && isClientTool(tool)
+              {isClientTool(tool)
                 ? "计算"
-                : !composite && tool?.presentation.createDerivedSignal
+                : tool?.presentation.createDerivedSignal
                   ? "生成派生"
                   : "运行分析"}
             </button>
@@ -692,7 +638,7 @@ export function AnalysisWorkbench() {
         </div>
         <div className="run-row">
           <span className="muted">
-            {composite ? "已选：综合分析" : tool ? `已选工具：${tool.name}` : "未选择工具"}
+            {tool ? `已选工具：${tool.name}` : "未选择工具"}
           </span>
         </div>
       </header>
@@ -821,22 +767,15 @@ export function AnalysisWorkbench() {
 
       <ChartWorkspace
         key={activeChartTabId}
-        title={boardVisible?"综合分析":datasetName || "分析画布"}
-        selectedPanel={boardVisible?"board-"+board.selected:undefined}
-        onPanelSelect={boardVisible?id=>{
-          if (!id.startsWith("board-")) return;
-          enterComposite();
-          board.select(Number(id.slice(6)));
-          setBottomTab("metrics");
-        }:undefined}
+        title={datasetName || "分析画布"}
         subtitle={!live && source ? (resultDataset?.label || source.dataset_id.slice(0,8))+" · "+source.channel_name+" · 样本 "+source.first+"–"+(source.first+source.count-1) : inspection
           ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
           : "请选择数据集"}
-        mode={boardVisible?"grid":presentation}
-        panels={boardVisible?boardPanels:panels}
+        mode={presentation}
+        panels={panels}
         overview={{frame: timeFrame, series: timeSeries}}
         rangeBounds={rangeBounds}
-        onSelectFullRange={inspection ? () => applyFullRange(inspection,composite?"analysis.statistics":toolId) : undefined}
+        onSelectFullRange={inspection ? () => applyFullRange(inspection, toolId) : undefined}
         onViewActions={actions => { viewActionsRef.current = actions; }}
         focusedChannelId={selectedChannelIds[0]}
         onSeriesSelect={channelId => {
@@ -847,7 +786,6 @@ export function AnalysisWorkbench() {
 
       <ContextInspector
         datasets={datasetsQuery.data}
-        boardSettings={composite && inspection ? <BoardSettings board={board} inspection={inspection} onRun={()=>void runBoard([board.selected])}/> : undefined}
         tool={tool}
         result={activeResult}
         inspection={inspection}
@@ -864,12 +802,11 @@ export function AnalysisWorkbench() {
       />
 
       <ResultInspector
-        pending={boardVisible && board.dirty[board.selected]}
         result={displayed}
         inspection={resultDataset}
         onOpenDerived={id => void openDataset(id, {focusLive: true})}
         rangeBounds={rangeBounds}
-        onSelectFullRange={inspection ? () => applyFullRange(inspection, composite ? "analysis.statistics" : toolId) : undefined}
+        onSelectFullRange={inspection ? () => applyFullRange(inspection, toolId) : undefined}
         onUseCurrentView={() => viewActionsRef.current?.useCurrentView()}
       />
     </main>
