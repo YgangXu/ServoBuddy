@@ -1,0 +1,31 @@
+"""Static hosting for the React workbench build output."""
+
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+from servobuddy.web_server import WORKBENCH_DIST, resolve_static
+
+
+class WorkbenchStaticTests(unittest.TestCase):
+    def test_resolve_workbench_index_when_built(self):
+        if not (WORKBENCH_DIST / "index.html").is_file():
+            self.skipTest("workbench dist not built in this environment")
+        self.assertEqual(resolve_static("/workbench/")[0], "dist/index.html")
+        self.assertEqual(resolve_static("/workbench")[0], "dist/index.html")
+
+    def test_resolve_workbench_assets_and_reject_traversal(self):
+        if not (WORKBENCH_DIST / "index.html").is_file():
+            self.skipTest("workbench dist not built in this environment")
+        assets = list((WORKBENCH_DIST / "assets").glob("index-*.js"))
+        self.assertTrue(assets)
+        resolved = resolve_static(f"/workbench/assets/{assets[0].name}")
+        self.assertIsNotNone(resolved)
+        self.assertTrue(resolved[0].endswith(assets[0].name))
+        self.assertIsNone(resolve_static("/workbench/../analysis.html"))
+        self.assertIsNone(resolve_static("/workbench/../../etc/passwd"))
+
+
+if __name__ == "__main__":
+    unittest.main()

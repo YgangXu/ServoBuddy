@@ -1,0 +1,340 @@
+import {useCallback, useEffect, useMemo, useState} from "react";
+import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
+import {ToolLibrary} from "./ToolLibrary";
+import {ResourceTree} from "./ResourceTree";
+import {ChartWorkspace} from "./ChartWorkspace";
+import {ResultInspector} from "./ResultInspector";
+import {ContextInspector} from "./ContextInspector";
+import {ensureCatalogLoaded, getTool} from "@/core/tool-runtime/registry";
+import {defaultValues, validateClient} from "@/core/tool-runtime/schema";
+import {resolvePresentation} from "@/core/tool-runtime/presentation";
+import {useWorkspaceStore} from "@/core/workspace/store";
+import {
+  createAnalysisRun,
+  fetchProjects,
+  inspectDataset,
+  listAnalysisRuns,
+  listDatasets,
+  readArtifactContent,
+  type DatasetInspection,
+} from "@/services/api/datasets";
+import type {AnalysisResultView, ResourceNode} from "@/shared/types/analysis";
+
+ensureCatalogLoaded();
+
+function collectMetrics(saved: Record<string, unknown>): AnalysisResultView["metrics"] {
+  const entries = saved.metric_entries;
+  if (Array.isArray(entries) && entries.length) {
+    return entries.map(item => {
+      const row = item as Record<string, unknown>;
+      return {
+        name: String(row.name || "metric"),
+        value: (row.value as number | string | null | undefined) ?? null,
+        unit: (row.unit as string | null | undefined) ?? null,
+      };
+    });
+  }
+  const metrics = (saved.metrics || {}) as Record<string, unknown>;
+  const units = (saved.metric_units || {}) as Record<string, string>;
+  return Object.entries(metrics)
+    .filter(([, value]) => value === null || typeof value !== "object")
+    .map(([name, value]) => ({
+      name,
+      value: value as number | string | null,
+      unit: units[name] ?? null,
+    }));
+}
+
+function toResultView(raw: Record<string, unknown>): AnalysisResultView {
+  const features: Array<Record<string, unknown>> = [];
+  const metricsObj = (raw.metrics || {}) as Record<string, unknown>;
+  for (const key of ["peaks", "harmonics", "bands"] as const) {
+    const rows = metricsObj[key];
+    if (Array.isArray(rows)) features.push(...rows as Array<Record<string, unknown>>);
+  }
+  const derivedId = (metricsObj.derived as Record<string, unknown> | undefined)?.dataset_id;
+  return {
+    analysisResultId: String(raw.analysis_result_id || raw.id || ""),
+    analysisRunId: raw.analysis_run_id ? String(raw.analysis_run_id) : undefined,
+    analysisType: String(raw.tool || raw.analysis_type || "analysis"),
+    algorithmVersion: raw.algorithm_version ? String(raw.algorithm_version) : undefined,
+    metrics: collectMetrics(raw),
+    tables: features,
+    charts: [],
+    derivedSignalRefs: derivedId ? [String(derivedId)] : [],
+    warnings: Array.isArray(raw.warnings) ? raw.warnings.map(String) : [],
+    parameters: raw.request as Record<string, unknown> | undefined,
+    provenance: {
+      sources: raw.sources,
+      created_at: raw.created_at,
+    },
+  };
+}
+
+export function AnalysisWorkbench() {
+  const queryClient = useQueryClient();
+  const toolId = useWorkspaceStore(state => state.toolId);
+  const draft = useWorkspaceStore(state => state.parameterDraft);
+  const setParameterDraft = useWorkspaceStore(state => state.setParameterDraft);
+  const presentationOverride = useWorkspaceStore(state => state.presentationOverride);
+  const selectedDatasetId = useWorkspaceStore(state => state.selectedDatasetId);
+  const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
+  const selectedResultId = useWorkspaceStore(state => state.selectedResultId);
+  const analysisRange = useWorkspaceStore(state => state.analysisRange);
+  const navWidth = useWorkspaceStore(state => state.navWidth);
+  const inspectorWidth = useWorkspaceStore(state => state.inspectorWidth);
+  const dockHeight = useWorkspaceStore(state => state.dockHeight);
+  const leftTab = useWorkspaceStore(state => state.leftTab);
+  const setLeftTab = useWorkspaceStore(state => state.setLeftTab);
+  const setSelectedDatasetId = useWorkspaceStore(state => state.setSelectedDatasetId);
+  const setSelectedChannelIds = useWorkspaceStore(state => state.setSelectedChannelIds);
+  const setSelectedResultId = useWorkspaceStore(state => state.setSelectedResultId);
+  const setAnalysisRange = useWorkspaceStore(state => state.setAnalysisRange);
+  const setMessage = useWorkspaceStore(state => state.setMessage);
+  const message = useWorkspaceStore(state => state.message);
+
+  const tool = getTool(toolId);
+  const [inspection, setInspection] = useState<DatasetInspection | null>(null);
+  const [activeResult, setActiveResult] = useState<AnalysisResultView | null>(null);
+  const [artifactByResult, setArtifactByResult] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!tool) return;
+    if (Object.keys(draft).length === 0) setParameterDraft(defaultValues(tool.parametersSchema));
+  }, [tool, draft, setParameterDraft]);
+
+  const projectsQuery = useQuery({
+    queryKey: ["projects"],
+    queryFn: fetchProjects,
+  });
+  const projectId = projectsQuery.data?.[0]?.id;
+
+  const datasetsQuery = useQuery({
+    queryKey: ["datasets", projectId],
+    queryFn: () => listDatasets(projectId!),
+    enabled: Boolean(projectId),
+  });
+
+  const runsQuery = useQuery({
+    queryKey: ["analysis-runs", projectId],
+    queryFn: () => listAnalysisRuns(projectId!),
+    enabled: Boolean(projectId),
+  });
+
+  const openDataset = useCallback(async (datasetId: string) => {
+    setMessage("");
+    const next = await inspectDataset(datasetId);
+    setInspection(next);
+    setSelectedDatasetId(datasetId);
+    const firstChannel = next.channels[0]?.channel_id;
+    setSelectedChannelIds(firstChannel ? [firstChannel] : []);
+    const available = Math.max(1, next.end - next.first);
+    setAnalysisRange({
+      first: next.first,
+      count: Math.min(2048, available),
+    });
+  }, [setAnalysisRange, setMessage, setSelectedChannelIds, setSelectedDatasetId]);
+
+  useEffect(() => {
+    const items = datasetsQuery.data || [];
+    if (!selectedDatasetId && items.length) {
+      const preferred = items.find(item => item.status === "complete") || items[0];
+      if (preferred) void openDataset(preferred.dataset_id);
+    }
+  }, [datasetsQuery.data, openDataset, selectedDatasetId]);
+
+  useEffect(() => {
+    const map: Record<string, string> = {};
+    for (const run of runsQuery.data || []) {
+      if (run.analysis_run_id && run.artifact_id) map[run.analysis_run_id] = run.artifact_id;
+    }
+    setArtifactByResult(map);
+  }, [runsQuery.data]);
+
+  useEffect(() => {
+    if (!selectedResultId) return;
+    const artifactId = artifactByResult[selectedResultId];
+    if (!artifactId) return;
+    void readArtifactContent(artifactId)
+      .then(raw => setActiveResult(toResultView(raw)))
+      .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
+  }, [selectedResultId, artifactByResult, setMessage]);
+
+  const resourceTree = useMemo<ResourceNode[]>(() => {
+    const items = datasetsQuery.data || [];
+    const originals = items.filter(item => item.source_type !== "derived");
+    const derived = items.filter(item => item.source_type === "derived");
+    const runs = (runsQuery.data || []).filter(run => run.status === "succeeded" && run.artifact_id);
+
+    const toNode = (item: typeof items[number], kind: "dataset" | "derived_signal"): ResourceNode => ({
+      id: item.dataset_id,
+      kind,
+      label: item.label || item.dataset_id.slice(0, 8),
+      meta: item.operation || item.source_type || item.status,
+      payload: {datasetId: item.dataset_id},
+      children: inspection && inspection.dataset_id === item.dataset_id
+        ? inspection.channels.map(channel => ({
+          id: channel.channel_id,
+          kind: "view" as const,
+          label: channel.name || channel.channel_id,
+          meta: channel.unit || undefined,
+        }))
+        : undefined,
+    });
+
+    return [
+      {
+        id: "raw",
+        kind: "dataset",
+        label: "原始数据",
+        children: originals.map(item => toNode(item, "dataset")),
+      },
+      {
+        id: "derived",
+        kind: "derived_signal",
+        label: "派生信号",
+        children: derived.map(item => toNode(item, "derived_signal")),
+      },
+      {
+        id: "results",
+        kind: "analysis_result",
+        label: "分析结果",
+        children: runs.map(run => ({
+          id: run.analysis_run_id,
+          kind: "analysis_result" as const,
+          label: `${run.tool} · ${(run.label || run.analysis_run_id).slice(0, 18)}`,
+          meta: run.status,
+        })),
+      },
+    ];
+  }, [datasetsQuery.data, inspection, runsQuery.data]);
+
+  const presentation = tool
+    ? resolvePresentation(
+      tool.presentation,
+      presentationOverride,
+      "time",
+      tool.presentation.createDerivedSignal ? "time"
+        : tool.presentation.defaultLayout === "metrics" ? "scalar"
+          : tool.category === "spectral" ? "frequency" : "time",
+    )
+    : "metrics";
+
+  const runMutation = useMutation({
+    mutationFn: async () => {
+      if (!tool) throw new Error("未选择工具");
+      if (!projectId) throw new Error("未找到项目");
+      if (!inspection) throw new Error("请先打开数据集");
+      const channelId = selectedChannelIds[0] || inspection.channels[0]?.channel_id;
+      if (!channelId) throw new Error("请选择通道");
+      const errors = validateClient(tool.parametersSchema, draft);
+      if (errors.length) throw new Error(errors[0]);
+
+      const toolBody = tool.buildRequest(draft);
+      const body: Record<string, unknown> = {
+        ...toolBody,
+        count: analysisRange.count,
+        quality_policy: {include_codes: [0], exclude_codes: [1, 2, 3, 4]},
+        input: {
+          dataset_id: inspection.dataset_id,
+          manifest_hash: inspection.manifest_hash,
+          channel_id: channelId,
+          first: analysisRange.first,
+        },
+      };
+      return createAnalysisRun(projectId, body);
+    },
+    onSuccess: async task => {
+      setMessage("分析完成");
+      await queryClient.invalidateQueries({queryKey: ["datasets"]});
+      await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
+      const artifactId = String(task.artifact_id || "");
+      if (artifactId) {
+        const raw = await readArtifactContent(artifactId);
+        const view = toResultView(raw);
+        setActiveResult(view);
+        if (view.analysisResultId) setSelectedResultId(view.analysisResultId);
+      }
+    },
+    onError: error => {
+      setMessage(error instanceof Error ? error.message : String(error));
+    },
+  });
+
+  const seriesLabels = [
+    ...selectedChannelIds.map(id => {
+      const channel = inspection?.channels.find(item => item.channel_id === id);
+      return channel?.name || `通道 ${id.slice(0, 8)}`;
+    }),
+    ...(activeResult ? [`结果 ${activeResult.analysisType}`] : []),
+  ];
+
+  return (
+    <main
+      className="workbench-shell"
+      style={{
+        ["--nav" as string]: `${navWidth}px`,
+        ["--insp" as string]: `${inspectorWidth}px`,
+        ["--dock" as string]: `${dockHeight}px`,
+      }}
+    >
+      <header className="workbench-top">
+        <div className="brand-row">
+          <strong>ServoBuddy</strong>
+          <nav>
+            <a href="/">监视器</a>
+            <a href="/analysis">经典分析</a>
+            <a href="/workbench/" aria-current="page">工作台</a>
+          </nav>
+        </div>
+        <ToolLibrary />
+        <div className="run-row">
+          <span className="muted" aria-live="polite">
+            {tool ? `当前：${tool.name}` : "未选择工具"}
+            {message ? ` · ${message}` : ""}
+          </span>
+          <button
+            type="button"
+            className="primary"
+            disabled={runMutation.isPending || !tool}
+            onClick={() => runMutation.mutate()}
+          >
+            {tool?.presentation.createDerivedSignal ? "生成派生" : "运行分析"}
+          </button>
+        </div>
+      </header>
+
+      <aside className="nav-dock">
+        <div className="dock-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={leftTab === "resources"} onClick={() => setLeftTab("resources")}>资源</button>
+          <button type="button" role="tab" aria-selected={leftTab === "history"} onClick={() => setLeftTab("history")}>历史</button>
+        </div>
+        {leftTab === "resources" ? (
+          <ResourceTree tree={resourceTree} onOpenDataset={id => void openDataset(id)} />
+        ) : (
+          <ResourceTree
+            tree={resourceTree.filter(node => node.id === "results")}
+            onOpenDataset={id => void openDataset(id)}
+          />
+        )}
+      </aside>
+
+      <ChartWorkspace
+        title="分析画布"
+        subtitle={inspection
+          ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
+          : "请选择数据集"}
+        mode={presentation}
+        seriesLabels={seriesLabels}
+      />
+
+      <ContextInspector
+        tool={tool}
+        result={activeResult}
+        datasetLabel={inspection?.label || inspection?.dataset_id}
+      />
+
+      <ResultInspector result={activeResult} />
+    </main>
+  );
+}
