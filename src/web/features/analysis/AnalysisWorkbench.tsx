@@ -967,14 +967,6 @@ export function AnalysisWorkbench() {
               >
                 重新运行
               </button>
-              <a
-                role="menuitem"
-                href="/analysis"
-                className="chrome-more-link"
-                title="维护模式，对照与回归用"
-              >
-                经典分析
-              </a>
             </ChromeMoreMenu>
           </div>
         </div>

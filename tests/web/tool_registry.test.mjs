@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import {readFileSync} from "node:fs";
+import {existsSync, readFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 
@@ -361,16 +361,17 @@ test("Tool Library is category dropdowns only", () => {
   assert.doesNotMatch(css, /\.tool-library-rails/);
 });
 
-test("classic analysis page carries Strangler deprecation banner", () => {
-  const html = readFileSync(path.join(root, "src/web/analysis.html"), "utf8");
-  const css = readFileSync(path.join(root, "src/web/analysis.css"), "utf8");
+test("classic analysis page assets are removed and Task Center opens workbench", () => {
+  assert.equal(existsSync(path.join(root, "src/web/analysis.html")), false);
+  assert.equal(existsSync(path.join(root, "src/web/analysis.js")), false);
+  assert.equal(existsSync(path.join(root, "src/web/analysis.css")), false);
+  assert.equal(existsSync(path.join(root, "src/web/analysis")), false);
   const taskCenter = readFileSync(
     path.join(root, "src/web/features/tasks/TaskCenter.tsx"),
     "utf8",
   );
-  assert.match(html, /classic-deprecation/);
-  assert.match(html, /href="\/workbench\/"/);
-  assert.match(html, /维护模式/);
-  assert.match(css, /\.classic-deprecation/);
   assert.match(taskCenter, /window\.location\.href = "\/workbench\/"/);
+  const index = readFileSync(path.join(root, "src/web/index.html"), "utf8");
+  assert.doesNotMatch(index, /经典分析/);
+  assert.match(index, /href="\/workbench\/"/);
 });

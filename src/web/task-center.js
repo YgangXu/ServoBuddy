@@ -71,7 +71,7 @@ export function mountTaskCenter({request, getToken}) {
       }
       if (task.artifact_id && task.status === "succeeded") {
         const openArtifact = node("button", "打开产物");
-        openArtifact.onclick = () => { location.href = `/analysis`; };
+        openArtifact.onclick = () => { location.href = `/workbench/`; };
         actions.append(openArtifact);
       }
       if (actions.childNodes.length) card.append(actions);

@@ -26,9 +26,6 @@ WORKBENCH_DIST = WEB / "dist"
 STATIC = {"/": ("index.html", "text/html"), "/monitor.css": ("monitor.css", "text/css"),
           "/monitor.js": ("monitor.js", "text/javascript"),
           "/waveform.js": ("waveform.js", "text/javascript"),
-          "/analysis": ("analysis.html", "text/html"),
-          "/analysis.js": ("analysis.js", "text/javascript"),
-          "/analysis.css": ("analysis.css", "text/css"),
           "/task-center.js": ("task-center.js", "text/javascript"),
           "/task-center.css": ("task-center.css", "text/css")}
 WORKBENCH_MIME = {
@@ -44,16 +41,9 @@ WORKBENCH_MIME = {
 
 
 def resolve_static(path):
-    """Map URL paths to files under WEB. Allows /analysis/<module>.js and /workbench/*."""
+    """Map URL paths to files under WEB. Serves the React /workbench/* bundle."""
     if path in STATIC:
         return STATIC[path]
-    if path.startswith("/analysis/") and path.endswith(".js"):
-        name = path[1:]
-        if "/" in name[len("analysis/"):] or ".." in name:
-            return None
-        file = WEB / name
-        if file.is_file():
-            return (name, "text/javascript")
     if path == "/workbench" or path == "/workbench/":
         index = WORKBENCH_DIST / "index.html"
         if index.is_file():
@@ -224,11 +214,17 @@ class Handler(BaseHTTPRequestHandler):
         ) or (not get and origin != server.origin):
             self.error(403, "LOCAL_ORIGIN_REQUIRED", "authorization", "Request origin rejected")
             return
+        if get and path in ("/analysis", "/analysis/"):
+            self.send_response(302)
+            self.send_header("Location", "/workbench/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         static = resolve_static(path)
         if get and static:
             name, mime = static
             payload = (WEB / name).read_bytes()
-            if path in ("/", "/analysis", "/workbench", "/workbench/") or (
+            if path in ("/", "/workbench", "/workbench/") or (
                 path.startswith("/workbench/") and name.endswith("index.html")
             ):
                 payload = payload.replace(b"BOOTSTRAP_TOKEN", server.bootstrap().encode())

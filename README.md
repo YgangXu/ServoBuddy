@@ -107,8 +107,8 @@ the target-machine throughput benchmark.
 
 ## Dataset Inspector and Analysis Workbench
 
-Open **Analysis** from the Monitor header or visit
-`http://127.0.0.1:8765/analysis` after starting the same local service.
+Open **分析** from the Monitor header or visit
+`http://127.0.0.1:8765/workbench/` after starting the same local service.
 Open a completed Dataset to verify its Manifest and Chunk integrity,
 inspect time and channel metadata, and page through original sample values
 and quality codes. Original samples remain read-only.

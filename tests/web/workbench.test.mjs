@@ -1,6 +1,6 @@
 /**
  * React /workbench/ E2E — smoke + classic A0–A5 parity coverage.
- * Classic /analysis remains in analysis.test.mjs until this suite fully replaces it.
+ * Classic /analysis is removed; analysis.test.mjs only checks the redirect.
  */
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
@@ -161,7 +161,7 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
       0,
     );
     await openChromeMore(page);
-    await page.getByRole("menuitem", {name: "经典分析"}).waitFor();
+    assert.equal(await page.getByRole("menuitem", {name: "经典分析"}).count(), 0);
 
     let autoRuns=0;
     page.on("request",r=>{if (r.method()==="POST" && r.url().endsWith("/analysis-runs")) autoRuns++;});
