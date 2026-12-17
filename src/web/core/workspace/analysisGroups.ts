@@ -122,10 +122,13 @@ export function panelsForActiveGroup<T>(args: {
   return process;
 }
 
+const BINARY_OPS = new Set(["add", "subtract", "multiply", "divide"]);
+
 /** Infer channel roles from ordered selection for the active tool. */
 export function rolesForTool(
   backendTool: string | undefined,
   channels: Array<{channelId: string; channelName?: string}>,
+  options?: {operation?: string; resource?: string},
 ): ChannelRole[] {
   if (!channels.length) return [];
   if (backendTool === "response") {
@@ -140,7 +143,13 @@ export function rolesForTool(
       ...(channels[1] ? [{role: "y" as const, ...channels[1]}] : []),
     ];
   }
-  if (channels.length >= 2) {
+  const twoChannel = options?.resource === "two_uniform_time_signals"
+    || BINARY_OPS.has(options?.operation || "")
+    || backendTool === "compare"
+    || backendTool === "correlation";
+  // Single-input tools (filter / FFT / stats / …) only consume the primary
+  // selection — extra Ctrl-selected channels stay observe-only.
+  if (twoChannel && channels.length >= 2) {
     return [
       {role: "primary", ...channels[0]},
       {role: "secondary", ...channels[1]},

@@ -1183,6 +1183,10 @@ button.linkish:hover {
 .series-legend-item.is-focused {color:#075ebd;font-weight:600}
 .workbench-shell .inspector-stack,.workbench-shell .parameter-form {align-content:start;gap:9px}
 .workbench-shell .context-inspector .muted {margin:5px 0;overflow-wrap:anywhere}
+.workbench-shell .context-inspector .analysis-target {
+  margin:0 0 8px;padding:8px 10px;border-radius:6px;background:#eef6ff;color:#0b4f9c;
+  font-size:13px;font-weight:600;line-height:1.35;
+}
 .workbench-shell .context-inspector h3 {border-left:3px solid #4599f5;padding-left:7px}
 .workbench-shell .inspector-stack>section+section {border-top:1px solid #edf1f6;padding-top:6px}
 .chart-workspace .chart-panel-title {overflow:hidden}

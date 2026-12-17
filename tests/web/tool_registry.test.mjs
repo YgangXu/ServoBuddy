@@ -503,9 +503,17 @@ test("Analysis result groups keep observe and analysis canvases separate", () =>
   assert.match(source, /export function defaultGroupLayout/);
   assert.match(source, /export function resultGroupLabel/);
   assert.match(source, /linked-stack/);
+  assert.match(source, /Single-input tools/);
+  assert.match(source, /BINARY_OPS/);
   assert.match(workbench, /panelsForActiveGroup/);
   assert.match(workbench, /resultGroupLabel/);
   assert.doesNotMatch(workbench, /composeWorkbenchPanels/);
+  const params = readFileSync(
+    path.join(root, "src/web/features/analysis/inspector/ParamsPane.tsx"),
+    "utf8",
+  );
+  assert.match(params, /将对「\$\{targetName\}」做/);
+  assert.match(params, /处理通道/);
 
   function panelsForActiveGroup({kind, observePanels, resultPanels, processPanels = [], analysisType}) {
     if (kind === "live") return observePanels;

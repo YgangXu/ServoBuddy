@@ -21,9 +21,12 @@ function toolHint(tool: ToolDefinition): string {
   );
   const paired = ["response", "scatter"].includes(tool.backendTool);
   if (binary || paired || tool.input.resource === "two_uniform_time_signals") {
-    return "左侧单击主通道，Ctrl/⌘ 单击叠加第二个通道。";
+    return "左侧单击主通道，Ctrl/⌘ 单击第二个通道。勾选只控制图上显隐，不决定分析对象。";
   }
-  return "左侧选通道，底部调样本范围。";
+  if (tool.presentation.createDerivedSignal) {
+    return "左侧单击要处理的通道（名称），再点「生成派生」。勾选只控制图上显隐。";
+  }
+  return "左侧单击通道名称选为分析对象；勾选只控制图上显隐。";
 }
 
 const ROLE_LABEL: Record<string, string> = {
@@ -31,8 +34,8 @@ const ROLE_LABEL: Record<string, string> = {
   output: "输出",
   x: "X",
   y: "Y",
-  primary: "主通道",
-  secondary: "对照",
+  primary: "处理通道",
+  secondary: "第二通道",
   observe: "观察",
 };
 
@@ -109,12 +112,22 @@ export function ParamsPane({
   }
 
   const roles = rolesForTool(
-    tool.backendTool || tool.operation,
+    tool.backendTool,
     channelIds.map((channelId, index) => ({
       channelId,
       channelName: channelNames[index],
     })),
+    {operation: tool.operation, resource: tool.input.resource},
   );
+  const targetName = roles[0]?.channelName || roles[0]?.channelId;
+  const targetSummary = tool.presentation.createDerivedSignal && targetName
+    ? `将对「${targetName}」做${tool.name}，生成派生信号。`
+    : !tool.presentation.createDerivedSignal && targetName && roles.length === 1
+      ? `当前分析对象：${targetName}`
+      : null;
+  const extraSelected = channelIds.length > roles.length
+    ? `另有 ${channelIds.length - roles.length} 个通道仅选中未参与本工具。`
+    : null;
 
   return (
     <>
@@ -122,16 +135,20 @@ export function ParamsPane({
       <section>
         <h3>当前分析输入</h3>
         {roles.length ? (
-          <dl className="inspector-facts" aria-label="分析输入角色">
-            {roles.map(role => (
-              <div key={`${role.role}-${role.channelId}`}>
-                <dt>{ROLE_LABEL[role.role] || role.role}</dt>
-                <dd>{role.channelName || role.channelId}</dd>
-              </div>
-            ))}
-          </dl>
+          <>
+            {targetSummary ? <p className="analysis-target" aria-live="polite">{targetSummary}</p> : null}
+            <dl className="inspector-facts" aria-label="分析输入角色">
+              {roles.map(role => (
+                <div key={`${role.role}-${role.channelId}`}>
+                  <dt>{ROLE_LABEL[role.role] || role.role}</dt>
+                  <dd>{role.channelName || role.channelId}</dd>
+                </div>
+              ))}
+            </dl>
+            {extraSelected ? <p className="muted">{extraSelected}</p> : null}
+          </>
         ) : (
-          <p className="muted">尚未选择通道 — 请在左侧点击信号（与图表显隐分开：这里配置分析输入）。</p>
+          <p className="muted">尚未选择通道 — 请在左侧点击通道名称（勾选只控制显隐，不决定分析对象）。</p>
         )}
       </section>
       <section>
