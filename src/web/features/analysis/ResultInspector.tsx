@@ -386,10 +386,10 @@ export function ResultInspector({
         ) : null}
 
         {activeTab === "messages" ? (
-          <>
+          <div className="run-messages" aria-live="polite" data-testid="run-messages">
             <p>{message || "暂无运行消息"}</p>
             {result?.warnings.map((warning, index) => <p key={index}>{warning}</p>)}
-          </>
+          </div>
         ) : null}
       </div>
       )}

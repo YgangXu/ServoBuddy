@@ -1117,10 +1117,8 @@ export function AnalysisWorkbench() {
           </div>
         </div>
         <div className="run-row">
-          <span className="muted" aria-live="polite" title={message || undefined}>
-            {message
-              ? message
-              : (composite ? "已选：综合分析" : tool ? `已选工具：${tool.name}` : "未选择工具")}
+          <span className="muted">
+            {composite ? "已选：综合分析" : tool ? `已选工具：${tool.name}` : "未选择工具"}
           </span>
         </div>
       </header>

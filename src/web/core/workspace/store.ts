@@ -347,7 +347,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setQualityPolicyMode: qualityPolicyMode => set({qualityPolicyMode}),
       setComparison: comparison => set({comparison}),
       setSpectralColumn: spectralColumn => set(state => withHistory(state, {spectralColumn})),
-      setMessage: message => set({message}),
+      setMessage: message => set(state => (
+        message
+          ? {message, bottomTab: "messages" as const, dockCollapsed: false}
+          : {message}
+      )),
       undo: () => {
         const state = get();
         const stepped = undoHistory(state.history, captureUndoable(state));
