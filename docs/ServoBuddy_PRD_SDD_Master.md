@@ -469,6 +469,8 @@ MVP-0 采用本地 Launcher、Web 前端、本地 API/Stream 服务、Worker、S
 
 MVP-1 增加 Hardware Adapter Host；Probe SDK、GDB Server 或厂商驱动可运行在独立子进程，以隔离驱动崩溃和阻塞调用。所有跨进程通信通过版本化 IPC / Application Contract，必须定义超时、取消、最大消息体、二进制块上限和进程退出恢复；不共享可变内存对象。
 
+审阅者于 2026-12-17 要求一个开发分支的云端预览，避免每次改动都下载到本机。预览仍是上面的同一进程：Python API Host 提供已构建的 Web 前端，不另拆服务，不启动 Hardware Adapter。工作区放在持久磁盘上，服务重启后 Dataset 与分析结果仍在。公网地址在现有会话令牌之外要求预览口令。本机 `python -m servobuddy.web_server` 不设置该口令，行为不变。页面显示该次部署的 Git 分支和 Commit。
+
 ## 3.7 前端应用架构
 
 前端是本地应用的交互层和可视化层，不拥有 Project、Dataset、Task、Artifact 等领域事实。前端通过 REST、SSE 和受控的样本窗口/显示帧通道与后端协作。
@@ -1759,6 +1761,8 @@ L0～L3 仅表示风险等级，不足以单独构成完整授权。每次工具
 - REST 使用 Authorization Bearer Header；SSE 使用带 Authorization Header 的 fetch 流式请求，不得把 Token 放入 query string。
 - 若 MVP-0 启用 WebSocket，必须通过已认证 REST 获取一次性短时 Stream Ticket；连接后首帧提交，服务端立即消费并绑定连接。Ticket 不得出现在 URL。MVP-0 默认采用 SSE；未启用 WebSocket 时不实现 Stream Ticket。
 - 审阅者于 2026-12-17 要求网上发布、任何人可打开：不再因 Host 或 Origin 不是本机而拒绝请求。会话令牌校验仍然保留。
+- 审阅者于 2026-12-17 要求登录已发布的查看页后，在浏览器里导入 CSV 并运行已交付的 V1.5 分析。该页面不启动本机 Python 服务：导入、数据集、样本和 V1.5 算法在当前标签页内存中完成，算法实现仍是 `signal_tools`，由浏览器内的 Pyodide 与 NumPy 执行。刷新页面后数据消失。本机 127.0.0.1 服务路径保持不变。波形数据不发给外部模型。
+- 审阅者于 2026-12-17 要求 Render 预览跑完整的现有服务。未设置 `SERVOBUDDY_ACCESS_PASSWORD` 时不增加口令。设置后，页面和 API 在会话交换之前先校验 HttpOnly 口令 Cookie；健康检查不要求口令，也不返回数据。口令不得写入仓库、日志或页面。
 - 文件上传/下载必须通过资源 ID 授权，不接受任意绝对路径；执行 canonical path 检查，拒绝路径穿越和越出受控数据根目录的符号链接。
 - 首期优先采用内存 Bearer Token；若采用 Cookie，必须额外实施 SameSite、CSRF Token 和 Origin 校验。
 - 限制请求体大小、上传文件类型和资源访问范围；危险动作必须记录审计日志。
@@ -3276,7 +3280,7 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | Q04 | Model Specification v0 | Simulation | MVP-0 不依赖 | Schema + 示例模型测试 |
 | Q05 | 多速率和求解器语义 | Simulation | MVP-0 不依赖 | 求解器验证报告 |
 | Q06 | UUIDv7 或其他 ID 策略 | Asset | 先用抽象 ID Provider | ADR 评审和迁移策略 |
-| Q07 | API Token / Origin / CSRF 具体实现 | MVP-0 Security | 2026-12-17 审阅者要求取消 Host/Origin 本机限制并公开查看页；会话令牌仍校验 | 自动化安全测试 |
+| Q07 | API Token / Origin / CSRF 具体实现 | MVP-0 Security | 2026-12-17 审阅者要求取消 Host/Origin 本机限制并公开查看页；会话令牌仍校验。已发布查看页在浏览器内完成 CSV 导入和 V1.5 分析，数据不离开该标签页 | 自动化安全测试 |
 | Q08 | Task 恢复策略矩阵 | MVP-0 Task | 采用 §5.4 MVP-0 恢复规则 | 崩溃注入测试覆盖分析、报告、录制三类任务 |
 | Q09 | Dataset 异步通道 Schema | MVP-0 明确不支持异步/多速率，违反 Profile 拒绝 | MVP-1 定义异步时间戳/多时钟域 Schema | 拒绝路径测试；MVP-1 多速率测试 |
 | Q10 | 背压阈值和缓冲容量 | Data Engine 采集与写盘 | MVP-0 初始配置 10 秒缓存、70% warning、90% critical | §5.2 背压与缓冲测试通过后 ACCEPTED；不通过则评审修改 |

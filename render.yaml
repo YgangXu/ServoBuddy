@@ -1,0 +1,24 @@
+# Render Blueprint for the development preview.
+# Create the service from this file in the Render dashboard. Do not put the
+# access password here. Set autoDeploy false so GitHub deploys only the
+# commit whose checks already passed.
+services:
+  - type: web
+    name: servobuddy-preview
+    runtime: docker
+    plan: starter
+    region: singapore
+    branch: cursor/browser-analysis-1307
+    autoDeploy: false
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: SERVOBUDDY_WORKSPACE
+        value: /var/data
+      - key: SERVOBUDDY_ACCESS_PASSWORD
+        sync: false
+      - key: PYTHONUNBUFFERED
+        value: "1"
+    disk:
+      name: servobuddy-data
+      mountPath: /var/data
+      sizeGB: 1

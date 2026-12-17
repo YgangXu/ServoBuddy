@@ -11,11 +11,15 @@ export class ApiError extends Error {
 
 let authToken = "";
 
-/** Published pages are not the loopback Python service. */
+/** Static hosts that serve the built page without the Python server. */
 export function isPublishedPreview(): boolean {
   if (typeof window === "undefined") return false;
   const host = window.location.hostname;
-  return host !== "127.0.0.1" && host !== "localhost" && host !== "[::1]";
+  if (host === "127.0.0.1" || host === "localhost" || host === "[::1]") return false;
+  const meta = document.querySelector('meta[name="servobuddy-bootstrap"]');
+  const bootstrap = meta?.getAttribute("content") || "";
+  // Render and any real server replace this placeholder before the page is sent.
+  return !bootstrap || bootstrap === "BOOTSTRAP_TOKEN";
 }
 
 export function setAuthToken(token: string): void {
@@ -31,7 +35,8 @@ export async function apiRequest<T>(
   options: {method?: string; body?: unknown; headers?: Record<string, string>} = {},
 ): Promise<T> {
   if (isPublishedPreview()) {
-    throw new ApiError("网上查看页不能导入或运行分析", 403);
+    const {browserApi} = await import("@/browser/session");
+    return browserApi(path, options) as Promise<T>;
   }
   const headers: Record<string, string> = {...options.headers};
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
@@ -74,11 +79,17 @@ export async function waitForTask(taskId: string, timeoutMs = 60000): Promise<Re
   throw new Error("任务未在时限内完成");
 }
 
+function requestId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export async function runAcceptedTask(path: string, body: unknown): Promise<Record<string, unknown>> {
   const accepted = await apiRequest<{task_id: string}>(path, {
     method: "POST",
     body,
-    headers: {"Idempotency-Key": crypto.randomUUID()},
+    headers: {"Idempotency-Key": requestId()},
   });
   const task = await waitForTask(accepted.task_id);
   if (task.status !== "succeeded") {

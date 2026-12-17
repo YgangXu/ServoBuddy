@@ -3,6 +3,7 @@
 import argparse
 import base64
 import json
+import os
 import re
 import secrets
 import threading
@@ -19,6 +20,15 @@ from .display import MAX_MESSAGE_BYTES
 from .errors import AppError
 from .dataset import default_workspace_path
 from .monitor_application import MonitorApplication
+from .preview_access import (
+    access_password,
+    banner_markup,
+    cookie_matches,
+    deployment_info,
+    login_page,
+    passwords_match,
+    set_cookie_header,
+)
 from .signal_analysis import AnalysisError
 
 
@@ -67,7 +77,8 @@ TASK_LIST_LIMIT = 50
 
 
 class Server(ThreadingHTTPServer):
-    def __init__(self, port, workspace):
+    def __init__(self, port, workspace, access_password=""):
+        self.access_password = access_password
         self.app = None
         try:
             super().__init__(("0.0.0.0", port), Handler)
@@ -209,6 +220,20 @@ class Handler(BaseHTTPRequestHandler):
         route = urlsplit(self.path)
         path = route.path
         get = self.command == "GET"
+        if get and path in ("/api/v1/health", "/api/v1/ready"):
+            info = deployment_info()
+            self.respond(200, {"status": "ok", "commit": info["commit"], "branch": info["branch"]})
+            return
+        if server.access_password:
+            if not get and path == "/api/v1/access":
+                self.grant_access()
+                return
+            if not cookie_matches(self.headers.get("Cookie", ""), server.access_password):
+                if get and not path.startswith("/api/"):
+                    self.respond(200, login_page(), "text/html; charset=utf-8")
+                    return
+                self.error(401, "ACCESS_REQUIRED", "authentication", "需要预览口令")
+                return
         if get and path in ("/analysis", "/analysis/"):
             self.send_response(302)
             self.send_header("Location", "/workbench/")
@@ -223,12 +248,12 @@ class Handler(BaseHTTPRequestHandler):
                 path.startswith("/workbench/") and name.endswith("index.html")
             ):
                 payload = payload.replace(b"BOOTSTRAP_TOKEN", server.bootstrap().encode())
+                banner = banner_markup() if path == "/" else b""
+                if banner and b"<body>" in payload:
+                    payload = payload.replace(b"<body>", b"<body>" + banner, 1)
             charset = "" if mime.startswith(("image/", "font/", "application/octet-stream")) else "; charset=utf-8"
             # Static assets (especially the React workbench bundle) exceed DisplayFrame limits.
             self.respond(200, payload, f"{mime}{charset}", limit=16 * 1024 * 1024)
-            return
-        if get and path in ("/api/v1/health", "/api/v1/ready"):
-            self.respond(200, {"status": "ok"})
             return
         if not get and path == "/api/v1/session/exchange":
             self.respond(200, {"token": server.exchange(self.body().get("bootstrap_token"))})
@@ -528,6 +553,33 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             server.release_sse()
 
+    def grant_access(self):
+        supplied = self.form_password()
+        password = self.server.access_password
+        if not passwords_match(supplied, password):
+            self.respond(401, login_page(failed=True), "text/html; charset=utf-8")
+            return
+        secure = self.headers.get("X-Forwarded-Proto", "").split(",")[0].strip() == "https"
+        self.send_response(303)
+        self.send_header("Location", "/workbench/")
+        self.send_header("Set-Cookie", set_cookie_header(password, secure=secure))
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+    def form_password(self):
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 <= size <= 4096:
+            raise ValueError("Invalid request size")
+        raw = self.rfile.read(size) if size else b""
+        content_type = self.headers.get("Content-Type", "")
+        if "application/json" in content_type:
+            data = json.loads(raw or b"{}")
+            if not isinstance(data, dict):
+                raise ValueError("Expected a JSON object")
+            return str(data.get("password", ""))
+        return parse_qs(raw.decode(), keep_blank_values=True).get("password", [""])[0]
+
     def handle_api(self):
         streaming = urlsplit(self.path).path == "/api/v1/events/stream" and self.command == "GET"
         if not streaming:
@@ -563,15 +615,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--workspace",
-        default=str(default_workspace_path()),
+        default=os.environ.get("SERVOBUDDY_WORKSPACE", str(default_workspace_path())),
         help="Workspace directory (Windows default: %%LOCALAPPDATA%%\\ServoBuddy\\workspace)",
     )
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8765")))
     args = parser.parse_args()
     workspace = Path(args.workspace).expanduser().resolve()
-    with Server(args.port, workspace) as server:
+    password = access_password()
+    with Server(args.port, workspace, password) as server:
         print(f"ServoBuddy Monitor: {server.origin}", flush=True)
         print(f"Workspace: {workspace}", flush=True)
+        if password:
+            print("Preview access password: enabled", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

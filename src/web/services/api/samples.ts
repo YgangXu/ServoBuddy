@@ -1,6 +1,6 @@
 /** Dataset sample window and envelope helpers for Waveform Adapter. */
 
-import {apiRequest} from "./client";
+import {apiRequest, isPublishedPreview} from "./client";
 
 export interface EnvelopePoint {
   sample_index: number;
@@ -38,6 +38,10 @@ export async function fetchSamplesBinary(
   sampleCount: number,
   token: string,
 ): Promise<ArrayBuffer> {
+  if (isPublishedPreview()) {
+    const {browserSampleBytes} = await import("@/browser/session");
+    return browserSampleBytes(datasetId, channelId, fromSampleIndex, sampleCount);
+  }
   const response = await fetch(
     `/api/v1/datasets/${datasetId}/samples`
     + `?from_sample_index=${fromSampleIndex}`

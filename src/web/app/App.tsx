@@ -15,6 +15,7 @@ const queryClient = new QueryClient({
 export function App() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
+  const [deploy, setDeploy] = useState("");
 
   useEffect(() => {
     if (isPublishedPreview()) {
@@ -29,6 +30,24 @@ export function App() {
       .catch(err => {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isPublishedPreview()) return;
+    let cancelled = false;
+    fetch("/api/v1/health")
+      .then(response => response.ok ? response.json() : null)
+      .then(info => {
+        const commit = typeof info?.commit === "string" ? info.commit : "";
+        if (!cancelled && commit) {
+          const branch = typeof info.branch === "string" && info.branch ? info.branch : "preview";
+          setDeploy(`${branch} · ${commit.slice(0, 12)}`);
+        }
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -50,12 +69,21 @@ export function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      {isPublishedPreview() ? (
-        <p style={{margin: 0, padding: "0.4rem 0.8rem", background: "#e7f2ff", color: "#0b63c6", fontSize: 13}}>
-          网上查看页。菜单和界面可以在这里看。导入数据和运行分析请在本机服务里进行。
-        </p>
-      ) : null}
-      <AnalysisWorkbench />
+      <div style={{height: "100%", display: "flex", flexDirection: "column", minHeight: 0}}>
+        {isPublishedPreview() ? (
+          <p style={{margin: 0, padding: "0.4rem 0.8rem", background: "#e7f2ff", color: "#0b63c6", fontSize: 13}}>
+            计算在这台浏览器里进行。数据只留在当前页面，刷新后需要重新导入。
+          </p>
+        ) : null}
+        {deploy ? (
+          <p style={{margin: 0, padding: "0.35rem 0.8rem", background: "#f4f7fb", color: "#243044", fontSize: 13}}>
+            预览 {deploy}
+          </p>
+        ) : null}
+        <div style={{flex: "1 1 auto", minHeight: 0}}>
+          <AnalysisWorkbench />
+        </div>
+      </div>
     </QueryClientProvider>
   );
 }
