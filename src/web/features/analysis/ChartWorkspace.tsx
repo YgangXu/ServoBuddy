@@ -1,8 +1,7 @@
 import {MeasuredPlot, type Measurement} from "./MeasuredPlot";
-import {useEffect, useMemo, useRef, useState, type ReactNode} from "react";
+import {useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from "react";
 import {
   PRESENTATION_LABEL,
-  chartLayoutForMode,
   type ChartLayoutTemplate,
 } from "@/core/tool-runtime/presentation";
 import {WaveformHost, type WaveformHostHandle} from "@/core/visualization/WaveformHost";
@@ -16,6 +15,7 @@ import {OverviewHost} from "@/core/visualization/OverviewHost";
 import type {PresentationMode} from "@/shared/types/analysis";
 import type {DisplayFrame, WaveformSeries} from "@/services/api/samples";
 import {applyPanelOrder, moveId, reorderIds} from "@/core/workspace/panelOrder";
+import {emptyCanvasView} from "@/core/workspace/chartTabs";
 import {useWorkspaceStore} from "@/core/workspace/store";
 
 function PanelMoreMenu({
@@ -97,11 +97,15 @@ export type PanelSpec = WaveformPanel | SpectrogramPanel | {
   id: string; title: string; kind: "measurement"; data: Measurement; emptyHint?: string;
 };
 
+export type ChartViewActions = {
+  useCurrentView: () => void;
+  fitAll: () => void;
+};
+
 interface Props {
   title: string;
   subtitle: string;
   mode: PresentationMode;
-  allowedModes?: PresentationMode[];
   panels: PanelSpec[];
   onPanelSelect?: (id:string) => void;
   selectedPanel?: string;
@@ -111,16 +115,12 @@ interface Props {
   };
   rangeBounds?: {first: number; end: number; total: number; limit: number} | null;
   onSelectFullRange?: () => void;
+  onViewActions?: (actions: ChartViewActions) => void;
+  onCursorReadout?: (text: string) => void;
+  /** Click a series legend / reverse-locate channel (observe charts). */
+  onSeriesSelect?: (channelId: string) => void;
+  focusedChannelId?: string;
 }
-
-const LAYOUT_LABEL: Record<ChartLayoutTemplate, string> = {
-  single: "单图",
-  stack: "上下",
-  split: "左右",
-  grid: "四宫格",
-};
-
-const LAYOUT_OPTIONS: ChartLayoutTemplate[] = ["single", "stack", "split", "grid"];
 
 function nearestPoint(series: WaveformSeries, index: number) {
   if (!series.points.length) return null;
@@ -170,21 +170,25 @@ export function ChartWorkspace({
   title,
   subtitle,
   mode,
-  allowedModes = [],
   panels,
   onPanelSelect,
   selectedPanel,
   overview,
   rangeBounds,
   onSelectFullRange,
+  onViewActions,
+  onCursorReadout,
+  onSeriesSelect,
+  focusedChannelId,
 }: Props) {
   const chartLayout = useWorkspaceStore(state => state.chartLayout);
   const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
-  const setPresentationOverride = useWorkspaceStore(state => state.setPresentationOverride);
   const chartTabs = useWorkspaceStore(state => state.chartTabs);
   const activeChartTabId = useWorkspaceStore(state => state.activeChartTabId);
   const setActiveChartTab = useWorkspaceStore(state => state.setActiveChartTab);
   const closeChartTab = useWorkspaceStore(state => state.closeChartTab);
+  const patchActiveCanvasView = useWorkspaceStore(state => state.patchActiveCanvasView);
+  const fitViewToken = useWorkspaceStore(state => state.fitViewToken);
   const analysisRange = useWorkspaceStore(state => state.analysisRange);
   const setAnalysisRange = useWorkspaceStore(state => state.setAnalysisRange);
   const setInspectorContext = useWorkspaceStore(state => state.setInspectorContext);
@@ -196,20 +200,75 @@ export function ChartWorkspace({
   const [panelOrder, setPanelOrder] = useState<string[]>([]);
   const [dragOverPanelId, setDragOverPanelId] = useState<string | undefined>();
   const copySerial = useRef(0);
+  const appliedFitToken = useRef(0);
+  const skipChromePersist = useRef(true);
 
+  // Restore per-canvas chrome when switching tabs — do not wipe sibling bags.
   useEffect(() => {
-    setHiddenPanelIds([]);
+    const view = useWorkspaceStore.getState().canvasViews[activeChartTabId] || emptyCanvasView();
+    skipChromePersist.current = true;
+    setHiddenPanelIds([...view.hiddenPanelIds]);
+    setPanelOrder([...view.panelOrder]);
+    setMaximizedPanelId(view.maximizedPanelId);
     setCopiedPanels([]);
-    setMaximizedPanelId(undefined);
-    setPanelOrder([]);
     setDragOverPanelId(undefined);
     copySerial.current = 0;
   }, [activeChartTabId]);
 
-  const modeOptions = useMemo(() => {
-    const unique = new Set<PresentationMode>([mode, ...allowedModes]);
-    return [...unique];
-  }, [allowedModes, mode]);
+  useEffect(() => {
+    if (skipChromePersist.current) {
+      skipChromePersist.current = false;
+      return;
+    }
+    patchActiveCanvasView({
+      hiddenPanelIds,
+      panelOrder,
+      maximizedPanelId,
+    });
+  }, [hiddenPanelIds, maximizedPanelId, panelOrder, patchActiveCanvasView]);
+
+  useEffect(() => {
+    onViewActions?.({
+      fitAll: () => {
+        for (const handle of Object.values(hostRefs.current)) handle?.fit();
+      },
+      useCurrentView: () => {
+        const bounds = (hostRefs.current["board-0"] ?? hostRefs.current.time)?.bounds();
+        if (!bounds || !rangeBounds) return;
+        const from = Math.max(rangeBounds.first, Math.ceil(bounds.first));
+        const to = Math.min(rangeBounds.end - 1, Math.floor(bounds.last));
+        setAnalysisRange({
+          first: from,
+          count: Math.max(1, Math.min(rangeBounds.limit, to - from + 1)),
+        });
+      },
+    });
+  }, [onViewActions, rangeBounds, setAnalysisRange]);
+
+  const seriesSignature = useMemo(
+    () => panels
+      .filter(panel => panel.kind === "waveform")
+      .map(panel => panel.series.map(item => item.name || "").join("+"))
+      .join("|"),
+    [panels],
+  );
+
+  useEffect(() => {
+    // Channel toggles share one plot; refit so mixed units rescale the Y axis.
+    const id = window.setTimeout(() => {
+      for (const handle of Object.values(hostRefs.current)) handle?.fit();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [seriesSignature]);
+
+  useEffect(() => {
+    if (!fitViewToken || fitViewToken === appliedFitToken.current) return;
+    appliedFitToken.current = fitViewToken;
+    const id = window.setTimeout(() => {
+      for (const handle of Object.values(hostRefs.current)) handle?.fit();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [fitViewToken]);
 
   const workingPanels = useMemo(() => {
     const base = panels.length
@@ -221,7 +280,7 @@ export function ChartWorkspace({
         frame: null,
         series: [] as WaveformSeries[],
         emptyHint: mode === "metrics"
-          ? "仅计算指标：结果在底部结果表"
+          ? "指标结果在下方结果栏"
           : "从左侧打开数据集或运行分析",
       }];
     let ordered = base;
@@ -323,13 +382,17 @@ export function ChartWorkspace({
             <button
               type="button"
               role="tab"
-              title={tab.kind==="result" ? tab.label+" · "+tab.resultId : subtitle}
+              title={tab.kind === "result"
+                ? `${tab.label} · ${tab.resultId}`
+                : tab.kind === "dataset"
+                  ? `${tab.label} · ${tab.datasetId}`
+                  : subtitle}
               aria-selected={activeChartTabId === tab.id}
               onClick={() => setActiveChartTab(tab.id)}
             >
               {tab.label}
             </button>
-            {tab.kind === "result" ? (
+            {tab.kind === "result" || tab.kind === "dataset" ? (
               <button
                 type="button"
                 className="chart-tab-close"
@@ -344,56 +407,13 @@ export function ChartWorkspace({
       </div>
       <header className="chart-workspace-head">
         <h1 title={subtitle}>{title}</h1>
-        <div className="chart-head-actions">
-          <div className="chart-layout-tools" role="group" aria-label="展示模式">
-            {modeOptions.map(option => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={mode === option}
-                title={PRESENTATION_LABEL[option]}
-                onClick={() => {
-                  setPresentationOverride(option);
-                  setChartLayout(chartLayoutForMode(option));
-                  setMaximizedPanelId(undefined);
-                }}
-              >
-                {PRESENTATION_LABEL[option]}
-              </button>
-            ))}
-          </div>
-          <div className="chart-layout-tools" role="group" aria-label="布局模板">
-            {LAYOUT_OPTIONS.map(option => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={chartLayout === option && !maximizedPanelId}
-                title={LAYOUT_LABEL[option]}
-                onClick={() => {
-                  setChartLayout(option);
-                  setMaximizedPanelId(undefined);
-                }}
-              >
-                {LAYOUT_LABEL[option]}
-              </button>
-            ))}
-          </div>
-          {maximizedPanelId ? (
+        {maximizedPanelId ? (
+          <div className="chart-head-actions">
             <button type="button" onClick={() => setMaximizedPanelId(undefined)}>
               还原分屏
             </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => {
-              for (const panel of visiblePanels) {
-                if (panel.kind === "waveform") hostRefs.current[panel.id]?.fit();
-              }
-            }}
-          >
-            适应窗口
-          </button>
-        </div>
+          </div>
+        ) : null}
       </header>
       </div>
 
@@ -556,17 +576,42 @@ export function ChartWorkspace({
                   <p className="spectrogram-note muted">{spectrogramNote(panel.frames, panel.metrics)}</p>
                 </div>
               ) : panel.kind === "waveform" && panel.frame && panel.series.length ? (
-                <WaveformHost
-                  ref={handle => {
-                    hostRefs.current[panel.id] = handle;
-                  }}
-                  frame={panel.frame}
-                  series={panel.series}
-                  highlight={panel.id === "time" || panel.id === "board-0" || panel.id.startsWith("time__") ? selection : null}
-                  axisLabel={panel.axisLabel}
-                  aria-label={panel.title}
-                  onCursor={index => setCursorReadout(formatCursor(index, panel))}
-                />
+                <>
+                  <WaveformHost
+                    ref={handle => {
+                      hostRefs.current[panel.id] = handle;
+                    }}
+                    frame={panel.frame}
+                    series={panel.series}
+                    highlight={panel.id === "time" || panel.id === "board-0" || panel.id.startsWith("time__") ? selection : null}
+                    axisLabel={panel.axisLabel}
+                    aria-label={panel.title}
+                    onCursor={index => {
+                      const text = formatCursor(index, panel);
+                      setCursorReadout(text);
+                      onCursorReadout?.(text);
+                    }}
+                  />
+                  {onSeriesSelect && panel.series.some(item => item.channelId) ? (
+                    <div className="series-legend" aria-label="曲线图例">
+                      {panel.series.map(item => (
+                        item.channelId ? (
+                          <button
+                            key={item.channelId}
+                            type="button"
+                            className={`series-legend-item${focusedChannelId === item.channelId ? " is-focused" : ""}`}
+                            style={{"--trace": item.color} as CSSProperties}
+                            title="定位左侧通道"
+                            aria-label={`定位通道 ${item.name || item.channelId}`}
+                            onClick={() => onSeriesSelect(item.channelId!)}
+                          >
+                            {item.name || item.channelId}
+                          </button>
+                        ) : null
+                      ))}
+                    </div>
+                  ) : null}
+                </>
               ) : (
                 <div className="empty">
                   <strong>等待数据</strong>
@@ -586,84 +631,20 @@ export function ChartWorkspace({
             selection={selection}
             onChange={(first, count) => {
               if (!rangeBounds) return;
-              const start=Math.max(rangeBounds.first,Math.min(rangeBounds.end-1,Math.round(first)));
-              setAnalysisRange({first:start,count:Math.max(1,Math.min(Math.round(count),rangeBounds.limit,rangeBounds.end-start))});
+              const start = Math.max(rangeBounds.first, Math.min(rangeBounds.end - 1, Math.round(first)));
+              setAnalysisRange({
+                first: start,
+                count: Math.max(1, Math.min(Math.round(count), rangeBounds.limit, rangeBounds.end - start)),
+              });
             }}
           />
         </div>
         <div className="cursor-readout muted" title={cursorReadout} aria-live="polite">{cursorReadout}</div>
-        <div className="range-controls" role="group" aria-label="分析范围">
-          <label className="field">
-            <span>起始样本</span>
-            <input
-              type="number"
-              min={rangeBounds?.first ?? 0}
-              max={rangeBounds ? rangeBounds.end - 1 : undefined}
-              value={analysisRange.first}
-              onChange={event => {
-                const first = Math.min((rangeBounds?.end ?? Number.MAX_SAFE_INTEGER)-1,
-                  Math.max(rangeBounds?.first ?? 0, Math.trunc(Number(event.target.value) || 0)));
-                const available = rangeBounds
-                  ? Math.max(1, rangeBounds.end - first)
-                  : analysisRange.count;
-                const limit = rangeBounds?.limit ?? available;
-                setAnalysisRange({
-                  first,
-                  count: Math.min(analysisRange.count, available, limit),
-                });
-              }}
-            />
-          </label>
-          <label className="field">
-            <span>样本数量</span>
-            <input
-              type="number"
-              min={1}
-              max={rangeBounds?.limit}
-              value={analysisRange.count}
-              onChange={event => {
-                const available = rangeBounds
-                  ? Math.max(1, rangeBounds.end - analysisRange.first)
-                  : Number(event.target.value) || 1;
-                const limit = rangeBounds?.limit ?? available;
-                setAnalysisRange({
-                  first: analysisRange.first,
-                  count: Math.max(1, Math.min(limit, available, Math.trunc(Number(event.target.value) || 1))),
-                });
-              }}
-            />
-          </label>
-          <button type="button" title="选择工具允许的全部样本" disabled={!onSelectFullRange} onClick={() => onSelectFullRange?.()}>
-            全部样本
+        {onSelectFullRange ? (
+          <button type="button" className="overview-full-btn" title="选择工具允许的全部样本" onClick={() => onSelectFullRange()}>
+            全选区
           </button>
-          <button
-            type="button"
-            title="将当前缩放后的时域视图设为分析范围"
-            disabled={!rangeBounds}
-            onClick={() => {
-              const bounds = (hostRefs.current["board-0"] ?? hostRefs.current.time)?.bounds();
-              if (!bounds || !rangeBounds) return;
-              const from = Math.max(rangeBounds.first, Math.ceil(bounds.first));
-              const to = Math.min(rangeBounds.end - 1, Math.floor(bounds.last));
-              setAnalysisRange({
-                first: from,
-                count: Math.max(1, Math.min(rangeBounds.limit, to - from + 1)),
-              });
-            }}
-          >
-            当前视图
-          </button>
-          {rangeBounds ? (
-            <span className="range-hint muted">
-              {analysisRange.count} / {rangeBounds.total} 样本
-              {analysisRange.count === rangeBounds.limit && analysisRange.count < rangeBounds.total
-                ? ` · 当前工具单次最多 ${rangeBounds.limit} 样本`
-                : ""}
-            </span>
-          ) : (
-            <span className="range-hint muted">打开数据集后自动选择全部样本。</span>
-          )}
-        </div>
+        ) : null}
       </div>
     </section>
   );

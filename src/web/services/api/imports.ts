@@ -32,16 +32,23 @@ export interface ImportMapping {
   time_column: number;
   time_unit: string;
   channels: ImportChannelMapping[];
+  /** column = use time column; declared_rate = synthesize uniform axis from sample_rate_hz */
+  time_axis_mode?: "column" | "declared_rate";
+  sample_rate_hz?: number;
+  /** When column time fails, rebuild from median Δt (explicit rate stored in snapshot). */
+  auto_declared_rate?: boolean;
   [key: string]: unknown;
 }
 
 export interface ImportValidateReport {
   sample_count: number;
   ok_for_dataset: boolean;
-  timebase?: {kind?: string; period_ns?: number};
+  timebase?: {kind?: string; period_ns?: number; reason?: string; source?: string};
   channel_warnings?: Record<string, string[]>;
   quality_counts?: Record<string, Record<string, number>>;
   import_asset?: {reason?: string};
+  suggested_sample_rate_hz?: number;
+  mapping_override?: Partial<ImportMapping>;
 }
 
 function safeFilename(name: string): string {
@@ -58,11 +65,16 @@ async function fileToBase64(file: File): Promise<string> {
   return btoa(binary);
 }
 
+/** Match backend ImportService 64 MiB raw limit (base64 JSON is larger on the wire). */
+const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
+
 export async function registerImportSource(
   projectId: string,
   file: File,
 ): Promise<ImportSource> {
-  if (file.size > 1_800_000) throw new Error("文件过大：当前导入上限约 1.8 MB");
+  if (file.size > MAX_IMPORT_BYTES) {
+    throw new Error("文件过大：导入上限 64 MiB");
+  }
   return apiRequest(`/api/v1/projects/${projectId}/imports/sources`, {
     method: "POST",
     body: {

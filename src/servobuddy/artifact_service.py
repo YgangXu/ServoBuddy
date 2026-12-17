@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import sqlite3
 from contextlib import closing
@@ -12,7 +11,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import outbox
-from .dataset import sync_directory, utc_now, write_synced
+from .dataset import ensure_directory, replace_path, sync_directory, utc_now, write_synced
 from .errors import AppError
 
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -27,8 +26,7 @@ class ArtifactService:
         self.project_id = project_id
         self.database = Path(database)
         self.root = self.workspace / "projects" / project_id / "artifacts"
-        self.root.mkdir(parents=True, exist_ok=True)
-        (self.root / ".staging").mkdir(exist_ok=True)
+        ensure_directory(self.root / ".staging")
         self._prepare()
 
     def commit(
@@ -101,12 +99,30 @@ class ArtifactService:
         if final.exists():
             raise AppError(409, "ARTIFACT_IMMUTABLE", "conflict", "Completed Artifact cannot be replaced")
 
+    def archive(self, artifact_id: str) -> dict:
+        """Soft-archive an artifact so it is no longer treated as complete content."""
+        with self._db() as connection, connection:
+            row = self._row(artifact_id, connection)
+            if row is None:
+                raise LookupError("Artifact unavailable")
+            if row["lifecycle_status"] == "archived":
+                return _dto(row)
+            connection.execute(
+                """UPDATE artifacts SET lifecycle_status='archived'
+                   WHERE artifact_id=? AND project_id=?""",
+                (artifact_id, self.project_id),
+            )
+            row = self._row(artifact_id, connection)
+        return _dto(row)
+
     def _write_files(self, artifact_id, content, media_type, source_refs, generator) -> str:
         final = self.root / artifact_id
         if final.exists():
             raise AppError(409, "ARTIFACT_IMMUTABLE", "conflict", "Completed Artifact cannot be replaced")
-        staging = self.root / ".staging" / f"{artifact_id}.{uuid4()}.tmp"
-        staging.mkdir(parents=True, exist_ok=False)
+        # Keep staging names short: deep Windows workspaces under Downloads hit CreateDirectory caps.
+        staging_root = ensure_directory(self.root / ".staging")
+        staging = staging_root / f"{artifact_id[:8]}-{uuid4().hex[:8]}"
+        ensure_directory(staging)
         write_synced(staging / "content", content)
         digest = _sha256(content)
         manifest = {
@@ -116,8 +132,7 @@ class ArtifactService:
         }
         write_synced(staging / "manifest.json", json.dumps(manifest, sort_keys=True).encode())
         sync_directory(staging)
-        final.parent.mkdir(parents=True, exist_ok=True)
-        os.rename(staging, final)
+        replace_path(staging, final)
         sync_directory(final.parent)
         reread = (final / "content").read_bytes()
         if reread != content or _sha256(reread) != digest:

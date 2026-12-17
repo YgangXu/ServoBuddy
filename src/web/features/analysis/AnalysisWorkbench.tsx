@@ -3,7 +3,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {ToolLibrary} from "./ToolLibrary";
 import {ResourceTree} from "./ResourceTree";
-import {ChartWorkspace, type PanelSpec} from "./ChartWorkspace";
+import {ChartWorkspace, type ChartViewActions, type PanelSpec} from "./ChartWorkspace";
 import {ResultInspector} from "./ResultInspector";
 import {ContextInspector} from "./ContextInspector";
 import {ImportWizard} from "@/features/data-import/ImportWizard";
@@ -12,15 +12,20 @@ import {ensureCatalogLoaded, getTool} from "@/core/tool-runtime/registry";
 import {defaultValues, validateClient} from "@/core/tool-runtime/schema";
 import {
   COLLAPSED_RAIL,
-  chartLayoutForMode,
-  composeWorkbenchPanels,
   resolvePresentation,
 } from "@/core/tool-runtime/presentation";
+import {
+  defaultGroupLayout,
+  panelsForActiveGroup,
+  resultGroupLabel,
+} from "@/core/workspace/analysisGroups";
+import {applyFocusHighlight} from "@/core/workspace/channelLink";
 import {LIVE_CHART_TAB_ID} from "@/core/workspace/chartTabs";
 import {ChromeMoreMenu} from "./ChromeMoreMenu";
 import {LayoutSplitters} from "./LayoutSplitters";
 import {
   QUALITY_POLICIES,
+  resolveChannelSelection,
   toolSampleLimit,
   useWorkspaceStore,
 } from "@/core/workspace/store";
@@ -28,7 +33,8 @@ import type {StftMetrics} from "@/core/visualization/SpectrogramHost";
 import {getAuthToken} from "@/services/api/client";
 import {
   createAnalysisRun,
-  createAnalysisWorkflow,
+  discardAnalysisRun,
+  discardDataset,
   fetchProjects,
   inspectDataset,
   listAnalysisRuns,
@@ -37,6 +43,7 @@ import {
   rerunAnalysisRun,
   type DatasetInspection,
 } from "@/services/api/datasets";
+import {derivedDatasetLabel, originalDatasetLabel} from "./resourceLabels";
 import {
   COLORS,
   buildFrame,
@@ -206,6 +213,8 @@ export function AnalysisWorkbench() {
   const presentationOverride = useWorkspaceStore(state => state.presentationOverride);
   const selectedDatasetId = useWorkspaceStore(state => state.selectedDatasetId);
   const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
+  const visibleChannelIds = useWorkspaceStore(state => state.visibleChannelIds);
+  const setVisibleChannelIds = useWorkspaceStore(state => state.setVisibleChannelIds);
   const selectedResultId = useWorkspaceStore(state => state.selectedResultId);
   const analysisRange = useWorkspaceStore(state => state.analysisRange);
   const qualityPolicyMode = useWorkspaceStore(state => state.qualityPolicyMode);
@@ -224,6 +233,8 @@ export function AnalysisWorkbench() {
   const setSelectedChannelIds = useWorkspaceStore(state => state.setSelectedChannelIds);
   const setSelectedResultId = useWorkspaceStore(state => state.setSelectedResultId);
   const openOrFocusChartTab = useWorkspaceStore(state => state.openOrFocusChartTab);
+  const openOrFocusDatasetTab = useWorkspaceStore(state => state.openOrFocusDatasetTab);
+  const chartTabs = useWorkspaceStore(state => state.chartTabs);
   const activeChartTabId = useWorkspaceStore(state => state.activeChartTabId);
   const setAnalysisRange = useWorkspaceStore(state => state.setAnalysisRange);
   const setBottomTab = useWorkspaceStore(state => state.setBottomTab);
@@ -232,7 +243,6 @@ export function AnalysisWorkbench() {
   const redo = useWorkspaceStore(state => state.redo);
   const canUndo = useWorkspaceStore(state => state.history.past.length > 0);
   const canRedo = useWorkspaceStore(state => state.history.future.length > 0);
-  const message = useWorkspaceStore(state => state.message);
 
   const tool = getTool(toolId);
   const [inspection, setInspection] = useState<DatasetInspection | null>(null);
@@ -248,13 +258,20 @@ export function AnalysisWorkbench() {
   const [timeFrame, setTimeFrame] = useState<DisplayFrame | null>(null);
   const [resultPanels, setResultPanels] = useState<PanelSpec[]>([]);
   const [importOpen, setImportOpen] = useState(false);
+  /** Keep channel lists visible for every inspected dataset to avoid tree jump. */
+  const [channelIndex, setChannelIndex] = useState<Record<string, DatasetInspection["channels"]>>({});
+  const viewActionsRef = useRef<ChartViewActions | null>(null);
 
   useEffect(() => {
     // Seed defaults once when the catalog tool is known and the draft is still empty.
     // Do not reset on every tool identity tick — that races with ParameterForm edits.
+    // Tools with no parameter defaults (e.g. scatter) must not hydrate {} — that
+    // retriggers this effect forever (React #185 / blank workbench).
     if (!tool) return;
     if (Object.keys(draft).length) return;
-    hydrateParameterDraft(defaultValues(tool.parametersSchema));
+    const defaults = defaultValues(tool.parametersSchema);
+    if (!Object.keys(defaults).length) return;
+    hydrateParameterDraft(defaults);
   }, [tool, draft, hydrateParameterDraft]);
 
   useEffect(() => {
@@ -287,7 +304,9 @@ export function AnalysisWorkbench() {
   const [overviewMode,setOverviewMode] = useState(true);
   const setActiveTab = useWorkspaceStore(state=>state.setActiveChartTab);
   const setInspector = useWorkspaceStore(state=>state.setInspectorContext);
-  const live = activeChartTabId===LIVE_CHART_TAB_ID;
+  const activeTabKind = chartTabs.find(tab => tab.id === activeChartTabId)?.kind || "live";
+  /** Observe canvas (dataset / empty live) vs analysis-result canvas. */
+  const live = activeTabKind !== "result";
   const [gridRequested,setGridRequested] = useState(false);
   const setDockCollapsed=useWorkspaceStore(state=>state.setDockCollapsed);
   const boardVisible = gridRequested && live && !!inspection && !parentPreview;
@@ -325,27 +344,31 @@ export function AnalysisWorkbench() {
     });
   }, [setAnalysisRange, toolId]);
 
-  const openDataset = useCallback(async (datasetId: string) => {
+  const openDataset = useCallback(async (
+    datasetId: string,
+    options?: {preserveChannels?: boolean; focusLive?: boolean; seedChannelId?: string},
+  ) => {
+    const labelHint = (target: DatasetInspection) => (
+      target.label || target.dataset_id.slice(0, 8)
+    );
+    // Already inspecting this dataset — focus its canvas; keep sibling tab state.
+    if (
+      selectedDatasetId === datasetId
+      && inspection?.dataset_id === datasetId
+    ) {
+      openOrFocusDatasetTab({datasetId, label: labelHint(inspection)});
+      return inspection;
+    }
     const seq=++openSequence.current;
     const next = await inspectDataset(datasetId);
     if (seq!==openSequence.current) return;
-    artifactSequence.current++;
-    setResultPanels([]);
-    setParentPreview(null);
-    setActiveTab(LIVE_CHART_TAB_ID);
-    setActiveResult(null);
-    setRawArtifact(null);
-    setGridRequested(false);
-    setOverviewMode(false);
-    setChartLayout("single");
-    setDockCollapsed(true);
-    setInspection(next);
-    setSelectedDatasetId(datasetId);
-    board.start(next);
-    applyFullRange(next,"analysis.statistics");
-    useWorkspaceStore.setState({history:{past:[],future:[]}});
-    setBottomTab("dataset");
 
+    // Prefetch derived parent overlay before switching canvases — avoids empty→stack flash.
+    let nextParent: {
+      title: string;
+      frame: DisplayFrame;
+      series: WaveformSeries[];
+    } | null = null;
     const source = next.source as {
       type?: string;
       derivation?: {operation?: string; source_refs?: Array<{dataset_id: string; channel_id: string}>};
@@ -354,6 +377,8 @@ export function AnalysisWorkbench() {
       const ref = source.derivation.source_refs[0];
       try {
         const parent = await inspectDataset(ref.dataset_id);
+        if (seq!==openSequence.current) return;
+        setChannelIndex(prev => ({...prev, [parent.dataset_id]: parent.channels}));
         const parentChannel = parent.channels.find(item => item.channel_id === ref.channel_id)
           || parent.channels[0];
         if (parentChannel) {
@@ -367,34 +392,100 @@ export function AnalysisWorkbench() {
             getAuthToken(),
           );
           if (seq!==openSequence.current) return;
-          setParentPreview({
+          nextParent = {
             title: `原始 · ${parentChannel.name || parentChannel.channel_id}`,
             frame: buildFrame(parent.time_base, start, count, points.length),
             series: [{color: COLORS[0], name: parentChannel.name || parentChannel.channel_id, points}],
-          });
-          setChartLayout("stack");
+          };
         }
       } catch (error) {
         setMessage(error instanceof Error ? error.message : String(error));
       }
     }
+
+    // Clear observe overlays for this canvas only — result chart tabs stay open.
+    artifactSequence.current++;
+    setResultPanels([]);
+    setActiveResult(null);
+    setRawArtifact(null);
+    setGridRequested(false);
+    setOverviewMode(false);
+    setParentPreview(nextParent);
+    // Keep chart layout stable when switching datasets — avoid single↔stack thrash.
+    setInspection(next);
+    setChannelIndex(prev => ({...prev, [datasetId]: next.channels}));
+    const existed = useWorkspaceStore.getState().chartTabs.some(
+      tab => tab.kind === "dataset" && tab.datasetId === datasetId,
+    );
+    openOrFocusDatasetTab({datasetId, label: labelHint(next)});
+    // New dataset canvas: seed visibility in one shot (no empty intermediate checkbox state).
+    if (!options?.preserveChannels && !existed) {
+      const seed = options?.seedChannelId
+        || next.channels[0]?.channel_id;
+      if (seed) {
+        setSelectedChannelIds([seed]);
+        setVisibleChannelIds([seed]);
+      } else {
+        setSelectedChannelIds([]);
+        setVisibleChannelIds([]);
+      }
+    }
+    board.start(next);
+    // Do not clobber a restored per-canvas range when revisiting an open tab.
+    if (!existed) {
+      applyFullRange(next, toolId || "analysis.statistics");
+    }
+    useWorkspaceStore.setState({history:{past:[],future:[]}});
     return next;
   }, [
     applyFullRange,
-    setBottomTab,
-    setChartLayout,
+    inspection,
+    openOrFocusDatasetTab,
+    selectedDatasetId,
     setMessage,
     setSelectedChannelIds,
-    setSelectedDatasetId,
+    setVisibleChannelIds,
+    toolId,
   ]);
+
+  const activateChannel = useCallback(async (datasetId: string, channelId: string, multi: boolean) => {
+    let next = inspection;
+    // Channel pick = selection/activation only; do not force-close result chart tabs.
+    if (inspection?.dataset_id !== datasetId) {
+      next = await openDataset(datasetId, {preserveChannels: true}) || null;
+    }
+    if (!next || next.dataset_id !== datasetId) return;
+    const known = new Set(next.channels.map(channel => channel.channel_id));
+    if (!known.has(channelId)) return;
+    const current = useWorkspaceStore.getState().selectedChannelIds.filter(id => known.has(id));
+    let selected: string[];
+    if (multi) {
+      selected = current.includes(channelId)
+        ? current.filter(id => id !== channelId)
+        : [...current, channelId];
+    } else if (current.length === 1 && current[0] === channelId) {
+      // Light-blue selected row: click again clears analysis selection.
+      selected = [];
+    } else {
+      selected = [channelId];
+    }
+    setSelectedChannelIds(selected);
+    setInspector(resolveChannelSelection({
+      isDerived: (next.source as {type?: string} | undefined)?.type === "derived",
+      toolId: useWorkspaceStore.getState().toolId,
+    }));
+  }, [inspection, openDataset, setInspector, setSelectedChannelIds]);
 
   useEffect(() => {
     const items = datasetsQuery.data || [];
+    // Do not auto-open while a result canvas is focused — that would steal display
+    // and clear the just-presented analysis overlays.
+    if (activeTabKind === "result") return;
     if (!importing.current && !selectedDatasetId && !importOpen && items.length) {
       const preferred = items.find(item => item.status === "complete") || items[0];
       if (preferred) void openDataset(preferred.dataset_id);
     }
-  }, [datasetsQuery.data, openDataset, selectedDatasetId, importOpen]);
+  }, [activeTabKind, datasetsQuery.data, openDataset, selectedDatasetId, importOpen]);
 
   useEffect(() => {
     const map: Record<string, string> = {};
@@ -406,14 +497,27 @@ export function AnalysisWorkbench() {
 
   const presentedArtifactId = useRef<string | null>(null);
   const presentArtifact = useCallback(async (artifactId: string, requestedResult?:string) => {
-    if (presentedArtifactId.current === artifactId) return;
+    if (presentedArtifactId.current === artifactId) return null;
     const sequence=++artifactSequence.current;
     const raw = await readArtifactContent(artifactId);
-    if (sequence!==artifactSequence.current) return;
-    if (requestedResult && useWorkspaceStore.getState().selectedResultId!==requestedResult) return;
+    if (sequence!==artifactSequence.current) return null;
+    if (requestedResult && useWorkspaceStore.getState().selectedResultId!==requestedResult) return null;
     setResultPanels([]);
     const view = toResultView(raw);
-    if (["compare","transform"].includes(view.analysisType)) setChartLayout("stack");
+    const sources = (raw.sources as Array<{channel_name?: string; channel_id?: string}> | undefined) || [];
+    const channelNames = sources
+      .map(source => source.channel_name || source.channel_id || "")
+      .filter(Boolean);
+    const groupLayout = defaultGroupLayout(
+      view.analysisType,
+      String(view.parameters?.view || ""),
+    );
+    // Result group owns its layout — linked charts stack; observe stays on the live tab.
+    if (groupLayout === "linked-stack" || groupLayout === "process-stack") {
+      setChartLayout("stack");
+    } else {
+      setChartLayout("single");
+    }
     presentedArtifactId.current = artifactId;
     setRawArtifact(raw);
     setActiveResult(view);
@@ -421,33 +525,65 @@ export function AnalysisWorkbench() {
     if (view.analysisResultId) {
       openOrFocusChartTab({
         resultId: view.analysisResultId,
-        label: resultNames[view.analysisType] || view.analysisType,
+        label: resultGroupLabel({
+          analysisType: view.analysisType,
+          channelNames,
+          view: String(view.parameters?.view || ""),
+        }),
       });
     }
-  }, [openOrFocusChartTab,setChartLayout]);
+    return view;
+  }, [openOrFocusChartTab, setChartLayout]);
 
   useEffect(() => {
     if (!selectedResultId) return;
     const artifactId = artifactByResult[selectedResultId];
     if (!artifactId || presentedArtifactId.current === artifactId) return;
+    // On observe canvases: only auto-present a *new* result (no chart tab yet).
+    // Residual selectedResultId while browsing datasets must not steal the canvas.
+    if (live) {
+      const hasTab = useWorkspaceStore.getState().chartTabs.some(
+        tab => tab.kind === "result" && tab.resultId === selectedResultId,
+      );
+      if (hasTab) return;
+    }
     presentedArtifactId.current=null;
     setResultPanels([]);
     setActiveResult(null);
     setRawArtifact(null);
     void presentArtifact(artifactId,selectedResultId)
       .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
-  }, [selectedResultId, artifactByResult, presentArtifact, setMessage]);
+  }, [selectedResultId, artifactByResult, presentArtifact, setMessage, activeChartTabId, live]);
 
+  // Leaving a result canvas clears observe overlays; stay-on-observe must not wipe
+  // a just-presented result before the result tab focus lands.
+  const wasObserveRef = useRef(live);
   useEffect(() => {
-    if (activeChartTabId !== LIVE_CHART_TAB_ID) return;
+    const leftResult = !wasObserveRef.current && live;
+    wasObserveRef.current = live;
+    if (!live || !leftResult) return;
     setResultPanels([]);
     setActiveResult(null);
     setRawArtifact(null);
     presentedArtifactId.current = null;
-  }, [activeChartTabId]);
+  }, [activeChartTabId, live]);
 
+  // When a dataset canvas is focused, load its inspection without wiping sibling Views.
   useEffect(() => {
-    if (!inspection || !selectedChannelIds.length) {
+    const tab = chartTabs.find(item => item.id === activeChartTabId);
+    if (tab?.kind !== "dataset" || !tab.datasetId) return;
+    if (inspection?.dataset_id === tab.datasetId) return;
+    void openDataset(tab.datasetId, {preserveChannels: true});
+  }, [activeChartTabId, chartTabs, inspection?.dataset_id, openDataset]);
+
+  // Observe chart draws visibleChannelIds; analysis uses selectedChannelIds.
+  // Keep the previous series on screen while refetching so channel toggles do not blank the page.
+  useEffect(() => {
+    // Tab switch restores View before inspection binds — keep current plot until then.
+    if (!inspection || inspection.dataset_id !== selectedDatasetId) {
+      return;
+    }
+    if (!visibleChannelIds.length) {
       setTimeSeries([]);
       setTimeFrame(null);
       return;
@@ -456,12 +592,22 @@ export function AnalysisWorkbench() {
     const token = getAuthToken();
     const start = Math.max(inspection.first,Math.min(analysisRange.first,inspection.end-65536));
     const count = Math.min(65536, inspection.end - start);
-    setTimeSeries([]);
-    setTimeFrame(null);
+    const known = new Set(inspection.channels.map(channel => channel.channel_id));
+    const plotIds = visibleChannelIds.filter(id => known.has(id));
+    if (!plotIds.length) {
+      setTimeSeries([]);
+      setTimeFrame(null);
+      return;
+    }
+    // Drop unchecked traces immediately; keep remaining until refetch completes.
+    setTimeSeries(current => {
+      const kept = current.filter(item => item.channelId && plotIds.includes(item.channelId));
+      return kept.length === current.length ? current : kept;
+    });
     void (async () => {
       try {
         const series: WaveformSeries[] = [];
-        for (const [index, channelId] of selectedChannelIds.entries()) {
+        for (const [index, channelId] of plotIds.entries()) {
           const channel = inspection.channels.find(item => item.channel_id === channelId);
           const points = await fetchEnvelope(
             inspection.dataset_id,
@@ -474,13 +620,15 @@ export function AnalysisWorkbench() {
           );
           if (cancelled) return;
           series.push({
+            channelId,
             color: COLORS[(parentPreview ? index + 1 : index) % COLORS.length],
             name: (channel?.name || channelId) + (channel?.unit && channel.unit!=="1" ? " ("+channel.unit+")" : ""),
             points,
           });
         }
         if (cancelled) return;
-        setTimeSeries(series);
+        const focusId = useWorkspaceStore.getState().selectedChannelIds[0];
+        setTimeSeries(applyFocusHighlight(series, focusId));
         setTimeFrame(buildFrame(inspection.time_base, start, count, series[0]?.points.length || 0));
       } catch (error) {
         if (!cancelled) {
@@ -491,7 +639,22 @@ export function AnalysisWorkbench() {
     return () => {
       cancelled = true;
     };
-  }, [inspection, parentPreview, selectedChannelIds, setMessage,analysisRange.first,qualityPolicyMode]);
+  }, [
+    inspection,
+    parentPreview,
+    selectedDatasetId,
+    visibleChannelIds,
+    setMessage,
+    analysisRange.first,
+    qualityPolicyMode,
+  ]);
+
+  // Analysis-focus highlight only — do not refetch envelopes.
+  useEffect(() => {
+    setTimeSeries(current => (
+      current.length ? applyFocusHighlight(current, selectedChannelIds[0]) : current
+    ));
+  }, [selectedChannelIds]);
 
   useEffect(() => {
     if (!activeResult) {
@@ -606,9 +769,12 @@ export function AnalysisWorkbench() {
     const rawNumbers=sequence(originals);
     const derivedNumbers=sequence(derived);
     const toNode = (item: typeof items[number], kind: "dataset" | "derived_signal"): ResourceNode => {
-      const label = kind==="dataset"
-        ? "Dataset "+rawNumbers.get(item.dataset_id)
-        : (item.operation || "派生")+" "+derivedNumbers.get(item.dataset_id);
+      const sequence = kind === "dataset"
+        ? (rawNumbers.get(item.dataset_id) || 1)
+        : (derivedNumbers.get(item.dataset_id) || 1);
+      const label = kind === "dataset"
+        ? originalDatasetLabel(item, sequence)
+        : derivedDatasetLabel(item, sequence);
       const time = formatLocalTime(item.created_at || item.finalized_at);
       return {
         id: item.dataset_id,
@@ -618,14 +784,14 @@ export function AnalysisWorkbench() {
           datasetId: item.dataset_id,
           titleHint: time ? `${label}\n${time}` : label,
         },
-        children: inspection && inspection.dataset_id === item.dataset_id
-          ? inspection.channels.map(channel => ({
-            id: channel.channel_id,
-            kind: "view" as const,
-            label: channel.name || channel.channel_id,
-            meta: channel.unit || undefined,
-          }))
-          : undefined,
+        children: (channelIndex[item.dataset_id] || (
+          inspection && inspection.dataset_id === item.dataset_id ? inspection.channels : undefined
+        ))?.map(channel => ({
+          id: channel.channel_id,
+          kind: "view" as const,
+          label: channel.name || channel.channel_id,
+          meta: channel.unit || undefined,
+        })),
       };
     };
 
@@ -660,7 +826,7 @@ export function AnalysisWorkbench() {
         })),
       },
     ];
-  }, [datasetsQuery.data, inspection, runsQuery.data]);
+  }, [channelIndex, datasetsQuery.data, inspection, runsQuery.data]);
 
   const datasetName=resourceTree.flatMap(group=>group.children || []).find(node=>node.id===inspection?.dataset_id)?.label;
   const presentation = tool
@@ -675,8 +841,11 @@ export function AnalysisWorkbench() {
   const buildRunBody = useCallback(async () => {
     if (!tool) throw new Error("未选择工具");
     if (!inspection) throw new Error("请先打开数据集");
-    const channelId = selectedChannelIds[0] || inspection.channels[0]?.channel_id;
-    if (!channelId) throw new Error("请选择通道");
+    const channelId = selectedChannelIds[0];
+    if (!channelId) throw new Error("请先点击选择要分析的通道");
+    if (!inspection.channels.some(channel => channel.channel_id === channelId)) {
+      throw new Error("请先点击选择当前数据集中的通道");
+    }
     const errors = validateClient(tool.parametersSchema, draft);
     if (errors.length) throw new Error(errors[0]);
 
@@ -687,8 +856,8 @@ export function AnalysisWorkbench() {
       }
       if (!draftForRequest.compare_channel_id) {
         if (draftForRequest.compare_dataset_id===inspection.dataset_id) {
-          const other=selectedChannelIds[1] || inspection.channels.find(item=>item.channel_id!==channelId)?.channel_id;
-          if (!other) throw new Error("请指定对比数据集或第二个通道");
+          const other = selectedChannelIds.find(id => id !== channelId);
+          if (!other) throw new Error("该分析需要两个通道：先选主通道，再 Ctrl/⌘ 单击叠加第二个通道");
           draftForRequest.compare_channel_id=other;
         }
       }
@@ -710,9 +879,9 @@ export function AnalysisWorkbench() {
       },
     };
     if (["response","scatter"].includes(tool.backendTool)) {
-      const output=String(draft.output_channel || "");
+      const output = String(draft.output_channel || selectedChannelIds.find(id => id !== channelId) || "");
       if (output===channelId || !inspection.channels.some(c=>c.channel_id===output))
-        throw new Error("请选择不同的输入和输出通道");
+        throw new Error("该分析需要两个通道：先选输入，再 Ctrl/⌘ 单击选择输出通道");
       body.comparison={...body.input as Record<string,unknown>,channel_id:output};
     }
     if (needsComparison(tool, draftForRequest)) {
@@ -721,6 +890,18 @@ export function AnalysisWorkbench() {
     }
     return body;
   }, [analysisRange, draft, inspection, qualityPolicyMode, selectedChannelIds, tool]);
+
+  const canRunAnalysis = Boolean(
+    tool
+    && inspection
+    && selectedChannelIds[0]
+    && inspection.channels.some(channel => channel.channel_id === selectedChannelIds[0])
+    && (
+      !needsComparison(tool, draft) && !["response", "scatter"].includes(tool.backendTool)
+      || selectedChannelIds.length >= 2
+      || Boolean(draft.compare_channel_id || draft.output_channel)
+    ),
+  );
 
   const runMutation = useMutation({
     mutationFn: async () => {
@@ -737,11 +918,26 @@ export function AnalysisWorkbench() {
       await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
       if (datasetSequence!==openSequence.current) return;
       const artifactId = String(task.artifact_id || "");
-      if (artifactId) await presentArtifact(artifactId);
-      setBottomTab("results");
-      if (tool?.presentation.createDerivedSignal) {
-        await datasetsQuery.refetch();
+      setBottomTab("metrics");
+      // L2 processing: skip the result-canvas hop (that was the visible flash) and
+      // open the derived observe canvas directly.
+      if (tool?.presentation.createDerivedSignal && artifactId) {
+        const raw = await readArtifactContent(artifactId);
+        if (datasetSequence!==openSequence.current) return;
+        const view = toResultView(raw);
+        if (view.analysisResultId) {
+          setArtifactByResult(prev => ({...prev, [view.analysisResultId]: artifactId}));
+        }
+        const derivedId = view.derivedSignalRefs?.[0];
+        if (derivedId) {
+          await datasetsQuery.refetch();
+          if (datasetSequence!==openSequence.current) return;
+          await openDataset(derivedId);
+          setMessage("派生数据已生成，可继续做 FFT / Bode 等分析");
+          return;
+        }
       }
+      if (artifactId) await presentArtifact(artifactId);
       setMessage("分析完成");
     },
     onError: error => {
@@ -767,40 +963,16 @@ export function AnalysisWorkbench() {
     onError: error => setMessage(error instanceof Error ? error.message : String(error)),
   });
 
-  const runWorkflow = useCallback(async (steps: unknown[]) => {
-    if (!projectId) throw new Error("未找到项目");
-    if (!tool) throw new Error("未选择工具");
-    if (tool.presentation.createDerivedSignal) {
-      throw new Error("工作流的最后一步需要选择分析工具（不能以派生运算结尾）");
-    }
-    setMessage("工作流运行中…");
-    const body = await buildRunBody();
-    const task = await createAnalysisWorkflow(projectId, {
-      input: body.input,
-      count: body.count,
-      quality_policy: body.quality_policy,
-      steps,
-      analysis: Object.fromEntries(
-        Object.entries(body).filter(([key]) => !["input", "count", "quality_policy"].includes(key)),
-      ),
-    });
-    await queryClient.invalidateQueries({queryKey: ["datasets"]});
-    await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
-    const artifactId = String(task.artifact_id || "");
-    if (artifactId) await presentArtifact(artifactId);
-    await datasetsQuery.refetch();
-    setMessage("工作流完成");
-  }, [buildRunBody, datasetsQuery, presentArtifact, projectId, queryClient, setMessage, tool]);
-
   useEffect(() => {
     if (boardVisible) setChartLayout("grid");
-    else if (live) setChartLayout(parentPreview?"stack":"single");
-  }, [boardVisible,live,parentPreview,presentation,setChartLayout]);
+    // Do not auto-flip single↔stack when datasets/channels change — that jumps the canvas.
+  }, [boardVisible, setChartLayout]);
 
   const panels = useMemo(() => {
-    const timePanels: PanelSpec[] = [];
+    // Layer 1 — 数据观察: multi-channel overlay only (never dump analysis charts here).
+    const observePanels: PanelSpec[] = [];
     if (parentPreview) {
-      timePanels.push({
+      observePanels.push({
         id: "parent",
         kind: "waveform",
         title: parentPreview.title,
@@ -809,41 +981,75 @@ export function AnalysisWorkbench() {
       });
     }
     if (timeFrame && timeSeries.length) {
-      timePanels.push({
+      observePanels.push({
         id: "time",
         kind: "waveform",
-        title: parentPreview ? "派生 · 当前数据集" : (
-          timeSeries.length > 0
-            ? `时域 · ${timeSeries.map(item => item.name).join(" + ")}`
-            : "时域"
-        ),
+        title: parentPreview
+          ? "派生 · 当前数据集"
+          : `时域 · ${timeSeries.map(item => item.name).join(" + ")}`,
         frame: timeFrame,
         series: timeSeries,
       });
     }
-    const preview = rawArtifact && !live ? previewPanel(rawArtifact) : undefined;
-    if (preview && rawArtifact) {
-      timePanels.splice(0,timePanels.length,preview);
-      const second=previewPanel(rawArtifact,1);
-      if (second && activeResult?.analysisType!=="response" && activeResult?.analysisType!=="scatter") {
-        timePanels.push(second);
+
+    // Layer 3 — process previews belong to the result group (transform/compare), not live.
+    const processPanels: PanelSpec[] = [];
+    if (!live && rawArtifact) {
+      const preview = previewPanel(rawArtifact);
+      if (preview) processPanels.push(preview);
+      const second = previewPanel(rawArtifact, 1);
+      if (
+        second
+        && activeResult?.analysisType !== "response"
+        && activeResult?.analysisType !== "scatter"
+      ) {
+        processPanels.push(second);
       }
     }
-    if (!live && ["response","scatter"].includes(activeResult?.analysisType || "")) return resultPanels;
-    const resultsForTab = activeChartTabId === LIVE_CHART_TAB_ID ? [] : resultPanels;
-    if (activeResult?.analysisType==="compare" && timePanels.length===2) {
-      if (presentation==="overlay" && timePanels[0].kind==="waveform" && timePanels[1].kind==="waveform") {
-        const [a,b]=timePanels;
-        const offset=(a.frame?.first_sample_index || 0)-(b.frame?.first_sample_index || 0);
-        return [{...a,title:"对比 · "+a.title+" / "+b.title,series:[...a.series,
-          ...b.series.map(line=>({...line,points:line.points.map(p=>({...p,sample_index:p.sample_index+offset}))}))]}];
-      }
-      return [...timePanels,...resultPanels];
+
+    if (
+      !live
+      && activeResult?.analysisType === "compare"
+      && processPanels.length === 2
+      && presentation === "overlay"
+      && processPanels[0].kind === "waveform"
+      && processPanels[1].kind === "waveform"
+    ) {
+      const [a, b] = processPanels;
+      const offset = (a.frame?.first_sample_index || 0) - (b.frame?.first_sample_index || 0);
+      return [{
+        ...a,
+        title: `对比 · ${a.title} / ${b.title}`,
+        series: [
+          ...a.series,
+          ...b.series.map(line => ({
+            ...line,
+            points: line.points.map(point => ({
+              ...point,
+              sample_index: point.sample_index + offset,
+            })),
+          })),
+        ],
+      }];
     }
-    const modeForTab = live ? "metrics" : resultPanels.length && presentation==="metrics"
-      && activeResult?.analysisType!==tool?.backendTool ? "focus" : presentation;
-    return composeWorkbenchPanels(modeForTab, timePanels, resultsForTab);
-  }, [activeChartTabId, parentPreview, presentation, resultPanels, timeFrame, timeSeries, rawArtifact,live,activeResult,tool]);
+
+    return panelsForActiveGroup({
+      kind: live ? "live" : "result",
+      observePanels,
+      resultPanels,
+      processPanels,
+      analysisType: activeResult?.analysisType,
+    });
+  }, [
+    activeResult,
+    live,
+    parentPreview,
+    presentation,
+    resultPanels,
+    rawArtifact,
+    timeFrame,
+    timeSeries,
+  ]);
 
   const boardPanels = useMemo<PanelSpec[]>(()=>{
     if (!boardVisible || !timeFrame || !timeSeries.length) return board.panels;
@@ -856,7 +1062,7 @@ export function AnalysisWorkbench() {
     setMessage("综合分析运行中…");
     const failed=await board.run(inspection,indices);
     if (failed===undefined) return;
-    setBottomTab("results");
+    setBottomTab("metrics");
     setMessage(failed ? "分析结束，"+failed+" 张图未生成，请查看对应图表提示" : "分析完成");
   };
   const showBoard=()=>{
@@ -872,7 +1078,7 @@ export function AnalysisWorkbench() {
     setOverviewMode(true);
     setInspector("tool");
     setChartLayout("grid");
-    setBottomTab("results");
+    setBottomTab("metrics");
     if (!board.cell && inspection && !board.busy) void runBoard([0,1,2,3]);
   };
   const rangeBounds = inspection
@@ -912,7 +1118,10 @@ export function AnalysisWorkbench() {
         <div className="chrome-row">
           <ToolLibrary onSelectTool={()=>setOverviewMode(false)} />
           <div className="run-actions">
-            <button type="button" onClick={() => setImportOpen(true)}>导入数据</button>
+            <button type="button" onClick={() => {
+              setMessage("");
+              setImportOpen(true);
+            }}>导入数据</button>
             <button
               type="button"
               disabled={!canUndo}
@@ -935,7 +1144,8 @@ export function AnalysisWorkbench() {
             <button
               type="button"
               className="primary"
-              disabled={board.busy || runMutation.isPending || !inspection || !tool}
+              disabled={board.busy || runMutation.isPending || (composite ? !inspection : !canRunAnalysis)}
+              title={canRunAnalysis || composite ? undefined : "请先点击数据集中的通道，再运行分析"}
               onClick={() => composite ? void runBoard([0,1,2,3]) : runMutation.mutate()}
             >
               {!composite && tool?.presentation.createDerivedSignal ? "生成派生" : "运行分析"}
@@ -970,9 +1180,8 @@ export function AnalysisWorkbench() {
           </div>
         </div>
         <div className="run-row">
-          <span className="muted" aria-live="polite" title={message || undefined}>
-            {composite ? "当前：综合分析" : tool ? `当前：${tool.name}` : "未选择工具"}
-            {message ? ` · ${message.startsWith("导入完成")?"导入完成":message}` : ""}
+          <span className="muted">
+            {composite ? "已选：综合分析" : tool ? `已选工具：${tool.name}` : "未选择工具"}
           </span>
         </div>
       </header>
@@ -981,7 +1190,10 @@ export function AnalysisWorkbench() {
         open={importOpen}
         projectId={projectId}
         onClose={() => setImportOpen(false)}
-        onMessage={setMessage}
+        onMessage={text => {
+          if (text) setBottomTab("messages");
+          setMessage(text);
+        }}
         onImported={(datasetId, notice) => {
           importing.current=true;
           void (async () => {
@@ -989,8 +1201,12 @@ export function AnalysisWorkbench() {
             await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
             const next=await openDataset(datasetId);
             if (!next) return;
+            setBottomTab("messages");
             setMessage(notice);
-          })().catch(error=>setMessage(String(error))).finally(()=>{importing.current=false;});
+          })().catch(error => {
+            setBottomTab("messages");
+            setMessage(String(error));
+          }).finally(()=>{importing.current=false;});
         }}
       />
 
@@ -1026,11 +1242,64 @@ export function AnalysisWorkbench() {
               <ResourceTree
                 tree={resourceTree.filter(node => node.id !== "results")}
                 onOpenDataset={id => void openDataset(id)}
+                onActivateChannel={(datasetId, channelId, multi) => {
+                  void activateChannel(datasetId, channelId, multi);
+                }}
+                onDeleteDataset={(datasetId, kind) => {
+                  const tip = kind === "derived_signal"
+                    ? "确定彻底删除此派生信号？删除后不可从历史恢复。"
+                    : "确定彻底删除此数据集？删除后不可从历史恢复。";
+                  if (!window.confirm(tip)) return;
+                  void discardDataset(datasetId)
+                    .then(async () => {
+                      if (selectedDatasetId === datasetId) {
+                        setInspection(null);
+                        setSelectedDatasetId(undefined);
+                        setSelectedChannelIds([]);
+                        setVisibleChannelIds([]);
+                      }
+                      await queryClient.invalidateQueries({queryKey: ["datasets"]});
+                      setBottomTab("messages");
+                      setMessage(kind === "derived_signal" ? "派生信号已删除" : "数据集已删除");
+                    })
+                    .catch(error => {
+                      setBottomTab("messages");
+                      setMessage(error instanceof Error ? error.message : String(error));
+                    });
+                }}
               />
             ) : (
               <ResourceTree
                 tree={resourceTree.filter(node => node.id === "results")}
                 onOpenDataset={id => void openDataset(id)}
+                onDeleteResult={resultId => {
+                  if (!window.confirm("确定彻底删除此分析结果？相关派生数据也会一并移除。")) return;
+                  void discardAnalysisRun(resultId)
+                    .then(async result => {
+                      if (selectedResultId === resultId) {
+                        setSelectedResultId(undefined);
+                        setActiveResult(null);
+                        setRawArtifact(null);
+                        setResultPanels([]);
+                        setActiveTab(LIVE_CHART_TAB_ID);
+                      }
+                      const removed = result.discarded_datasets || [];
+                      if (removed.includes(selectedDatasetId || "")) {
+                        setInspection(null);
+                        setSelectedDatasetId(undefined);
+                        setSelectedChannelIds([]);
+                        setVisibleChannelIds([]);
+                      }
+                      await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
+                      await queryClient.invalidateQueries({queryKey: ["datasets"]});
+                      setBottomTab("messages");
+                      setMessage("分析结果已删除");
+                    })
+                    .catch(error => {
+                      setBottomTab("messages");
+                      setMessage(error instanceof Error ? error.message : String(error));
+                    });
+                }}
               />
             )}
           </>
@@ -1040,24 +1309,29 @@ export function AnalysisWorkbench() {
       <LayoutSplitters />
 
       <ChartWorkspace
-        key={inspection?.dataset_id}
+        key={activeChartTabId}
         title={boardVisible?"综合分析":datasetName || "分析画布"}
         selectedPanel={boardVisible?"board-"+board.selected:undefined}
         onPanelSelect={boardVisible?id=>{
           if (!id.startsWith("board-")) return;
           setOverviewMode(true);
           board.select(Number(id.slice(6)));
-          setBottomTab("results");
+          setBottomTab("metrics");
         }:undefined}
         subtitle={!live && source ? (resultDataset?.label || source.dataset_id.slice(0,8))+" · "+source.channel_name+" · 样本 "+source.first+"–"+(source.first+source.count-1) : inspection
           ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
           : "请选择数据集"}
         mode={boardVisible?"grid":presentation}
-        allowedModes={boardVisible?["metrics","grid"]:tool?.presentation.allowedOverrides || []}
         panels={boardVisible?boardPanels:panels}
         overview={{frame: timeFrame, series: timeSeries}}
         rangeBounds={rangeBounds}
         onSelectFullRange={inspection ? () => applyFullRange(inspection,composite?"analysis.statistics":toolId) : undefined}
+        onViewActions={actions => { viewActionsRef.current = actions; }}
+        focusedChannelId={selectedChannelIds[0]}
+        onSeriesSelect={channelId => {
+          if (!inspection) return;
+          void activateChannel(inspection.dataset_id, channelId, false);
+        }}
       />
 
       <ContextInspector
@@ -1066,15 +1340,17 @@ export function AnalysisWorkbench() {
         tool={tool}
         result={activeResult}
         inspection={inspection}
-        datasetLabel={datasetName || inspection?.label || inspection?.dataset_id}
-        onRunWorkflow={runWorkflow}
+        datasetLabel={datasetName}
       />
 
       <ResultInspector
         pending={boardVisible && board.dirty[board.selected]}
         result={displayed}
         inspection={resultDataset}
-        onOpenDerived={id => void openDataset(id)}
+        onOpenDerived={id => void openDataset(id, {focusLive: true})}
+        rangeBounds={rangeBounds}
+        onSelectFullRange={inspection ? () => applyFullRange(inspection, composite ? "analysis.statistics" : toolId) : undefined}
+        onUseCurrentView={() => viewActionsRef.current?.useCurrentView()}
       />
     </main>
   );

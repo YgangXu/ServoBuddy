@@ -45,17 +45,63 @@ def sync_directory(path):
             os.close(descriptor)
 
 
+def ensure_directory(path: Path) -> Path:
+    """Create a directory, using the Windows long-path prefix when needed."""
+    target = Path(path)
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        return target
+    except FileNotFoundError:
+        if os.name != "nt":
+            raise
+        # WinError 3 under deep Downloads/… trees: CreateDirectory is capped near
+        # 248 chars unless the \\?\ extended path is used.
+        extended = _windows_long_path(target)
+        os.makedirs(extended, exist_ok=True)
+        return target
+
+
+def replace_path(source: Path, destination: Path) -> None:
+    """Atomic-ish replace that works for directories on Windows."""
+    ensure_directory(destination.parent)
+    if os.name == "nt":
+        os.replace(_windows_long_path(source), _windows_long_path(destination))
+    else:
+        os.replace(source, destination)
+
+
+def _windows_long_path(path: Path) -> str:
+    text = str(Path(path).resolve())
+    if text.startswith("\\\\?\\"):
+        return text
+    if text.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + text[2:]
+    return "\\\\?\\" + text
+
+
 def write_synced(path, contents):
-    with path.open("xb") as file:
+    ensure_directory(Path(path).parent)
+    target = Path(path)
+    open_path = _windows_long_path(target) if os.name == "nt" else target
+    with open(open_path, "xb") as file:
         file.write(contents)
         file.flush()
         os.fsync(file.fileno())
 
 
+def default_workspace_path() -> Path:
+    """Prefer a short absolute workspace on Windows (Downloads zip trees are too deep)."""
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA")
+        root = Path(local) if local else Path.home() / "AppData" / "Local"
+        return root / "ServoBuddy" / "workspace"
+    return Path(".workspace") / "servobuddy"
+
+
 class DatasetStore:
     def __init__(self, workspace):
         self.workspace = Path(workspace).resolve()
-        self.workspace.mkdir(parents=True, exist_ok=True)
+        ensure_directory(self.workspace)
         self.database = self.workspace / "datasets.sqlite"
         with closing(sqlite3.connect(self.database)) as connection, connection:
             connection.execute(
@@ -137,7 +183,8 @@ class DatasetStore:
         with closing(sqlite3.connect(self.database)) as connection:
             rows = connection.execute(
                 """SELECT id, status, created_at, finalized_at
-                   FROM datasets ORDER BY rowid DESC LIMIT 100"""
+                   FROM datasets WHERE status != 'discarded'
+                   ORDER BY rowid DESC LIMIT 100"""
             ).fetchall()
         listed = []
         for dataset_id, status, created_at, finalized_at in rows:
@@ -155,14 +202,38 @@ class DatasetStore:
             })
         return listed
 
+    def discard(self, dataset_id):
+        """Soft-delete a dataset so it disappears from workbench lists (PRD §4.5)."""
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            row = connection.execute(
+                "SELECT status FROM datasets WHERE id=?", (dataset_id,),
+            ).fetchone()
+            if row is None:
+                raise LookupError("Dataset unavailable")
+            if row[0] == "discarded":
+                return {"dataset_id": dataset_id, "status": "discarded"}
+            connection.execute(
+                "UPDATE datasets SET status='discarded', diagnostic=? WHERE id=?",
+                ("Discarded by user", dataset_id),
+            )
+        return {"dataset_id": dataset_id, "status": "discarded"}
+
     def _source_summary(self, dataset_id):
         try:
-            source = json.loads((self.workspace / dataset_id / "manifest.json").read_text("utf-8"))["source"]
+            manifest = json.loads((self.workspace / dataset_id / "manifest.json").read_text("utf-8"))
+            source = manifest["source"]
         except (OSError, ValueError, KeyError):
             return {}
         summary = {"source_type": source.get("type")}
         if source.get("type") == "derived":
-            summary["operation"] = source["derivation"]["operation"]
+            derivation = source.get("derivation") or {}
+            summary["operation"] = derivation.get("operation")
+            channels = manifest.get("channels") or []
+            if channels:
+                summary["channel_name"] = channels[0].get("name") or channels[0].get("channel_id")
+            output_name = derivation.get("output_name")
+            if isinstance(output_name, str) and output_name.strip():
+                summary["channel_name"] = output_name.strip()
         elif source.get("type") == "import":
             summary["original_filename"] = source["provenance"].get("original_filename")
         return summary
@@ -223,7 +294,7 @@ class DatasetWriter:
                 "INSERT INTO datasets (id, status, created_at) VALUES (?, 'pending', ?)",
                 (self.dataset_id, created_at),
             )
-        (self.staging / "chunks").mkdir(parents=True)
+        ensure_directory(self.staging / "chunks")
         self.manifest = {
             "schema_version": "1.0", "profile_id": "simulator.uniform.float32.v0",
             "format_version": 0, "dataset_id": self.dataset_id, "project_id": stream.project_id,
@@ -291,7 +362,7 @@ class DatasetWriter:
         sync_directory(self.staging)
         if self.destination.exists():
             raise FileExistsError(self.destination)
-        self.staging.rename(self.destination)
+        replace_path(self.staging, self.destination)
         sync_directory(self.destination.parent)
         with closing(sqlite3.connect(self.store.database)) as connection, connection:
             connection.execute(
@@ -325,7 +396,7 @@ class OfflineDatasetWriter:
             connection.execute(
                 "INSERT INTO datasets (id, status) VALUES (?, 'pending')", (self.dataset_id,),
             )
-        (self.staging / "chunks").mkdir(parents=True)
+        ensure_directory(self.staging / "chunks")
         self.manifest = {
             "schema_version": "1.0", "profile_id": "simulator.uniform.float32.v0",
             "format_version": 0, "dataset_id": self.dataset_id, "project_id": project_id,
@@ -402,7 +473,7 @@ class OfflineDatasetWriter:
         sync_directory(self.staging)
         if self.destination.exists():
             raise FileExistsError(self.destination)
-        self.staging.rename(self.destination)
+        replace_path(self.staging, self.destination)
         sync_directory(self.destination.parent)
         with closing(sqlite3.connect(self.store.database)) as connection, connection:
             connection.execute(

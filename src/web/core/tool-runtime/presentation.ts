@@ -16,8 +16,13 @@ export const PRESENTATION_LABEL: Record<PresentationMode, string> = {
   stack: "上下分图",
   focus: "主图切换",
   grid: "多图组合",
-  metrics: "仅计算指标",
+  metrics: "指标栏",
 };
+
+/** Modes exposed in the graphic inspector (metrics stay in the bottom dock). */
+export function visiblePresentationModes(modes: PresentationMode[]): PresentationMode[] {
+  return modes.filter(mode => mode !== "metrics");
+}
 
 export type ChartLayoutTemplate = "single" | "stack" | "split" | "grid";
 

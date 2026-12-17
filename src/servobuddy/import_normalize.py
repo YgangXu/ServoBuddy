@@ -55,18 +55,41 @@ def evaluate_timebase(time_values_ns: list[int]) -> dict:
     if len(time_values_ns) < 2:
         raise AppError(422, "IMPORT_TIMEBASE_INVALID", "validation", "Need at least two timestamps")
     deltas = []
+    equal_steps = 0
     for previous, current in zip(time_values_ns, time_values_ns[1:]):
-        if current <= previous:
+        if current < previous:
             return {
                 "kind": "invalid",
                 "reason": "non_monotonic",
                 "period_ns": None,
                 "uniform": False,
             }
+        if current == previous:
+            equal_steps += 1
+            continue
         deltas.append(current - previous)
+    if not deltas:
+        return {
+            "kind": "invalid",
+            "reason": "non_monotonic",
+            "period_ns": None,
+            "uniform": False,
+            "equal_steps": equal_steps,
+        }
     period = int(statistics.median(deltas))
     if period < 1:
         return {"kind": "invalid", "reason": "period_lt_1", "period_ns": None, "uniform": False}
+    if equal_steps:
+        # Duplicate stamps (common when source time is ms-rounded) still fail Uniform,
+        # but expose a suggested period so the UI can offer declared-rate rebuild.
+        return {
+            "kind": "invalid",
+            "reason": "non_monotonic",
+            "period_ns": period,
+            "uniform": False,
+            "equal_steps": equal_steps,
+            "suggested_sample_rate_hz": 1e9 / period,
+        }
     tolerance = max(1, int(1e-6 * period))
     for delta in deltas:
         if abs(delta - period) > tolerance:
@@ -76,6 +99,7 @@ def evaluate_timebase(time_values_ns: list[int]) -> dict:
                 "period_ns": period,
                 "uniform": False,
                 "tolerance_ns": tolerance,
+                "suggested_sample_rate_hz": 1e9 / period,
             }
     return {
         "kind": "uniform",
@@ -84,6 +108,33 @@ def evaluate_timebase(time_values_ns: list[int]) -> dict:
         "uniform": True,
         "tolerance_ns": tolerance,
         "t0_ns": time_values_ns[0],
+    }
+
+
+def declared_rate_timebase(sample_count: int, sample_rate_hz: float) -> dict:
+    """Build a uniform relative time axis from an explicit user-declared rate (§7.11.1.3)."""
+    if sample_count < 2:
+        raise AppError(422, "IMPORT_TIMEBASE_INVALID", "validation", "Need at least two timestamps")
+    try:
+        rate = float(sample_rate_hz)
+    except (TypeError, ValueError) as exc:
+        raise AppError(422, "IMPORT_SAMPLE_RATE_INVALID", "validation", "sample_rate_hz must be a number") from exc
+    if not math.isfinite(rate) or rate <= 0:
+        raise AppError(422, "IMPORT_SAMPLE_RATE_INVALID", "validation", "sample_rate_hz must be > 0")
+    period = int(Decimal(1_000_000_000) / Decimal(str(rate)))
+    if period < 1:
+        raise AppError(422, "IMPORT_SAMPLE_RATE_INVALID", "validation", "sample_rate_hz is too high")
+    times = [index * period for index in range(sample_count)]
+    return {
+        "kind": "uniform",
+        "reason": None,
+        "period_ns": period,
+        "uniform": True,
+        "tolerance_ns": 0,
+        "t0_ns": 0,
+        "times_ns": times,
+        "source": "declared_rate",
+        "sample_rate_hz": rate,
     }
 
 
@@ -195,19 +246,6 @@ def build_channel_samples(table_rows, mapping) -> dict:
             if warning:
                 series["warnings"].append(warning)
 
-    if any(t is None for t in times):
-        return {
-            "ok": False,
-            "profile_compatible": False,
-            "timebase": {"kind": "invalid", "reason": "missing_or_decode_time", "uniform": False},
-            "times_ns": times,
-            "channels": channel_series,
-        }
-
-    # Shift relative times so first sample is t0_ns=0 for import_relative default.
-    t0 = times[0]
-    shifted = [t - t0 for t in times]
-    timebase = evaluate_timebase(shifted)
     # Reject columns that are entirely failed.
     for name, series in channel_series.items():
         if all(q in (MISSING, DECODE_ERROR) for q in series["qualities"]):
@@ -215,15 +253,73 @@ def build_channel_samples(table_rows, mapping) -> dict:
                 422, "IMPORT_CHANNEL_ALL_FAILED", "validation",
                 f"Channel '{name}' has no valid samples",
             )
-    return {
-        "ok": timebase["uniform"],
-        "profile_compatible": timebase["uniform"],
-        "timebase": timebase,
-        "times_ns": shifted,
-        "channels": channel_series,
-        "clock_domain": "import_relative",
-        "t0_ns": 0,
-    }
+
+    axis_mode = str(mapping.get("time_axis_mode") or "column")
+    if axis_mode == "declared_rate":
+        # §7.11.1.3: time may come from explicit user-declared sample rate.
+        synthesized = declared_rate_timebase(len(times), mapping.get("sample_rate_hz"))
+        timebase = {key: value for key, value in synthesized.items() if key != "times_ns"}
+        return {
+            "ok": True,
+            "profile_compatible": True,
+            "timebase": timebase,
+            "times_ns": synthesized["times_ns"],
+            "channels": channel_series,
+            "clock_domain": "import_relative",
+            "t0_ns": 0,
+        }
+
+    if any(t is None for t in times):
+        column_result = {
+            "ok": False,
+            "profile_compatible": False,
+            "timebase": {"kind": "invalid", "reason": "missing_or_decode_time", "uniform": False},
+            "times_ns": times,
+            "channels": channel_series,
+        }
+    else:
+        # Shift relative times so first sample is t0_ns=0 for import_relative default.
+        t0 = times[0]
+        shifted = [t - t0 for t in times]
+        timebase = evaluate_timebase(shifted)
+        column_result = {
+            "ok": timebase["uniform"],
+            "profile_compatible": timebase["uniform"],
+            "timebase": timebase,
+            "times_ns": shifted,
+            "channels": channel_series,
+            "clock_domain": "import_relative",
+            "t0_ns": 0,
+        }
+
+    # Wizard / API opt-in: when the time column is uneven but yields a median Δt,
+    # rebuild a uniform axis from that rate (still an explicit sample_rate_hz in the
+    # mapping snapshot — not a row-count guess; §7.11.1.3).
+    if (
+        not column_result["ok"]
+        and mapping.get("auto_declared_rate")
+        and axis_mode == "column"
+    ):
+        suggested = column_result["timebase"].get("suggested_sample_rate_hz")
+        if suggested:
+            synthesized = declared_rate_timebase(len(times), suggested)
+            timebase = {key: value for key, value in synthesized.items() if key != "times_ns"}
+            timebase["rebuilt_from"] = column_result["timebase"].get("reason")
+            return {
+                "ok": True,
+                "profile_compatible": True,
+                "timebase": timebase,
+                "times_ns": synthesized["times_ns"],
+                "channels": channel_series,
+                "clock_domain": "import_relative",
+                "t0_ns": 0,
+                "mapping_override": {
+                    "time_axis_mode": "declared_rate",
+                    "sample_rate_hz": float(suggested),
+                },
+            }
+
+    return column_result
 
 
 def channel_defs_from_mapping(mapping) -> list[dict]:

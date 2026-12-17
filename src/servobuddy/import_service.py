@@ -10,6 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
+from .dataset import ensure_directory
 from .dataset_export import mapping_from_sidecar
 from .errors import AppError
 from .import_adapters import probe_file, read_table
@@ -26,7 +27,7 @@ class ImportService:
         self.project_id = project_id
         self.workspace = Path(store.workspace)
         self.imports_root = self.workspace / "imports"
-        self.imports_root.mkdir(parents=True, exist_ok=True)
+        ensure_directory(self.imports_root)
         self.database = self.workspace / "imports.sqlite"
         self.tasks = tasks
         self._prepare()
@@ -69,7 +70,7 @@ class ImportService:
         digest = hashlib.sha256(content).hexdigest()
         relative = f"{source_id}/{filename}"
         target = self._contained(relative)
-        target.parent.mkdir(parents=True, exist_ok=True)
+        ensure_directory(target.parent)
         with target.open("xb") as file:
             file.write(content)
         from .dataset import utc_now
@@ -171,18 +172,31 @@ class ImportService:
             },
             "ok_for_dataset": normalized["ok"],
         }
+        override = normalized.get("mapping_override")
+        if override:
+            report["mapping_override"] = override
+            report["suggested_sample_rate_hz"] = override.get("sample_rate_hz")
         if not normalized["ok"]:
             report["import_asset"] = {
                 "status": "profile_incompatible",
                 "analysis_not_ready": True,
                 "reason": normalized["timebase"].get("reason"),
             }
+            suggested = normalized["timebase"].get("suggested_sample_rate_hz")
+            if suggested:
+                report["suggested_sample_rate_hz"] = suggested
         return report
 
     def commit(self, source_id: str, mapping: dict, idempotency_key: str) -> dict:
         if self.tasks is None:
             raise AppError(500, "IMPORT_TASK_UNAVAILABLE", "internal", "Task engine is not configured")
         report = self.validate(source_id, mapping)
+        # Persist the rate rebuild that made the Dataset valid (idempotent snapshot).
+        effective_mapping = dict(mapping)
+        override = report.get("mapping_override")
+        if override:
+            effective_mapping.update(override)
+            effective_mapping.pop("auto_declared_rate", None)
         source = self._source(source_id)
         probe = self._probe_json(source_id)
         snapshot = {
@@ -190,7 +204,7 @@ class ImportService:
             "content_sha256": source["content_sha256"],
             "filename": source["filename"],
             "relative_path": source["relative_path"],
-            "mapping": mapping,
+            "mapping": effective_mapping,
             "adapter_name": probe["adapter_name"],
             "adapter_version": probe["adapter_version"],
             "validation": {
@@ -199,7 +213,7 @@ class ImportService:
                 "ok_for_dataset": report["ok_for_dataset"],
             },
         }
-        request = {"source_id": source_id, "mapping": mapping}
+        request = {"source_id": source_id, "mapping": effective_mapping}
         acceptance = self.tasks.create(
             task_type="dataset.import",
             snapshot=snapshot,
@@ -213,7 +227,7 @@ class ImportService:
                 """INSERT INTO import_jobs
                    (job_id, source_id, status, mapping_json, report_json, dataset_id, task_id, created_at)
                    VALUES (?, ?, ?, ?, ?, NULL, ?, ?)""",
-                (str(uuid4()), source_id, "queued", json.dumps(mapping), json.dumps(report),
+                (str(uuid4()), source_id, "queued", json.dumps(effective_mapping), json.dumps(report),
                  acceptance["task_id"], utc_now()),
             )
         return acceptance
@@ -241,7 +255,7 @@ class ImportService:
         }
         if not normalized["ok"]:
             asset_dir = self.imports_root / source_id / "asset"
-            asset_dir.mkdir(parents=True, exist_ok=True)
+            ensure_directory(asset_dir)
             report_path = asset_dir / "import_report.json"
             report.update({
                 "status": "profile_incompatible",
@@ -334,22 +348,51 @@ class ImportService:
         return target
 
 
+_TIME_NAME_EXACT = {"t", "time", "timestamp", "times", "sec", "seconds", "时间", "时间戳", "时刻"}
+_TIME_NAME_PARTS = ("time", "timestamp", "时间", "时间戳", "时刻")
+_INDEX_NAME_EXACT = {"n", "idx", "index", "sample", "samples", "序号", "索引", "行号"}
+
+
+def _column_token(name: str) -> str:
+    base = str(name).strip().lower().split("(", 1)[0].strip()
+    return "".join(ch for ch in base if ch.isalnum() or "\u4e00" <= ch <= "\u9fff")
+
+
+def _looks_like_time_column(name: str) -> bool:
+    token = _column_token(name)
+    if not token:
+        return False
+    if token in _TIME_NAME_EXACT:
+        return True
+    return any(part in token for part in _TIME_NAME_PARTS)
+
+
+def _looks_like_index_column(name: str) -> bool:
+    return _column_token(name) in _INDEX_NAME_EXACT
+
+
 def _default_mapping(probe: dict) -> dict:
     columns = probe.get("suggested_columns") or []
     if len(columns) < 2:
         raise AppError(422, "IMPORT_MAPPING_INVALID", "validation", "Need time and at least one channel")
     header_row = probe.get("header_row_suggestion")
+    time_column = 0
+    for item in columns:
+        if _looks_like_time_column(item.get("name", "")):
+            time_column = int(item["index"])
+            break
     return {
         "header_row": header_row,
         "data_start_row": (header_row + 1) if header_row is not None else 0,
         "delimiter": probe.get("delimiter"),
         "sheet": probe.get("sheet_suggestion"),
-        "time_column": 0,
+        "time_column": time_column,
         "time_unit": "s",
         "time_mode": "relative",
         "channels": [
             {"column": item["index"], "name": item["name"], "unit": "1"}
-            for item in columns[1:]
+            for item in columns
+            if int(item["index"]) != time_column and not _looks_like_index_column(item.get("name", ""))
         ],
     }
 

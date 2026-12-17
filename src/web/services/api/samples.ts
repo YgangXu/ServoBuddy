@@ -23,6 +23,8 @@ export interface DisplayFrame {
 export interface WaveformSeries {
   color: string;
   name?: string;
+  /** Stable id for channel↔curve linkage (observe charts). */
+  channelId?: string;
   points: EnvelopePoint[];
 }
 

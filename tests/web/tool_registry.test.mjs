@@ -65,6 +65,15 @@ test("filter defaults to stack presentation and creates derived signal", () => {
   assert.match(catalogSource, /createDerivedSignal: true/);
 });
 
+test("transform tools expose form fields instead of JSON blobs", () => {
+  assert.match(catalogSource, /function transformParameterFields/);
+  assert.match(catalogSource, /label: "截止频率"/);
+  assert.match(catalogSource, /label: "滤波器族"/);
+  assert.match(catalogSource, /collectTransformParameters/);
+  assert.doesNotMatch(catalogSource, /label: "运算参数"/);
+  assert.doesNotMatch(catalogSource, /type: "json"/);
+});
+
 test("presentation compatibility helper exists for overlay/stack/focus/grid/metrics", () => {
   for (const mode of ["overlay", "stack", "focus", "grid", "metrics"]) {
     assert.match(presentationSource, new RegExp(`"${mode}"`));
@@ -114,18 +123,86 @@ test("FFT schema marks advanced and conditional Welch fields", () => {
     path.join(root, "src/web/core/tool-runtime/ParameterForm.tsx"),
     "utf8",
   );
-  const inspector = readFileSync(
-    path.join(root, "src/web/features/analysis/ContextInspector.tsx"),
+  const paramsPane = readFileSync(
+    path.join(root, "src/web/features/analysis/inspector/ParamsPane.tsx"),
     "utf8",
   );
   assert.match(catalog, /key: "peak_count"[\s\S]*?advanced: true/);
   assert.match(catalog, /key: "segment_length"[\s\S]*?when: \{field: "method", equals: "welch"\}/);
   assert.match(form, /schemaHasAdvanced/);
   assert.match(form, /aria-label="算法参数表单"/);
-  assert.match(inspector, /展开高级参数/);
-  assert.match(inspector, /validateClient/);
-  assert.match(inspector, /context === "data"/);
-  assert.match(inspector, /context === "chart"/);
+  assert.match(paramsPane, /展开高级参数/);
+  assert.match(paramsPane, /validateClient/);
+});
+
+test("Context-driven model separates selection, activation, and display", () => {
+  const model = readFileSync(
+    path.join(root, "src/web/core/workspace/inspectorModel.ts"),
+    "utf8",
+  );
+  const shell = readFileSync(
+    path.join(root, "src/web/features/analysis/ContextInspector.tsx"),
+    "utf8",
+  );
+  const store = readFileSync(
+    path.join(root, "src/web/core/workspace/store.ts"),
+    "utf8",
+  );
+  const workbench = readFileSync(
+    path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
+    "utf8",
+  );
+  assert.match(model, /export function resolveActivation/);
+  assert.match(model, /export function resolveResourceSelection/);
+  assert.match(model, /export function resolveChannelSelection/);
+  assert.match(model, /export function buildProvenanceChain/);
+  assert.match(model, /Selection/);
+  assert.match(model, /Activation/);
+  assert.match(model, /Display/);
+  assert.match(model, /INSPECTOR_PANES/);
+  assert.match(shell, /属性检查器/);
+  assert.match(shell, /ParamsPane/);
+  assert.match(shell, /ChartPane/);
+  assert.match(shell, /SourcePane/);
+  assert.match(store, /from "\.\/inspectorModel"/);
+  assert.match(store, /resolveActivation/);
+  assert.match(workbench, /openOrFocusDatasetTab/);
+  assert.match(workbench, /do not force-close result chart tabs|do not steal display|Already inspecting this dataset/);
+
+  // Pure activation routing — keep in sync with inspectorModel.ts
+  function resolveActivation(context) {
+    switch (context) {
+      case "tool":
+        return {inspectorPane: "params", bottomTab: "metrics"};
+      case "chart":
+        return {inspectorPane: "chart", bottomTab: "metrics"};
+      case "derived":
+        return {inspectorPane: "source", bottomTab: "data"};
+      case "result":
+        return {inspectorPane: "source", bottomTab: "metrics"};
+      default:
+        return {inspectorPane: "source", bottomTab: "data"};
+    }
+  }
+  function resolveResourceSelection({kind, toolId}) {
+    if (kind === "derived_signal") return "derived";
+    if (kind === "analysis_result") return "result";
+    return toolId ? "tool" : "data";
+  }
+  function resolveChannelSelection({isDerived, toolId}) {
+    if (isDerived) return "derived";
+    return toolId ? "tool" : "data";
+  }
+  assert.equal(resolveActivation("tool").inspectorPane, "params");
+  assert.equal(resolveActivation("chart").inspectorPane, "chart");
+  assert.equal(resolveActivation("derived").inspectorPane, "source");
+  assert.equal(resolveActivation("derived").bottomTab, "data");
+  assert.equal(resolveActivation("result").bottomTab, "metrics");
+  assert.equal(resolveResourceSelection({kind: "derived_signal"}), "derived");
+  assert.equal(resolveResourceSelection({kind: "dataset", toolId: "analysis.fft"}), "tool");
+  assert.equal(resolveResourceSelection({kind: "dataset"}), "data");
+  assert.equal(resolveChannelSelection({isDerived: false, toolId: "analysis.fft"}), "tool");
+  assert.equal(resolveChannelSelection({isDerived: true}), "derived");
 });
 
 test("favorite and recent helper contracts exist", () => {
@@ -181,12 +258,18 @@ test("React workbench mounts layout splitters", () => {
   assert.match(css, /grid-area: vnav/);
 });
 
-test("Chart Workspace exposes layout templates and panel ops", () => {
+test("Chart Workspace exposes panel ops; layout lives in graphic inspector", () => {
   const chart = readFileSync(
     path.join(root, "src/web/features/analysis/ChartWorkspace.tsx"),
     "utf8",
   );
-  assert.match(chart, /aria-label="布局模板"/);
+  const pane = readFileSync(
+    path.join(root, "src/web/features/analysis/inspector/ChartPane.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(chart, /aria-label="布局模板"/);
+  assert.doesNotMatch(chart, /适应窗口/);
+  assert.match(chart, /fitViewToken/);
   assert.match(chart, /最大化/);
   assert.match(chart, /复制面板/);
   assert.match(chart, /关闭面板（不删除数据）/);
@@ -198,6 +281,11 @@ test("Chart Workspace exposes layout templates and panel ops", () => {
   assert.match(chart, /PanelMoreMenu/);
   assert.match(chart, /另有/);
   assert.match(chart, /切换布局以显示全部/);
+  assert.match(pane, /画布布局/);
+  assert.match(pane, /适应窗口/);
+  assert.match(pane, /requestFitView/);
+  assert.match(pane, /new Set/);
+  assert.doesNotMatch(pane, /也可在画布工具条/);
 });
 
 test("Workbench layout supports foldable docks and canvas-first clamps", () => {
@@ -222,6 +310,33 @@ test("Workbench layout supports foldable docks and canvas-first clamps", () => {
   assert.match(css, /insp-collapsed/);
   assert.match(css, /dock-collapsed/);
   assert.match(css, /minmax\(420px, 1fr\)/);
+});
+
+test("Bottom dock drops summary chips and 分析结果; metrics use chip-like values", () => {
+  const inspector = readFileSync(
+    path.join(root, "src/web/features/analysis/ResultInspector.tsx"),
+    "utf8",
+  );
+  const store = readFileSync(
+    path.join(root, "src/web/core/workspace/store.ts"),
+    "utf8",
+  );
+  const css = readFileSync(
+    path.join(root, "src/web/features/analysis/analysis.css"),
+    "utf8",
+  );
+  const imports = readFileSync(
+    path.join(root, "src/web/services/api/imports.ts"),
+    "utf8",
+  );
+  assert.doesNotMatch(inspector, /\["results", "分析结果"\]/);
+  assert.doesNotMatch(inspector, /dock-summary/);
+  assert.match(inspector, /\["metrics", "关键指标"\]/);
+  assert.match(inspector, /metric-value/);
+  assert.match(store, /"metrics" \| "data" \| "messages"/);
+  assert.match(css, /\.result-body td\.metric-value/);
+  assert.match(imports, /64 \* 1024 \* 1024/);
+  assert.doesNotMatch(imports, /1_800_000/);
 });
 
 test("panelOrder helpers reorder and move ids", () => {
@@ -308,7 +423,10 @@ test("workspace history supports undo and redo of view snapshots", () => {
 test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
   const source = readFileSync(path.join(root, "src/web/core/workspace/chartTabs.ts"), "utf8");
   assert.match(source, /LIVE_CHART_TAB_ID/);
+  assert.match(source, /数据观察/);
   assert.match(source, /openOrFocusChartTab/);
+  assert.match(source, /openOrFocusDatasetTab/);
+  assert.match(source, /CanvasViewState/);
   assert.match(source, /closeChartTab/);
   assert.match(source, /resultId === next\.resultId/);
   assert.match(source, /tabId === LIVE_CHART_TAB_ID/);
@@ -319,22 +437,152 @@ test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
     const tab = {id: `result:${next.resultId}`, kind: "result", label: next.label, resultId: next.resultId};
     return {tabs: [...tabs, tab], activeChartTabId: tab.id};
   }
+  function openDataset(tabs, next) {
+    const existing = tabs.find(t => t.kind === "dataset" && t.datasetId === next.datasetId);
+    if (existing) return {tabs, activeChartTabId: existing.id};
+    const tab = {id: `dataset:${next.datasetId}`, kind: "dataset", label: next.label, datasetId: next.datasetId};
+    return {tabs: [...tabs.filter(t => t.id !== "live"), tab], activeChartTabId: tab.id};
+  }
   function closeTab(tabs, active, tabId) {
     if (tabId === "live") return {tabs, activeChartTabId: active};
     const next = tabs.filter(t => t.id !== tabId);
     return {
-      tabs: next.length ? next : [{id: "live", kind: "live", label: "实时波形"}],
-      activeChartTabId: active === tabId ? "live" : active,
+      tabs: next.length ? next : [{id: "live", kind: "live", label: "数据观察"}],
+      activeChartTabId: active === tabId ? (next[0]?.id || "live") : active,
     };
   }
-  const live = [{id: "live", kind: "live", label: "实时波形"}];
-  const first = openOrFocus(live, {resultId: "r1", label: "fft"});
+  const live = [{id: "live", kind: "live", label: "数据观察"}];
+  const dataset = openDataset(live, {datasetId: "d1", label: "81307"});
+  assert.equal(dataset.tabs.some(t => t.id === "live"), false);
+  assert.equal(dataset.tabs[0].kind, "dataset");
+  const first = openOrFocus(dataset.tabs, {resultId: "r1", label: "fft"});
   const again = openOrFocus(first.tabs, {resultId: "r1", label: "fft"});
   assert.equal(again.tabs.length, 2);
   assert.equal(again.activeChartTabId, first.activeChartTabId);
   const closed = closeTab(again.tabs, again.activeChartTabId, again.activeChartTabId);
-  assert.equal(closed.tabs.some(t => t.id === "live"), true);
+  assert.equal(closed.tabs.some(t => t.kind === "dataset"), true);
   assert.equal(closeTab(closed.tabs, "live", "live").tabs.length, closed.tabs.length);
+});
+
+test("Four-layer data model links derived processing to analysis lineage", () => {
+  const layers = readFileSync(
+    path.join(root, "src/web/core/workspace/dataLayers.ts"),
+    "utf8",
+  );
+  const sourcePane = readFileSync(
+    path.join(root, "src/web/features/analysis/inspector/SourcePane.tsx"),
+    "utf8",
+  );
+  const workbench = readFileSync(
+    path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
+    "utf8",
+  );
+  assert.match(layers, /L1 Dataset/);
+  assert.match(layers, /L2 Derived/);
+  assert.match(layers, /L3 Analysis/);
+  assert.match(layers, /export function analysisLineage/);
+  assert.match(layers, /export function derivedLineage/);
+  assert.match(sourcePane, /analysisLineage/);
+  assert.match(sourcePane, /derivedLineage/);
+  assert.match(workbench, /派生数据已生成/);
+  assert.match(workbench, /createDerivedSignal/);
+
+  function isDerivedInspection(source) {
+    return source?.type === "derived";
+  }
+  function analysisLineage({inputSource, inputSummary, analysisType, resultCharts = []}) {
+    const nodes = [];
+    if (isDerivedInspection(inputSource)) {
+      nodes.push({title: "处理", detail: "derived"});
+    } else {
+      nodes.push({title: "分析输入", detail: inputSummary});
+    }
+    nodes.push({title: analysisType, detail: inputSummary});
+    if (resultCharts.length) nodes.push({title: "结果组图表", detail: resultCharts.join(" · ")});
+    return nodes;
+  }
+  const bodeOnFiltered = analysisLineage({
+    inputSource: {type: "derived", derivation: {operation: "filter"}},
+    inputSummary: "输入=command_filtered · 输出=speed_filtered",
+    analysisType: "Bode",
+    resultCharts: ["幅频响应", "相频响应"],
+  });
+  assert.equal(bodeOnFiltered.length, 3);
+  assert.equal(bodeOnFiltered[0].title, "处理");
+  assert.equal(bodeOnFiltered[2].detail, "幅频响应 · 相频响应");
+});
+
+test("Analysis result groups keep observe and analysis canvases separate", () => {
+  const source = readFileSync(
+    path.join(root, "src/web/core/workspace/analysisGroups.ts"),
+    "utf8",
+  );
+  const workbench = readFileSync(
+    path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
+    "utf8",
+  );
+  assert.match(source, /export function panelsForActiveGroup/);
+  assert.match(source, /export function defaultGroupLayout/);
+  assert.match(source, /export function resultGroupLabel/);
+  assert.match(source, /linked-stack/);
+  assert.match(source, /Single-input tools/);
+  assert.match(source, /BINARY_OPS/);
+  assert.match(workbench, /panelsForActiveGroup/);
+  assert.match(workbench, /resultGroupLabel/);
+  assert.doesNotMatch(workbench, /composeWorkbenchPanels/);
+  const params = readFileSync(
+    path.join(root, "src/web/features/analysis/inspector/ParamsPane.tsx"),
+    "utf8",
+  );
+  assert.match(params, /将对「\$\{targetName\}」做/);
+  assert.match(params, /处理通道/);
+
+  function panelsForActiveGroup({kind, observePanels, resultPanels, processPanels = [], analysisType}) {
+    if (kind === "live") return observePanels;
+    const process = ["transform", "compare"].includes(analysisType || "") ? processPanels : [];
+    if (process.length && resultPanels.length) return [...process, ...resultPanels];
+    if (resultPanels.length) return resultPanels;
+    return process;
+  }
+  function defaultGroupLayout(analysisType, view) {
+    if (analysisType === "response") return view === "nyquist" ? "single" : "linked-stack";
+    if (analysisType === "fft") return "linked-stack";
+    return "single";
+  }
+  function resultGroupLabel({analysisType, channelNames = [], view}) {
+    if (analysisType === "response" && view !== "nyquist" && channelNames.length >= 2) {
+      return `Bode · ${channelNames[0]}→${channelNames[1]}`;
+    }
+    if (analysisType === "fft" && channelNames[0]) return `FFT · ${channelNames[0]}`;
+    return analysisType;
+  }
+  assert.deepEqual(
+    panelsForActiveGroup({
+      kind: "live",
+      observePanels: ["time"],
+      resultPanels: ["fft"],
+    }),
+    ["time"],
+  );
+  assert.deepEqual(
+    panelsForActiveGroup({
+      kind: "result",
+      observePanels: ["time"],
+      resultPanels: ["mag", "phase"],
+      analysisType: "fft",
+    }),
+    ["mag", "phase"],
+  );
+  assert.equal(defaultGroupLayout("response"), "linked-stack");
+  assert.equal(defaultGroupLayout("fft"), "linked-stack");
+  assert.equal(
+    resultGroupLabel({analysisType: "fft", channelNames: ["current_A"]}),
+    "FFT · current_A",
+  );
+  assert.equal(
+    resultGroupLabel({analysisType: "response", channelNames: ["cmd", "speed"]}),
+    "Bode · cmd→speed",
+  );
 });
 
 test("React workbench entry and package scripts exist", () => {
@@ -351,14 +599,22 @@ test("Tool Library is category dropdowns only", () => {
     "utf8",
   );
   const css = readFileSync(path.join(root, "src/web/features/analysis/analysis.css"), "utf8");
+  const store = readFileSync(
+    path.join(root, "src/web/core/workspace/store.ts"),
+    "utf8",
+  );
   assert.match(source, /aria-label="工具分类"/);
   assert.match(source, /CategoryMenu/);
   assert.match(source, /role="menu"/);
   assert.doesNotMatch(source, /搜索分析工具/);
   assert.doesNotMatch(source, /常用工具/);
   assert.doesNotMatch(source, /最近使用/);
+  assert.doesNotMatch(source, /has-selection/);
   assert.match(css, /\.tool-menu-row/);
   assert.doesNotMatch(css, /\.tool-library-rails/);
+  assert.doesNotMatch(css, /has-selection/);
+  assert.match(store, /toolId: ""/);
+  assert.doesNotMatch(store, /toolId: "analysis\.statistics"/);
 });
 
 test("classic analysis page assets are removed and Task Center opens workbench", () => {

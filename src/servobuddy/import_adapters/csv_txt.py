@@ -24,29 +24,43 @@ def _decode(raw: bytes) -> tuple[str, str]:
     return raw.decode("utf-8", errors="replace"), "utf-8-replace"
 
 
-def _sniff_delimiter(sample: str) -> str:
-    try:
-        dialect = csv.Sniffer().sniff(sample, delimiters="".join(_DELIMITERS))
-        if dialect.delimiter in _DELIMITERS:
-            return dialect.delimiter
-    except csv.Error:
-        pass
+def _sniff_delimiter(sample: str, *, filename: str = "") -> str:
+    if filename.endswith(".tsv"):
+        return "\t"
     counts = Counter()
     for line in sample.splitlines()[:20]:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         for delimiter in _DELIMITERS:
             counts[delimiter] += line.count(delimiter)
+    # Prefer tab when the sample looks like TSV (common for instrument .txt exports).
+    if counts.get("\t", 0) and counts["\t"] >= counts.get(",", 0) and counts["\t"] >= counts.get(";", 0):
+        return "\t"
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters="".join(_DELIMITERS))
+        if dialect.delimiter in _DELIMITERS:
+            return dialect.delimiter
+    except csv.Error:
+        pass
     if counts:
         return counts.most_common(1)[0][0]
     return ","
+
+
+def _trim_trailing_empty(row: list[str]) -> list[str]:
+    """Drop trailing empty cells from ragged instrument exports (header ends with tab)."""
+    end = len(row)
+    while end > 0 and not str(row[end - 1]).strip():
+        end -= 1
+    return row[:end] if end else row
 
 
 def probe_csv_txt(raw: bytes, *, filename: str = "table.csv") -> dict:
     if len(raw) > 64 * 1024 * 1024:
         raise ValueError("CSV/TXT exceeds 64 MiB import limit")
     text, encoding = _decode(raw[:MAX_PROBE_BYTES] if len(raw) > MAX_PROBE_BYTES else raw)
-    delimiter = "\t" if filename.endswith(".tsv") else _sniff_delimiter(text)
+    lower_name = filename.lower()
+    delimiter = _sniff_delimiter(text, filename=lower_name)
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)
     rows = []
     for row in reader:
@@ -59,7 +73,10 @@ def probe_csv_txt(raw: bytes, *, filename: str = "table.csv") -> dict:
             break
     if not rows:
         raise ValueError("CSV/TXT has no data rows")
-    header_candidate = rows[0]
+    # Instrument .txt headers often end with a trailing delimiter; keep data-row
+    # empty cells (MISSING) intact and only trim the header width.
+    header_candidate = _trim_trailing_empty(rows[0])
+    rows[0] = header_candidate
 
     def _numeric(cell: str) -> bool:
         try:

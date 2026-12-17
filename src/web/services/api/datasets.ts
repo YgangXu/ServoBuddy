@@ -6,6 +6,7 @@ export interface DatasetSummary {
   label?: string;
   source_type?: string;
   operation?: string;
+  channel_name?: string;
   original_filename?: string;
   created_at?: string;
   finalized_at?: string;
@@ -80,4 +81,16 @@ export async function createAnalysisWorkflow(
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   return runAcceptedTask(`/api/v1/projects/${projectId}/analysis-workflows`, body);
+}
+
+export async function discardAnalysisRun(
+  analysisRunId: string,
+): Promise<{analysis_run_id: string; status: string; discarded_datasets?: string[]}> {
+  return apiRequest(`/api/v1/analysis-runs/${analysisRunId}`, {method: "DELETE"});
+}
+
+export async function discardDataset(
+  datasetId: string,
+): Promise<{dataset_id: string; status: string}> {
+  return apiRequest(`/api/v1/datasets/${datasetId}`, {method: "DELETE"});
 }

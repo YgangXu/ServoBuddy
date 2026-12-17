@@ -13,7 +13,7 @@ from .errors import AppError
 from .import_service import ImportService
 from .report import render_analysis_report
 from .signal_analysis import MAX_FFT, MAX_SAMPLES, VERSION, AnalysisError
-from .dataset import _dataset_label
+from .dataset import _dataset_label, utc_now
 from .task_engine import TaskEngine
 
 # Compatibility alias used by existing tests and HTTP layer.
@@ -194,6 +194,8 @@ class AnalysisJobs:
         for task in self.tasks.list_tasks(task_types=(
             *ANALYSIS_TASK_TYPES, "artifact.create_report", "dataset.import", "dataset.export",
         )):
+            if task["status"] == "discarded":
+                continue
             tool = task["task_type"].rsplit(".", 1)[-1]
             if task["task_type"] == "artifact.create_report":
                 tool = "report"
@@ -205,6 +207,67 @@ class AnalysisJobs:
                 "dataset_ids": [ref["id"] for ref in task["input_refs"] if ref["type"] == "dataset"],
             })
         return listed
+
+    def discard_run(self, analysis_run_id):
+        """Soft-delete a finished analysis run and cascade to its derived dataset output."""
+        with self.tasks.connection() as connection:
+            found = connection.execute(
+                """SELECT * FROM tasks WHERE analysis_run_id=? AND project_id=?""",
+                (analysis_run_id, self.project_id),
+            ).fetchone()
+            row = dict(found) if found else None
+        if row is None:
+            raise LookupError("Analysis run unavailable")
+        if row["status"] == "discarded":
+            return {
+                "analysis_run_id": analysis_run_id, "status": "discarded",
+                "discarded_datasets": [],
+            }
+        if row["status"] not in ("succeeded", "failed", "cancelled"):
+            raise AppError(
+                409, "RUN_NOT_DISCARDABLE", "conflict",
+                "Only finished analysis runs can be discarded",
+            )
+        if row["task_type"] not in ANALYSIS_TASK_TYPES:
+            raise AppError(
+                422, "REQUEST_REJECTED", "validation",
+                "Only analysis runs can be discarded from history",
+            )
+
+        discarded_datasets = []
+        artifact_id = row.get("artifact_id")
+        if artifact_id:
+            try:
+                payload, _media = self.artifacts.read_content(artifact_id)
+                content = json.loads(payload.decode("utf-8"))
+                derived = (content.get("metrics") or {}).get("derived") or {}
+                dataset_id = derived.get("dataset_id")
+                if isinstance(dataset_id, str) and dataset_id:
+                    discarded_datasets.append(dataset_id)
+            except (LookupError, AppError, ValueError, TypeError, json.JSONDecodeError, UnicodeDecodeError):
+                pass
+            try:
+                self.artifacts.archive(artifact_id)
+            except LookupError:
+                pass
+
+        for dataset_id in discarded_datasets:
+            try:
+                self.workbench.store.discard(dataset_id)
+            except LookupError:
+                pass
+
+        with self.tasks.connection() as connection, connection:
+            connection.execute(
+                """UPDATE tasks SET status='discarded', finished_at=COALESCE(finished_at, ?)
+                   WHERE task_id=? AND project_id=?""",
+                (utc_now(), row["task_id"], self.project_id),
+            )
+        return {
+            "analysis_run_id": analysis_run_id,
+            "status": "discarded",
+            "discarded_datasets": discarded_datasets,
+        }
 
     def get_artifact(self, artifact_id):
         return self.artifacts.get(artifact_id)
@@ -263,10 +326,18 @@ class AnalysisJobs:
             self.tasks.fail(
                 task["task_id"], attempt, token, code="TASK_INPUT_INVALID", message=str(exc),
             )
-        except Exception:
+        except Exception as exc:
+            # Keep import/export failures distinct from analysis so the toolbar does not
+            # show “低通滤波 · ANALYSIS_FAILED” after a bad dataset.import.
+            task_type = str(task.get("task_type") or "")
+            if task_type.startswith("dataset.import"):
+                code, message = "IMPORT_FAILED", f"Import failed: {exc}"
+            elif task_type.startswith("dataset.export"):
+                code, message = "EXPORT_FAILED", f"Export failed: {exc}"
+            else:
+                code, message = "ANALYSIS_FAILED", f"Analysis failed: {exc}"
             self.tasks.fail(
-                task["task_id"], attempt, token, code="ANALYSIS_FAILED", message="Analysis failed",
-                retryable=True,
+                task["task_id"], attempt, token, code=code, message=message, retryable=True,
             )
         return True
 

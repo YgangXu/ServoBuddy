@@ -17,6 +17,7 @@ from . import outbox
 from .analysis_job import JobError
 from .display import MAX_MESSAGE_BYTES
 from .errors import AppError
+from .dataset import default_workspace_path
 from .monitor_application import MonitorApplication
 from .signal_analysis import AnalysisError
 
@@ -242,6 +243,17 @@ class Handler(BaseHTTPRequestHandler):
         app = server.app
         project = f"/api/v1/projects/{app.project_id}"
         source = f"/api/v1/datasources/{app.source.id}"
+        if self.command == "DELETE":
+            if match := re.fullmatch(rf"/api/v1/analysis-runs/({DATASET_ID})", path):
+                result = app.jobs.discard_run(match[1])
+                self.respond(200, result)
+                return
+            if match := re.fullmatch(rf"/api/v1/datasets/({DATASET_ID})", path):
+                result = app.store.discard(match[1])
+                self.respond(200, result)
+                return
+            self.error(404, "NOT_FOUND", "not_found", "Resource unavailable")
+            return
         if get:
             if path == "/api/v1/events/stream":
                 self.stream_events(session)
@@ -326,8 +338,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise LookupError("Resource unavailable")
         else:
             import_source_path = f"{project}/imports/sources"
+            # Import registers raw bytes as base64 JSON; allow up to ~64 MiB decoded
+            # (~89 MiB base64) plus a small JSON wrapper.
             large = path in (import_source_path,)
-            body = self.body(max_bytes=2_500_000 if large else 16384)
+            body = self.body(max_bytes=96 * 1024 * 1024 if large else 16384)
             if path == "/api/v1/events/tickets":
                 project_id = body.get("project_id") or app.project_id
                 self.respond(200, server.issue_ticket(session, project_id))
@@ -526,7 +540,9 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.settimeout(5)
         try:
             self.dispatch()
-        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
+            # Windows often raises ConnectionAbortedError (WinError 10053) when the
+            # browser cancels a fetch; do not try to write another error response.
             pass
         except PermissionError:
             self.error(401, "INVALID_SESSION", "authentication", "Session missing or expired")
@@ -539,20 +555,29 @@ class Handler(BaseHTTPRequestHandler):
                        "conflict" if exc.code == "ANALYSIS_BUSY" else "validation", str(exc))
         except ValueError as exc:
             self.error(422, "REQUEST_REJECTED", "validation", str(exc))
-        except OSError:
+        except OSError as exc:
+            if isinstance(exc, ConnectionError):
+                return
             self.error(503, "STORAGE_UNAVAILABLE", "internal", "Storage operation failed")
 
     do_GET = handle_api
     do_POST = handle_api
+    do_DELETE = handle_api
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workspace", default=".workspace/servobuddy")
+    parser.add_argument(
+        "--workspace",
+        default=str(default_workspace_path()),
+        help="Workspace directory (Windows default: %%LOCALAPPDATA%%\\ServoBuddy\\workspace)",
+    )
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
-    with Server(args.port, args.workspace) as server:
+    workspace = Path(args.workspace).expanduser().resolve()
+    with Server(args.port, workspace) as server:
         print(f"ServoBuddy Monitor: {server.origin}", flush=True)
+        print(f"Workspace: {workspace}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
