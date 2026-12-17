@@ -17,5 +17,5 @@
       "@/*": ["src/web/*"]
     }
   },
-  "include": ["src/web/app", "src/web/core", "src/web/features", "src/web/services", "src/web/shared", "src/web/vite-env.d.ts", "src/web/waveform.d.ts"]
+  "include": ["src/web/app", "src/web/browser", "src/web/core", "src/web/features", "src/web/services", "src/web/shared", "src/web/vite-env.d.ts", "src/web/waveform.d.ts"]
 }

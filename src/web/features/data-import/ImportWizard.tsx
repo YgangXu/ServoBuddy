@@ -166,11 +166,11 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
     return effective;
   };
 
-  const validateMapping = async (mapping: ImportMapping) => {
-    if (!projectId || !source) throw new Error("请先上传并探测文件");
-    const mapped = await mapImportSource(projectId, source.source_id, mapping);
+  const validateMapping = async (mapping: ImportMapping, sourceId = source?.source_id) => {
+    if (!projectId || !sourceId) throw new Error("请先上传并探测文件");
+    const mapped = await mapImportSource(projectId, sourceId, mapping);
     setPreviewRows(mapped.preview_rows || []);
-    const result = await validateImportSource(projectId, source.source_id, mapping);
+    const result = await validateImportSource(projectId, sourceId, mapping);
     return applyValidateResult(mapping, result);
   };
 
@@ -219,7 +219,7 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
     };
     delete mapping.sample_rate_hz;
     setSource(registered);
-    await validateMapping(mapping);
+    await validateMapping(mapping, registered.source_id);
   });
 
   const validate = () => run(async () => {

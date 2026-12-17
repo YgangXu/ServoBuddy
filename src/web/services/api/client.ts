@@ -31,7 +31,8 @@ export async function apiRequest<T>(
   options: {method?: string; body?: unknown; headers?: Record<string, string>} = {},
 ): Promise<T> {
   if (isPublishedPreview()) {
-    throw new ApiError("网上查看页不能导入或运行分析", 403);
+    const {browserApi} = await import("@/browser/session");
+    return browserApi(path, options) as Promise<T>;
   }
   const headers: Record<string, string> = {...options.headers};
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
@@ -74,11 +75,17 @@ export async function waitForTask(taskId: string, timeoutMs = 60000): Promise<Re
   throw new Error("任务未在时限内完成");
 }
 
+function requestId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export async function runAcceptedTask(path: string, body: unknown): Promise<Record<string, unknown>> {
   const accepted = await apiRequest<{task_id: string}>(path, {
     method: "POST",
     body,
-    headers: {"Idempotency-Key": crypto.randomUUID()},
+    headers: {"Idempotency-Key": requestId()},
   });
   const task = await waitForTask(accepted.task_id);
   if (task.status !== "succeeded") {
