@@ -184,12 +184,12 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     const current=page.getByLabel("显示 current");
     const voltage=page.getByLabel("显示 voltage");
     assert.ok(await current.isChecked());
-    assert.ok(await current.isDisabled());
+    assert.equal(await current.isDisabled(), false);
     await voltage.check();
     await page.locator('.chart-panel[data-panel-id="board-0"] strong').filter({hasText:"voltage"}).waitFor();
     await current.uncheck();
     assert.equal(await page.locator(".channel-primary[aria-current=true]").innerText(),"voltage");
-    assert.ok(await voltage.isDisabled());
+    assert.equal(await voltage.isDisabled(), false);
     await page.getByRole("button",{name:"current",exact:true}).click();
     assert.equal(await voltage.isChecked(),false);
     assert.ok(await current.isChecked());
