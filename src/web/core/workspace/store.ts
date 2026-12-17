@@ -18,15 +18,24 @@ import {
   redoHistory,
   undoHistory,
 } from "./history";
+import {
+  defaultInspectorPane,
+  type ChartLayoutTemplate,
+  type InspectorContext,
+  type InspectorPane,
+} from "./inspectorModel";
 
-export type InspectorContext =
-  | "tool"
-  | "chart"
-  | "data"
-  | "derived"
-  | "result";
-
-export type ChartLayoutTemplate = "single" | "stack" | "split" | "grid";
+export type {
+  ChartLayoutTemplate,
+  InspectorContext,
+  InspectorPane,
+} from "./inspectorModel";
+export {
+  LAYOUT_LABELS,
+  defaultInspectorPane,
+  resolveChannelSelection,
+  resolveResourceSelection,
+} from "./inspectorModel";
 
 export type QualityPolicyMode = "valid" | "valid_saturated";
 
@@ -50,6 +59,7 @@ export interface WorkspaceState {
   parameterDraft: Record<string, unknown>;
   presentationOverride?: PresentationMode;
   inspectorContext: InspectorContext;
+  inspectorPane: InspectorPane;
   leftTab: "resources" | "history";
   bottomTab: "metrics" | "data" | "messages";
   navWidth: number;
@@ -87,6 +97,7 @@ export interface WorkspaceState {
   patchParameterDraft: (patch: Record<string, unknown>) => void;
   setPresentationOverride: (mode?: PresentationMode) => void;
   setInspectorContext: (context: InspectorContext) => void;
+  setInspectorPane: (pane: InspectorPane) => void;
   setLeftTab: (tab: "resources" | "history") => void;
   setBottomTab: (tab: WorkspaceState["bottomTab"]) => void;
   setSizes: (sizes: Partial<Pick<WorkspaceState, "navWidth" | "inspectorWidth" | "dockHeight">>) => void;
@@ -161,6 +172,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       parameterDraft: {},
       presentationOverride: undefined,
       inspectorContext: "tool",
+      inspectorPane: "params",
       leftTab: "resources",
       bottomTab: "metrics",
       navWidth: 208,
@@ -181,7 +193,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       spectralColumn: 2,
       message: "",
       history: {past: [], future: []},
-      setToolId: toolId => set({toolId, inspectorContext: "tool"}),
+      setToolId: toolId => set({
+        toolId,
+        inspectorContext: "tool",
+        inspectorPane: "params",
+      }),
       setToolQuery: toolQuery => set({toolQuery}),
       setParameterDraft: parameterDraft => set(state => withHistory(state, {parameterDraft})),
       hydrateParameterDraft: parameterDraft => set({parameterDraft}),
@@ -189,7 +205,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         parameterDraft: {...state.parameterDraft, ...patch},
       })),
       setPresentationOverride: presentationOverride => set(state => withHistory(state, {presentationOverride})),
-      setInspectorContext: inspectorContext => set({inspectorContext}),
+      setInspectorContext: inspectorContext => set({
+        inspectorContext,
+        inspectorPane: defaultInspectorPane(inspectorContext),
+      }),
+      setInspectorPane: inspectorPane => set({inspectorPane}),
       setLeftTab: leftTab => set({leftTab}),
       setBottomTab: bottomTab => set({bottomTab}),
       setSizes: sizes => set(sizes),
@@ -204,6 +224,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           activeChartTabId: routed.activeChartTabId,
           selectedResultId: next.resultId,
           inspectorContext: "result",
+          inspectorPane: "source",
           bottomTab: "metrics",
         };
       }),
@@ -215,23 +236,27 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             activeChartTabId: tabId,
             selectedResultId: undefined,
             inspectorContext: "data",
+            inspectorPane: "source",
           };
         }
         return {
           activeChartTabId: tabId,
           selectedResultId: tab.resultId,
           inspectorContext: "result",
+          inspectorPane: "source",
           bottomTab: "metrics",
         };
       }),
       closeChartTab: tabId => set(state => {
         const routed = closeChartTabPure(state.chartTabs, state.activeChartTabId, tabId);
         const active = routed.tabs.find(item => item.id === routed.activeChartTabId);
+        const inspectorContext = active?.kind === "result" ? "result" as const : "data" as const;
         return {
           chartTabs: routed.tabs,
           activeChartTabId: routed.activeChartTabId,
           selectedResultId: active?.kind === "result" ? active.resultId : undefined,
-          inspectorContext: active?.kind === "result" ? "result" : "data",
+          inspectorContext,
+          inspectorPane: defaultInspectorPane(inspectorContext),
         };
       }),
       toggleFavoriteTool: (toolId, catalogFavorite) => set(state => {
@@ -259,9 +284,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setSelectedChannelIds: selectedChannelIds => set(state => withHistory(state, {selectedChannelIds})),
       setSelectedResultId: selectedResultId => set(state => {
         if (state.selectedResultId === selectedResultId) return state;
+        const inspectorContext = selectedResultId ? "result" as const : "tool" as const;
         return {
           selectedResultId,
-          inspectorContext: selectedResultId ? "result" : "tool",
+          inspectorContext,
+          inspectorPane: defaultInspectorPane(inspectorContext),
           bottomTab: "metrics",
         };
       }),

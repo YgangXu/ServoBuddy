@@ -372,13 +372,14 @@ function transformParameterFields(
 }
 
 function transformSchema(operation: string, defaults: Record<string, unknown>): ParameterSchema {
+  // Binary math ops take both channels from the left resource tree (click + Ctrl/⌘),
+  // so they must not surface compare_dataset / compare_channel form fields here.
   return {
     schemaId: `transform_${operation}`,
     version: "1",
     fields: [
       ...transformParameterFields(operation, defaults),
       {key: "output_name", label: "输出名称", type: "string", default: ""},
-      ...(BINARY_OPS.has(operation) ? comparisonFields : []),
     ],
   };
 }

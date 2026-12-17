@@ -588,7 +588,8 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     await clickRunAndWait(page);
     await page.locator(".result-body").getByText("信噪比", {exact: true}).waitFor();
     assert.ok(await page.locator(".result-body table tbody tr").count() >= 1);
-    // presentArtifact leaves inspector on "result"; column control is available there for FFT.
+    // presentArtifact opens 来源; spectrum display controls live under 图形.
+    await page.getByRole("tab", {name: "图形"}).click();
     await page.getByLabel("第二频谱列").selectOption("3");
     await page.getByRole("button", {name: "主图切换"}).click();
     await page.locator(".chart-panel-head strong", {hasText: "幅值谱密度"}).waitFor();

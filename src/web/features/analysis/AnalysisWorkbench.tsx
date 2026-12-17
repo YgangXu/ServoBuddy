@@ -21,6 +21,7 @@ import {ChromeMoreMenu} from "./ChromeMoreMenu";
 import {LayoutSplitters} from "./LayoutSplitters";
 import {
   QUALITY_POLICIES,
+  resolveChannelSelection,
   toolSampleLimit,
   useWorkspaceStore,
 } from "@/core/workspace/store";
@@ -422,9 +423,10 @@ export function AnalysisWorkbench() {
       selected = [channelId];
     }
     setSelectedChannelIds(selected);
-    setInspector(
-      (next.source as {type?: string} | undefined)?.type === "derived" ? "derived" : "data",
-    );
+    setInspector(resolveChannelSelection({
+      isDerived: (next.source as {type?: string} | undefined)?.type === "derived",
+      toolId: useWorkspaceStore.getState().toolId,
+    }));
   }, [inspection, openDataset, setActiveTab, setInspector, setSelectedChannelIds]);
 
   useEffect(() => {
@@ -1143,6 +1145,7 @@ export function AnalysisWorkbench() {
         tool={tool}
         result={activeResult}
         inspection={inspection}
+        datasetLabel={datasetName}
       />
 
       <ResultInspector

@@ -1,6 +1,6 @@
 import {COLORS} from "@/services/api/samples";
 import type {ResourceNode} from "@/shared/types/analysis";
-import {useWorkspaceStore} from "@/core/workspace/store";
+import {resolveResourceSelection, useWorkspaceStore} from "@/core/workspace/store";
 
 interface Props {
   tree: ResourceNode[];
@@ -64,7 +64,10 @@ export function ResourceTree({
                         }
                         if (node.kind === "dataset" || node.kind === "derived_signal") {
                           onOpenDataset(datasetId);
-                          setInspectorContext(node.kind === "derived_signal" ? "derived" : "data");
+                          setInspectorContext(resolveResourceSelection({
+                            kind: node.kind,
+                            toolId: useWorkspaceStore.getState().toolId,
+                          }));
                         }
                       }}
                     >

@@ -312,6 +312,63 @@
   padding: 0.65rem;
 }
 
+.context-inspector .inspector-object {
+  margin: 0.15rem 0 0;
+  font-size: 0.78rem;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-inspector .inspector-panes {
+  margin: 0.35rem 0 0.55rem;
+}
+
+.context-inspector .inspector-io {
+  margin: 0.2rem 0 0.45rem;
+}
+
+.context-inspector .inspector-facts {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.35rem 0;
+}
+
+.context-inspector .inspector-facts > div {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: 0.35rem;
+  align-items: baseline;
+}
+
+.context-inspector .inspector-facts dt {
+  margin: 0;
+  color: var(--sb-muted, #64748b);
+  font-weight: 500;
+}
+
+.context-inspector .inspector-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.provenance-chain ol {
+  margin: 0.35rem 0 0;
+  padding-left: 1.15rem;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.provenance-chain li {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.provenance-chain li strong {
+  font-size: 0.86rem;
+}
+
 .chart-tabs {
   display: flex;
   align-items: center;

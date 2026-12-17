@@ -1,0 +1,148 @@
+import {useQuery} from "@tanstack/react-query";
+import {useEffect, useMemo, useState} from "react";
+import {ParameterForm, schemaHasAdvanced} from "@/core/tool-runtime/ParameterForm";
+import type {ToolDefinition} from "@/core/tool-runtime/registry";
+import {validateClient} from "@/core/tool-runtime/schema";
+import {inspectDataset, type DatasetInspection, type DatasetSummary} from "@/services/api/datasets";
+import {QUALITY_POLICIES, useWorkspaceStore} from "@/core/workspace/store";
+
+interface Props {
+  tool?: ToolDefinition;
+  datasets?: DatasetSummary[];
+  inspection?: DatasetInspection | null;
+  channelNames: string[];
+}
+
+function toolHint(tool: ToolDefinition): string {
+  const binary = Boolean(
+    tool.operation && ["add", "subtract", "multiply", "divide"].includes(tool.operation),
+  );
+  const paired = ["response", "scatter"].includes(tool.backendTool);
+  if (binary || paired || tool.input.resource === "two_uniform_time_signals") {
+    return "左侧单击主通道，Ctrl/⌘ 单击叠加第二个通道。";
+  }
+  return "左侧选通道，底部调样本范围。";
+}
+
+/** 参数：schema-driven config for the active tool only — never stack every tool. */
+export function ParamsPane({tool, datasets = [], inspection, channelNames}: Props) {
+  const draft = useWorkspaceStore(state => state.parameterDraft);
+  const setParameterDraft = useWorkspaceStore(state => state.setParameterDraft);
+  const qualityPolicyMode = useWorkspaceStore(state => state.qualityPolicyMode);
+  const setQualityPolicyMode = useWorkspaceStore(state => state.setQualityPolicyMode);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  useEffect(() => {
+    setShowAdvanced(false);
+  }, [tool?.id]);
+
+  const schemaKeys = useMemo(
+    () => new Set(tool?.parametersSchema.fields.map(field => field.key) || []),
+    [tool],
+  );
+  const compareId = schemaKeys.has("compare_dataset_id")
+    ? String(draft.compare_dataset_id || "")
+    : "";
+  const peer = useQuery({
+    queryKey: ["peer-inspection", compareId],
+    queryFn: () => inspectDataset(compareId),
+    enabled: Boolean(
+      compareId
+      && compareId !== inspection?.dataset_id
+      && datasets.some(item => item.dataset_id === compareId),
+    ),
+  });
+  const peerInspection = compareId && compareId !== inspection?.dataset_id
+    ? peer.data
+    : inspection;
+
+  const clientErrors = useMemo(
+    () => (tool ? validateClient(tool.parametersSchema, draft) : []),
+    [draft, tool],
+  );
+  const hasAdvanced = tool ? schemaHasAdvanced(tool.parametersSchema) : false;
+
+  const compareChoices = useMemo(() => {
+    if (!schemaKeys.has("compare_dataset_id") && !schemaKeys.has("compare_channel_id")) {
+      return undefined;
+    }
+    return {
+      compare_dataset_id: [
+        {value: "", label: "当前数据集"},
+        ...datasets
+          .filter(item => item.dataset_id !== inspection?.dataset_id)
+          .map(item => ({
+            value: item.dataset_id,
+            label: item.label || item.original_filename || item.dataset_id.slice(0, 8),
+          })),
+      ],
+      compare_channel_id: [
+        {value: "", label: "自动选择"},
+        ...(peerInspection?.channels || []).map(channel => ({
+          value: channel.channel_id,
+          label: channel.name || channel.channel_id,
+        })),
+      ],
+    };
+  }, [datasets, inspection, peerInspection, schemaKeys]);
+
+  if (!tool) {
+    return <p className="muted">请先在上方选择分析工具，这里会显示该工具的参数。</p>;
+  }
+
+  return (
+    <>
+      <p className="muted">{toolHint(tool)}</p>
+      <section>
+        <h3>算法参数</h3>
+        {channelNames.length ? (
+          <p className="inspector-io muted">
+            输入：{channelNames.join(" + ")}
+            {channelNames.length >= 2 ? "（多通道）" : ""}
+          </p>
+        ) : (
+          <p className="muted">尚未选择通道 — 请在左侧点击信号。</p>
+        )}
+        <ParameterForm
+          choices={compareChoices}
+          schema={tool.parametersSchema}
+          values={draft}
+          onChange={setParameterDraft}
+          showAdvanced={showAdvanced}
+          errors={clientErrors}
+        />
+        {hasAdvanced ? (
+          <button
+            type="button"
+            className="linkish"
+            aria-expanded={showAdvanced}
+            onClick={() => setShowAdvanced(value => !value)}
+          >
+            {showAdvanced ? "收起高级参数" : "展开高级参数"}
+          </button>
+        ) : null}
+        {clientErrors.length ? (
+          <ul className="param-errors" aria-label="参数校验">
+            {clientErrors.map(error => <li key={error}>{error}</li>)}
+          </ul>
+        ) : (
+          <p className="muted">参数可用</p>
+        )}
+      </section>
+      <section>
+        <h3>质量策略</h3>
+        <label className="field">
+          <span>样本质量</span>
+          <select
+            aria-label="质量策略"
+            value={qualityPolicyMode}
+            onChange={event => setQualityPolicyMode(event.target.value as keyof typeof QUALITY_POLICIES)}
+          >
+            <option value="valid">仅 VALID</option>
+            <option value="valid_saturated">VALID + SAT</option>
+          </select>
+        </label>
+      </section>
+    </>
+  );
+}

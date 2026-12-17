@@ -123,18 +123,68 @@ test("FFT schema marks advanced and conditional Welch fields", () => {
     path.join(root, "src/web/core/tool-runtime/ParameterForm.tsx"),
     "utf8",
   );
-  const inspector = readFileSync(
-    path.join(root, "src/web/features/analysis/ContextInspector.tsx"),
+  const paramsPane = readFileSync(
+    path.join(root, "src/web/features/analysis/inspector/ParamsPane.tsx"),
     "utf8",
   );
   assert.match(catalog, /key: "peak_count"[\s\S]*?advanced: true/);
   assert.match(catalog, /key: "segment_length"[\s\S]*?when: \{field: "method", equals: "welch"\}/);
   assert.match(form, /schemaHasAdvanced/);
   assert.match(form, /aria-label="算法参数表单"/);
-  assert.match(inspector, /展开高级参数/);
-  assert.match(inspector, /validateClient/);
-  assert.match(inspector, /context === "data"/);
-  assert.match(inspector, /context === "chart"/);
+  assert.match(paramsPane, /展开高级参数/);
+  assert.match(paramsPane, /validateClient/);
+});
+
+test("Property inspector selection model drives 参数/图形/来源", () => {
+  const model = readFileSync(
+    path.join(root, "src/web/core/workspace/inspectorModel.ts"),
+    "utf8",
+  );
+  const shell = readFileSync(
+    path.join(root, "src/web/features/analysis/ContextInspector.tsx"),
+    "utf8",
+  );
+  const store = readFileSync(
+    path.join(root, "src/web/core/workspace/store.ts"),
+    "utf8",
+  );
+  assert.match(model, /export function defaultInspectorPane/);
+  assert.match(model, /export function resolveResourceSelection/);
+  assert.match(model, /export function resolveChannelSelection/);
+  assert.match(model, /export function buildProvenanceChain/);
+  assert.match(model, /INSPECTOR_PANES/);
+  assert.match(shell, /属性检查器/);
+  assert.match(shell, /INSPECTOR_PANES/);
+  assert.match(shell, /ParamsPane/);
+  assert.match(shell, /ChartPane/);
+  assert.match(shell, /SourcePane/);
+  assert.match(store, /from "\.\/inspectorModel"/);
+  assert.match(store, /inspectorPane: defaultInspectorPane/);
+
+  // Pure selection routing — keep in sync with inspectorModel.ts
+  function defaultInspectorPane(context) {
+    if (context === "chart") return "chart";
+    if (context === "data" || context === "derived" || context === "result") return "source";
+    return "params";
+  }
+  function resolveResourceSelection({kind, toolId}) {
+    if (kind === "derived_signal") return "derived";
+    if (kind === "analysis_result") return "result";
+    return toolId ? "tool" : "data";
+  }
+  function resolveChannelSelection({isDerived, toolId}) {
+    if (isDerived) return "derived";
+    return toolId ? "tool" : "data";
+  }
+  assert.equal(defaultInspectorPane("tool"), "params");
+  assert.equal(defaultInspectorPane("chart"), "chart");
+  assert.equal(defaultInspectorPane("derived"), "source");
+  assert.equal(defaultInspectorPane("result"), "source");
+  assert.equal(resolveResourceSelection({kind: "derived_signal"}), "derived");
+  assert.equal(resolveResourceSelection({kind: "dataset", toolId: "analysis.fft"}), "tool");
+  assert.equal(resolveResourceSelection({kind: "dataset"}), "data");
+  assert.equal(resolveChannelSelection({isDerived: false, toolId: "analysis.fft"}), "tool");
+  assert.equal(resolveChannelSelection({isDerived: true}), "derived");
 });
 
 test("favorite and recent helper contracts exist", () => {
