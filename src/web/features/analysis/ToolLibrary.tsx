@@ -88,7 +88,7 @@ function CategoryMenu({
   );
 }
 
-export function ToolLibrary() {
+export function ToolLibrary({onSelectTool}: {onSelectTool?: () => void}) {
   const toolId = useWorkspaceStore(state => state.toolId);
   const setToolId = useWorkspaceStore(state => state.setToolId);
   const setParameterDraft = useWorkspaceStore(state => state.setParameterDraft);
@@ -102,6 +102,7 @@ export function ToolLibrary() {
   );
 
   const select = (tool: ToolDefinition) => {
+    onSelectTool?.();
     setToolId(tool.id);
     recordRecentTool(tool.id);
     const defaults: Record<string, unknown> = {};

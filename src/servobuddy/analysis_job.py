@@ -26,6 +26,7 @@ def _run_label(created_at):
 
 _TOOL_TYPES = {tool: f"analysis.{tool}" for tool in TOOLS}
 _ARTIFACT_TYPES = {
+    "response": "spectrum", "scatter": "table",
     "statistics": "table", "fft": "spectrum", "stft": "spectrum", "compare": "table",
     "correlation": "table", "transient": "table", "transform": "table", "workflow": "table",
 }

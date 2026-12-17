@@ -12,6 +12,7 @@ import {
 } from "./metricFormat";
 
 interface Props {
+  pending?:boolean;
   result?: AnalysisResultView | null;
   inspection?: DatasetInspection | null;
   onOpenDerived?: (datasetId: string) => void;
@@ -27,27 +28,33 @@ const TABS = [
 
 const QUALITY = ["有效", "缺失", "饱和", "解码错误", "时钟不确定"];
 
-export function ResultInspector({result, inspection, onOpenDerived}: Props) {
+export function ResultInspector({pending,result, inspection, onOpenDerived}: Props) {
   const bottomTab = useWorkspaceStore(state => state.bottomTab);
   const setBottomTab = useWorkspaceStore(state => state.setBottomTab);
   const dockCollapsed = useWorkspaceStore(state => state.dockCollapsed);
   const setDockCollapsed = useWorkspaceStore(state => state.setDockCollapsed);
   const message = useWorkspaceStore(state => state.message);
-  const analysisRange = useWorkspaceStore(state => state.analysisRange);
-  const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
+  const liveRange = useWorkspaceStore(state => state.analysisRange);
+  const primary = useWorkspaceStore(state => state.selectedChannelIds[0]);
+  const source=(result?.provenance?.sources as Array<{channel_id:string;first:number;count:number}>|undefined)?.[0];
+  const channelId=source?.channel_id || primary;
+  const first=source?.first ?? liveRange.first;
+  const countInRange=source?.count ?? liveRange.count;
   const [rows, setRows] = useState<SampleRow[]>([]);
   const [rowError, setRowError] = useState("");
   const [rowStart, setRowStart] = useState(0);
 
   useEffect(() => {
-    if (bottomTab !== "samples" || !inspection || !selectedChannelIds[0]) {
+    if (bottomTab !== "samples" || !inspection || !channelId) {
       setRows([]);
       return;
     }
     let cancelled = false;
-    const channelId = selectedChannelIds[0];
-    const start = Math.max(inspection.first, analysisRange.first + rowStart);
-    const count = Math.min(12, Math.max(1, analysisRange.count - rowStart));
+    const start = Math.max(inspection.first, first + rowStart);
+    const count = Math.min(12, inspection.end-start, countInRange-rowStart);
+    setRows([]);
+    setRowError("");
+    if (count<=0) return;
     void fetchSampleRows(
       inspection.dataset_id,
       channelId,
@@ -66,13 +73,18 @@ export function ResultInspector({result, inspection, onOpenDerived}: Props) {
     return () => {
       cancelled = true;
     };
-  }, [analysisRange, bottomTab, inspection, rowStart, selectedChannelIds]);
+  }, [first,countInRange,bottomTab,inspection,rowStart,channelId]);
 
   useEffect(() => {
     setRowStart(0);
-  }, [analysisRange.first, analysisRange.count, inspection?.dataset_id, selectedChannelIds[0]]);
+  }, [first, countInRange, inspection?.dataset_id, channelId]);
 
-  const metrics = (result?.metrics || []).filter(metric => shouldShowMetric(metric.name));
+  const priority=["gain_crossover_hz","phase_margin_deg","gain_margin_db","response_bins","paired_samples",
+    "pearson_r","dominant_frequency_hz","dominant_amplitude","thd_ratio","snr_db","rise_time_s","fall_time_s",
+    "peak_time_s","settling_time_s","overshoot_pct","best_lag_samples","best_lag_s","frame_count","bin_count"];
+  const rank=(name:string)=>priority.includes(name)?priority.indexOf(name):priority.length;
+  const metrics = (result?.metrics || []).filter(metric => shouldShowMetric(metric.name))
+    .sort((a,b)=>rank(a.name)-rank(b.name));
   const features = featureRowsFromTables(result?.tables || []);
   const derivedId = result?.derivedSignalRefs?.[0];
 
@@ -134,7 +146,7 @@ export function ResultInspector({result, inspection, onOpenDerived}: Props) {
               </table>
             ) : (
               <p className="muted" title="运行工具或从资源树打开历史记录。">
-                尚未选中分析结果
+                {pending?"参数、主通道或选区已改变，请运行分析更新指标":"尚未选中分析结果"}
               </p>
             )}
           </>
@@ -163,8 +175,8 @@ export function ResultInspector({result, inspection, onOpenDerived}: Props) {
             <div className="sample-table">
               <div className="sample-toolbar">
                 <button type="button" disabled={rowStart <= 0} onClick={() => setRowStart(value => Math.max(0, value - 12))}>上一页</button>
-                <button type="button" onClick={() => setRowStart(value => value + 12)}>下一页</button>
-                <span className="muted">从分析范围偏移 {rowStart}</span>
+                <button type="button" disabled={rowStart+12>=countInRange} onClick={() => setRowStart(value => value + 12)}>下一页</button>
+                <span className="muted">{inspection.channels.find(c=>c.channel_id===channelId)?.name || channelId} · 样本 {first+rowStart}</span>
               </div>
               {rowError ? <p className="error-text">{rowError}</p> : null}
               <table>
@@ -200,7 +212,7 @@ export function ResultInspector({result, inspection, onOpenDerived}: Props) {
           ) : <p className="muted">无数据集上下文。</p>
         ) : null}
         {bottomTab === "messages" ? (
-          <p>{message || "暂无消息"}</p>
+          <><p>{message || "暂无消息"}</p>{result?.warnings.map((w,i)=><p key={i}>{w}</p>)}</>
         ) : null}
       </div>
       )}

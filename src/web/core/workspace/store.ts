@@ -114,7 +114,7 @@ export interface WorkspaceState {
 }
 
 export function toolSampleLimit(toolId: string): number {
-  return toolId === "analysis.fft" ? 8192 : 32768;
+  return ["analysis.fft", "analysis.psd"].includes(toolId) ? 8192 : 32768;
 }
 
 function captureUndoable(state: WorkspaceState): UndoableSnapshot {
@@ -162,7 +162,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       inspectorContext: "tool",
       leftTab: "resources",
       bottomTab: "results",
-      navWidth: 240,
+      navWidth: 208,
       inspectorWidth: 280,
       dockHeight: 160,
       navCollapsed: false,
@@ -254,7 +254,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       recordRecentTool: toolId => set(state => ({
         recentToolIds: pushRecentToolId(state.recentToolIds, toolId),
       })),
-      setSelectedDatasetId: selectedDatasetId => set({selectedDatasetId}),
+      setSelectedDatasetId: selectedDatasetId => set({selectedDatasetId,history:{past:[],future:[]}}),
       setSelectedChannelIds: selectedChannelIds => set(state => withHistory(state, {selectedChannelIds})),
       setSelectedResultId: selectedResultId => set(state => {
         if (state.selectedResultId === selectedResultId) return state;

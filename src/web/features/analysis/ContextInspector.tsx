@@ -1,3 +1,5 @@
+import {useQuery} from "@tanstack/react-query";
+import {inspectDataset, type DatasetSummary} from "@/services/api/datasets";
 import {useMemo, useState} from "react";
 import {ParameterForm, schemaHasAdvanced} from "@/core/tool-runtime/ParameterForm";
 import {PRESENTATION_LABEL} from "@/core/tool-runtime/presentation";
@@ -9,6 +11,8 @@ import {QUALITY_POLICIES, useWorkspaceStore} from "@/core/workspace/store";
 import {WorkflowPanel} from "./WorkflowPanel";
 
 interface Props {
+  datasets?: DatasetSummary[];
+  boardSettings?: React.ReactNode;
   tool?: ToolDefinition;
   result?: AnalysisResultView | null;
   inspection?: DatasetInspection | null;
@@ -17,6 +21,8 @@ interface Props {
 }
 
 export function ContextInspector({
+  boardSettings,
+  datasets = [],
   tool,
   result,
   inspection,
@@ -34,6 +40,8 @@ export function ContextInspector({
   const spectralColumn = useWorkspaceStore(state => state.spectralColumn);
   const setSpectralColumn = useWorkspaceStore(state => state.setSpectralColumn);
   const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
+  const setSelectedChannelIds = useWorkspaceStore(state => state.setSelectedChannelIds);
+  const setInspectorContext = useWorkspaceStore(state => state.setInspectorContext);
   const chartLayout = useWorkspaceStore(state => state.chartLayout);
   const activeChartTabId = useWorkspaceStore(state => state.activeChartTabId);
   const chartTabs = useWorkspaceStore(state => state.chartTabs);
@@ -41,6 +49,13 @@ export function ContextInspector({
   const setInspectorCollapsed = useWorkspaceStore(state => state.setInspectorCollapsed);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
+  const compareId=String(draft.compare_dataset_id || "");
+  const peer = useQuery({
+    queryKey:["peer-inspection",compareId],
+    queryFn:()=>inspectDataset(compareId),
+    enabled:!!compareId && compareId!==inspection?.dataset_id && datasets.some(d=>d.dataset_id===compareId),
+  });
+  const peerInspection=compareId && compareId!==inspection?.dataset_id?peer.data:inspection;
   const clientErrors = useMemo(
     () => (tool ? validateClient(tool.parametersSchema, draft) : []),
     [draft, tool],
@@ -67,10 +82,16 @@ export function ContextInspector({
     );
   }
 
+  if (boardSettings) return <aside className="context-inspector" aria-label="上下文检查器">
+    <header className="panel-head"><h2>综合分析</h2><button aria-label="折叠属性区" onClick={()=>setInspectorCollapsed(true)}>⟩</button></header>
+    {boardSettings}
+  </aside>;
+
   return (
     <aside className="context-inspector" aria-label="上下文检查器">
       <header className="panel-head">
         <div>
+          {context!=="tool" && <button type="button" className="linkish" onClick={()=>setInspectorContext("tool")}>分析参数</button>}
           <h2>
             {context === "tool" ? "工具参数"
               : context === "chart" ? "图形属性"
@@ -96,7 +117,19 @@ export function ContextInspector({
           <section>
             <h3>公共输入</h3>
             <p className="muted">信号：{datasetLabel || "未选择"}</p>
-            <p className="muted">主通道：{primaryChannel}</p>
+            <label className="field">输入通道
+              <select value={primaryChannel} onChange={e => setSelectedChannelIds([e.target.value,...selectedChannelIds.filter(id=>id!==e.target.value)])}>
+                {inspection?.channels.map(c=><option key={c.channel_id} value={c.channel_id}>{c.name || c.channel_id}</option>)}
+              </select>
+            </label>
+            {["response","scatter"].includes(tool.backendTool) && <label className="field">输出通道
+              <select value={draft.output_channel===primaryChannel?"":String(draft.output_channel || "")}
+                onChange={e=>setParameterDraft({...draft,output_channel:e.target.value})}>
+                <option value="">请选择不同的输出通道</option>
+                {inspection?.channels.filter(c=>c.channel_id!==primaryChannel).map(c=>
+                  <option key={c.channel_id} value={c.channel_id}>{c.name || c.channel_id}</option>)}
+              </select>
+            </label>}
             <p className="muted">范围：样本 {range.first} · 数量 {range.count}</p>
             <label className="field">
               <span>质量策略</span>
@@ -112,6 +145,10 @@ export function ContextInspector({
           <section>
             <h3>算法参数</h3>
             <ParameterForm
+              choices={{
+                compare_dataset_id:[{value:"",label:"当前数据集"},...datasets.filter(d=>d.dataset_id!==inspection?.dataset_id).map(d=>({value:d.dataset_id,label:d.label || d.dataset_id}))],
+                compare_channel_id:[{value:"",label:"自动选择"},...(peerInspection?.channels || []).map(c=>({value:c.channel_id,label:c.name || c.channel_id}))],
+              }}
               schema={tool.parametersSchema}
               values={draft}
               onChange={setParameterDraft}

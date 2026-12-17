@@ -864,3 +864,133 @@ button.linkish:hover {
     justify-content: flex-start;
   }
 }
+
+/* Light analysis workspace */
+.workbench-shell {background:#eaf0f7;padding:0 6px 7px;font-family:"Segoe UI","Microsoft YaHei",sans-serif}
+.workbench-top {background:#f8fbff;padding:0 12px 8px;margin-bottom:7px}
+.workbench-top .brand-row {justify-content:flex-start;height:clamp(42px,6vh,58px);background:white;margin:0 -12px;padding:0 12px;border-bottom:1px solid #dee7f1}
+.brand-row strong {font-size:21px;letter-spacing:-.6px}
+.brand-row i {display:inline-grid;place-items:center;color:white;background:linear-gradient(135deg,#29bbff,#075add);border-radius:50%;width:30px;height:30px;font-size:25px}
+.brand-row nav {height:100%;align-items:center;gap:2.6vw;margin-left:2vw;font-weight:600}
+.brand-row nav span {color:#728399}
+.brand-row nav a[aria-current] {height:100%;display:grid;place-items:center;padding:0 20px;background:#eef6ff;color:#006cde;border-bottom:3px solid #1979ee;text-decoration:none}
+.brand-row>button {margin-left:auto;font-size:13px}
+.chrome-row {font-size:clamp(12px,.94vw,16px)}
+.chrome-row button {min-height:36px}
+.chrome-row button.primary {background:#079948;border:none;font-weight:650;padding-inline:1.6vw;opacity:1;order:5}
+.primary:before {content:"▶　"}
+.chrome-row .tool-menu-trigger {background:#edf3fa;border-color:transparent;font-weight:600}
+.chrome-row .tool-menu-trigger[aria-expanded=true],.chrome-row .has-selection .tool-menu-trigger {background:#0875ec;color:white}
+.chrome-row .tool-menu-panel {min-width:235px;padding:6px;box-shadow:0 10px 24px #16376426}
+.tool-menu-entry[aria-pressed=true] {background:#e1efff;color:#0066ce}
+.workbench-top .run-row[hidden] {display:none}
+.nav-dock,.context-inspector,.chart-workspace,.result-inspector {border-radius:8px;background:white}
+.split-h,.split-v {background:transparent}
+
+.composite .chart-grid {gap:5px;grid-auto-rows:minmax(145px,1fr)}
+.composite .chart-grid.layout-grid {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-template-rows:repeat(2,minmax(155px,1fr));
+}
+.chart-grid .chart-canvas-body {min-height:0;min-width:0;overflow:hidden}
+.chart-panel {min-width:0;background:#fff}
+.chart-panel-title strong {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.chart-panel[data-selected=true] {border-color:#2988f2;box-shadow:inset 0 0 0 1px #2988f2}
+.chart-panel[data-selected=true] .chart-panel-head {background:#edf6ff;color:#075da9}
+.composite .chart-panel-head {padding:.28rem .45rem;font-size:.89rem}
+.composite .chart-workspace {padding:.35rem .55rem;gap:.35rem}
+.composite .chart-workspace-head h1 {font-size:1rem}
+.composite .chart-panel .empty {padding:6px;overflow-wrap:anywhere}
+.board-settings label {margin:.5rem 0}
+.board-settings input[type=checkbox] {width:auto;accent-color:#1476da}
+.board-settings p {font-size:.82rem;color:#516780;overflow-wrap:anywhere}
+.board-settings button {background:#eef6ff;color:#085aae}
+.board-settings [role=alert] {color:#ab3043}
+.composite .result-body table {font-variant-numeric:tabular-nums}
+@media(max-width:1350px){.chrome-row button{padding-inline:6px}}
+
+/* Dense desktop workbench. Tab and range bars reflow with the canvas. */
+.workbench-shell {font-size:13px;--sb-line:#dce5ef;--sb-muted:#60748c}
+.workbench-shell button {font-size:12px;line-height:1.4}
+.workbench-shell .brand-row {height:40px}
+.workbench-shell .brand-row strong {font-size:18px}
+.workbench-shell .brand-row i {width:25px;height:25px;font-size:20px}
+.workbench-shell .brand-row nav {font-size:13px;font-weight:500}
+.workbench-shell .workbench-top {padding-bottom:5px;gap:4px;margin-bottom:5px}
+.workbench-shell .chrome-row button {min-height:29px;padding-block:4px}
+.workbench-shell .chrome-row .primary {font-size:13px}
+.workbench-shell .run-row {font-size:11px;min-height:0;line-height:15px}
+.workbench-shell .nav-dock:not(.is-collapsed) {padding:5px 7px;gap:4px;overflow:hidden}
+.resource-tree {align-content:start;gap:2px;overflow:auto;min-width:0;scrollbar-width:thin;padding-right:2px;font-size:12px}
+.resource-tree .resource-group {min-width:0;margin:0;padding:4px 0 7px;border-bottom:1px solid #edf1f6}
+.resource-tree .resource-group h3 {display:flex;align-items:center;justify-content:space-between;margin:3px 6px 4px;font-size:12px;font-weight:600;color:#415672}
+.resource-group h3 small {font-size:11px;color:#72849d;font-weight:400}
+.resource-group .muted {font-size:11px;margin:4px 8px}
+.resource-tree .resource-item {justify-content:flex-start;border:0;min-height:27px;padding:4px 7px;margin:1px 0;background:transparent;border-radius:5px;color:#344861}
+.resource-item span,.channel-row .channel-primary,.chart-workspace-head h1 {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.resource-item:before {content:"";width:10px;height:11px;flex:none;border:1px solid #8da7c4;border-radius:2px;background:linear-gradient(#b0c8e5 2px,transparent 2px)}
+.resource-tree .resource-item:hover,.channel-list .channel-row:hover {background:#f1f6fc}
+.resource-tree .resource-item[aria-pressed=true] {background:#e4f0ff;color:#075dbb;font-weight:600}
+.resource-tree .resource-item[aria-pressed=true]:before {border-color:#2481ea}
+.resource-tree .channel-list {padding:2px 0 3px 9px!important;margin-left:11px;border-left:1px solid #dce6f1}
+.resource-tree .channel-row {justify-content:flex-start;gap:7px;margin:0;padding:0 4px;min-height:25px;border-radius:4px}
+.channel-row input[type=checkbox] {flex:0 0 13px;width:13px;height:13px;margin:0;accent-color:#0877e0;cursor:pointer}
+.channel-row input:disabled {opacity:.8;cursor:default}
+.channel-row .channel-primary {flex:1;padding:4px 0;color:#425772}
+.channel-row .channel-primary[aria-current=true] {color:#075ebd;font-weight:600}
+.workbench-shell .dock-tabs {padding:2px;gap:2px;overflow-x:auto;scrollbar-width:thin}
+.workbench-shell .dock-tabs button,.chart-workspace .chart-layout-tools button,.chart-workspace .chart-head-actions>button {
+  padding:4px 8px;border:0;white-space:nowrap;background:transparent;color:#536982;border-radius:4px
+}
+.workbench-shell .dock-tabs button[aria-selected=true],.chart-layout-tools button[aria-pressed=true],.workbench-shell .chart-tab:has([aria-selected=true]) {
+  background:#e6f1ff;color:#0869ca;box-shadow:inset 0 -2px #2585ed
+}
+.workbench-shell .dock-tabs button:hover,.chart-workspace .chart-head-actions button:hover {background:#edf5ff;color:#096ac9}
+.workbench-shell .panel-head {padding:2px 4px;gap:4px}
+.workbench-shell .panel-collapse-btn {min-height:23px;padding:2px 6px}
+.workbench-shell .chart-workspace {container-type:inline-size;gap:5px;padding:5px 7px 6px}
+.canvas-toolbar {display:flex;align-items:center;gap:6px;min-width:0;border-bottom:1px solid var(--sb-line)}
+.canvas-toolbar .chart-tabs {flex:1;min-width:90px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:0;border:0;background:white}
+.canvas-toolbar .chart-tab {flex:none;border:0;border-radius:4px 4px 0 0}
+.chart-tab button[role=tab] {padding:6px 9px}
+.chart-tab button[aria-selected=true] {color:#0869ca}
+.canvas-toolbar .chart-workspace-head {align-items:center;gap:6px}
+.workbench-shell .canvas-toolbar h1 {font-size:12px;font-weight:500;color:#61748b;max-width:98px}
+.canvas-toolbar .chart-head-actions,.canvas-toolbar .chart-layout-tools {gap:2px;align-items:center}
+.canvas-toolbar .chart-layout-tools {border-left:1px solid var(--sb-line);padding-left:3px}
+.canvas-toolbar .chart-layout-tools button[aria-pressed=true] {background:#e8f2ff;color:#0968c6}
+.chart-workspace .chart-panel-head {padding:3px 7px;min-height:30px;background:#f8fbff}
+.chart-panel-title strong {font-size:12px;font-weight:600}
+.chart-panel-actions button,.chart-panel-title button {padding:2px 5px}
+.chart-panel-actions .mode-pill {display:none}
+.chart-workspace .range-strip {display:flex;align-items:center;gap:8px;padding:4px 0 0;flex-wrap:wrap;font-size:11px}
+.range-strip .overview-wrap {flex:1 1 128px;height:30px;min-width:100px}
+.range-strip .cursor-readout {flex:1 1 94px;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;padding:0;margin:0;font-size:11px}
+.range-strip .range-controls {align-items:center;gap:6px;min-width:0}
+.range-strip .range-controls .field {display:flex;align-items:center;gap:4px;font-size:11px;width:auto;color:#536780}
+.range-strip .range-controls input {font-size:12px;width:76px;padding:3px 5px;height:26px;font-variant-numeric:tabular-nums}
+.range-strip .range-controls button {min-height:26px;font-size:11px;padding:3px 7px}
+.range-strip .range-hint {font-size:11px;flex:0 1 auto;max-width:150px}
+.workbench-shell .context-inspector :is(h2,h3) {font-size:13px;margin:5px 0}
+.workbench-shell .context-inspector :is(input,select,label,p),.workbench-shell .result-body {font-size:12px}
+@container (max-width: 820px) {
+  .canvas-toolbar {flex-wrap:wrap;gap:2px}
+  .canvas-toolbar .chart-workspace-head {width:100%;gap:0;justify-content:flex-end}
+  .canvas-toolbar h1 {display:none}
+  .range-strip .range-controls {width:100%}
+}
+@container (max-width: 530px) {
+  .chart-workspace .range-strip {gap:4px}
+  .range-strip .range-controls {gap:4px}
+  .range-strip .range-controls input {width:65px}
+  .canvas-toolbar .chart-layout-tools button {padding-inline:4px}
+}
+
+.channel-row .trace-color {width:12px;height:3px;flex:none;border-radius:4px}
+.resource-tree .channel-row {gap:6px}
+.workbench-shell .inspector-stack,.workbench-shell .parameter-form {align-content:start;gap:9px}
+.workbench-shell .context-inspector .muted {margin:5px 0;overflow-wrap:anywhere}
+.workbench-shell .context-inspector h3 {border-left:3px solid #4599f5;padding-left:7px}
+.workbench-shell .inspector-stack>section+section {border-top:1px solid #edf1f6;padding-top:6px}
+.chart-workspace .chart-panel-title {overflow:hidden}
+.chart-workspace .chart-panel-actions {flex-shrink:0}

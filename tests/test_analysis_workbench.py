@@ -8,12 +8,46 @@ from uuid import uuid4
 
 import dataset_prototype
 from servobuddy.analysis_workbench import AnalysisWorkbench
+from servobuddy.response_analysis import margins, response
 from servobuddy.data_engine import Simulator, Stream
 from servobuddy.dataset import DatasetStore
 from servobuddy.signal_analysis import AnalysisError, WINDOWS, correlation, spectrum, statistics
 
 
 class AnalysisVectors(unittest.TestCase):
+    def test_shared_quality_policy_spectrum_and_correlation(self):
+        values = [(math.sin(2*math.pi*i/8), 2 if i == 2 else 0) for i in range(64)]
+        with self.assertRaises(AnalysisError):
+            spectrum(values, 64, nfft=64, window="hann", remove_dc=True)
+        policy = {"include_codes": [0, 2], "exclude_codes": [1, 3, 4]}
+        stats, _ = spectrum(values, 64, nfft=64, window="hann", remove_dc=True, quality_policy=policy)
+        self.assertEqual(stats["dominant_frequency_hz"], 8)
+        self.assertEqual(correlation(values, values)["valid_pairs"], 63)
+        self.assertEqual(correlation(values, values, policy)["valid_pairs"], 64)
+
+    def test_h1_known_gain_delay_and_missing_excitation(self):
+        rng = random.Random(391)
+        x = [rng.uniform(-1, 1) for _ in range(4096)]
+        stats, bins = response(x, [0] + [2*v for v in x[:-1]], 1024,
+                               segment_length=256, window="hann")
+        row = next(row for row in bins if row[0] == 128)
+        self.assertAlmostEqual(row[1], 20*math.log10(2), delta=0.1)
+        self.assertAlmostEqual(row[2], -45, delta=1)
+        self.assertAlmostEqual(row[3], math.sqrt(2), delta=0.05)
+        self.assertAlmostEqual(row[4], -math.sqrt(2), delta=0.05)
+        self.assertGreater(row[5], 0.99)
+        self.assertNotIn("gain_margin_db", stats)
+        for signal, size in (([0]*4096, 256), (x, 251), (x, 8192)):
+            with self.assertRaises(AnalysisError):
+                response(signal, x, 1024, segment_length=size, window="hann")
+
+    def test_margins_do_not_bridge_unexcited_frequencies(self):
+        rows = [[1, 2, -120], [2, -2, -160], [3, -6, -200]]
+        self.assertEqual(margins(rows, 1), {"gain_crossover_hz": 1.5,
+                                           "phase_margin_deg": 40, "gain_margin_db": 4})
+        self.assertTrue(all(v is None for v in margins(rows[::2], 1).values()))
+
+
     def test_sb_m0_anl_002_known_statistics_and_quality(self):
         result = statistics(
             [(1, 0), (-1, 0), (3, 0), (-3, 0), (999, 2), (float("nan"), 0)],
