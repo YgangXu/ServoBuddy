@@ -6,6 +6,7 @@ import type {DisplayFrame, WaveformSeries} from "@/services/api/samples";
 
 export interface WaveformHostHandle {
   fit: () => void;
+  bounds: () => {first: number; last: number} | null;
 }
 
 interface Props {
@@ -35,6 +36,11 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
   useImperativeHandle(ref, () => ({
     fit: () => {
       chartRef.current?.fit();
+    },
+    bounds: () => {
+      const chart = chartRef.current as {bounds?: () => {first: number; last: number}; frame?: unknown} | null;
+      if (!chart?.frame || typeof chart.bounds !== "function") return null;
+      return chart.bounds();
     },
   }), []);
 

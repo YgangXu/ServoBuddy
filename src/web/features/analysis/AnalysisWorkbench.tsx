@@ -32,6 +32,7 @@ import {
   type WaveformSeries,
 } from "@/services/api/samples";
 import type {AnalysisResultView, ResourceNode} from "@/shared/types/analysis";
+import {fullRangeForTool, qualityPolicyBody, toolLimit, clampAnalysisRange} from "./rangeLimits";
 
 ensureCatalogLoaded();
 
@@ -151,6 +152,7 @@ export function AnalysisWorkbench() {
   const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
   const selectedResultId = useWorkspaceStore(state => state.selectedResultId);
   const analysisRange = useWorkspaceStore(state => state.analysisRange);
+  const qualityPolicy = useWorkspaceStore(state => state.qualityPolicy);
   const navWidth = useWorkspaceStore(state => state.navWidth);
   const inspectorWidth = useWorkspaceStore(state => state.inspectorWidth);
   const dockHeight = useWorkspaceStore(state => state.dockHeight);
@@ -203,12 +205,9 @@ export function AnalysisWorkbench() {
     setSelectedDatasetId(datasetId);
     const firstChannel = next.channels[0]?.channel_id;
     setSelectedChannelIds(firstChannel ? [firstChannel] : []);
-    const available = Math.max(1, next.end - next.first);
-    setAnalysisRange({
-      first: next.first,
-      count: Math.min(2048, available),
-    });
-  }, [setAnalysisRange, setMessage, setSelectedChannelIds, setSelectedDatasetId]);
+    // Classic openDataset: full sample span capped by toolLimit (not min(2048)).
+    setAnalysisRange(fullRangeForTool({first: next.first, end: next.end}, toolId));
+  }, [setAnalysisRange, setSelectedChannelIds, setSelectedDatasetId, toolId]);
 
   useEffect(() => {
     const items = datasetsQuery.data || [];
@@ -234,6 +233,18 @@ export function AnalysisWorkbench() {
       .then(raw => setActiveResult(toResultView(raw)))
       .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
   }, [selectedResultId, artifactByResult, setMessage]);
+
+  // Re-cap analysis window when the active tool's limit changes (classic updateToolPanels).
+  useEffect(() => {
+    if (!inspection) return;
+    const current = useWorkspaceStore.getState().analysisRange;
+    setAnalysisRange(clampAnalysisRange(
+      current.first,
+      current.count,
+      {first: inspection.first, end: inspection.end},
+      toolLimit(toolId),
+    ));
+  }, [toolId, inspection, setAnalysisRange]);
 
   useEffect(() => {
     if (!inspection || !selectedChannelIds.length) {
@@ -401,7 +412,7 @@ export function AnalysisWorkbench() {
       const body: Record<string, unknown> = {
         ...toolBody,
         count: analysisRange.count,
-        quality_policy: {include_codes: [0], exclude_codes: [1, 2, 3, 4]},
+        quality_policy: qualityPolicyBody(qualityPolicy),
         input: {
           dataset_id: inspection.dataset_id,
           manifest_hash: inspection.manifest_hash,
@@ -524,6 +535,9 @@ export function AnalysisWorkbench() {
         mode={presentation}
         panels={panels}
         overview={{frame: timeFrame, series: timeSeries}}
+        sampleSpan={inspection
+          ? {first: inspection.first, end: inspection.end, time_base: inspection.time_base}
+          : null}
       />
 
       <ContextInspector
@@ -532,7 +546,11 @@ export function AnalysisWorkbench() {
         datasetLabel={inspection?.label || inspection?.dataset_id}
       />
 
-      <ResultInspector result={activeResult} />
+      <ResultInspector
+        result={activeResult}
+        inspection={inspection}
+        channelId={selectedChannelIds[0]}
+      />
     </main>
   );
 }

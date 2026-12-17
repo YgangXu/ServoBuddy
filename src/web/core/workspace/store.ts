@@ -4,6 +4,8 @@ import {create} from "zustand";
 import {persist} from "zustand/middleware";
 import type {PresentationMode} from "@/shared/types/analysis";
 
+export type QualityPolicyMode = "valid" | "valid_saturated";
+
 export type InspectorContext =
   | "tool"
   | "chart"
@@ -29,6 +31,7 @@ export interface WorkspaceState {
   selectedChannelIds: string[];
   selectedResultId?: string;
   analysisRange: {first: number; count: number};
+  qualityPolicy: QualityPolicyMode;
   message: string;
   setToolId: (toolId: string) => void;
   setToolQuery: (query: string) => void;
@@ -44,6 +47,7 @@ export interface WorkspaceState {
   setSelectedChannelIds: (ids: string[]) => void;
   setSelectedResultId: (id?: string) => void;
   setAnalysisRange: (range: {first: number; count: number}) => void;
+  setQualityPolicy: (mode: QualityPolicyMode) => void;
   setMessage: (message: string) => void;
 }
 
@@ -63,6 +67,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       chartLayout: "single",
       selectedChannelIds: [],
       analysisRange: {first: 0, count: 2048},
+      qualityPolicy: "valid",
       message: "",
       setToolId: toolId => set({toolId, inspectorContext: "tool"}),
       setToolQuery: toolQuery => set({toolQuery}),
@@ -84,6 +89,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         bottomTab: "results",
       }),
       setAnalysisRange: analysisRange => set({analysisRange}),
+      setQualityPolicy: qualityPolicy => set({qualityPolicy}),
       setMessage: message => set({message}),
     }),
     {
@@ -94,6 +100,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         dockHeight: state.dockHeight,
         chartLayout: state.chartLayout,
         toolId: state.toolId,
+        qualityPolicy: state.qualityPolicy,
       }),
     },
   ),

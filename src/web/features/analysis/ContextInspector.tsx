@@ -2,12 +2,29 @@ import {ParameterForm} from "@/core/tool-runtime/ParameterForm";
 import {PRESENTATION_LABEL} from "@/core/tool-runtime/presentation";
 import type {ToolDefinition} from "@/core/tool-runtime/registry";
 import type {AnalysisResultView, PresentationMode} from "@/shared/types/analysis";
-import {useWorkspaceStore} from "@/core/workspace/store";
+import {useWorkspaceStore, type QualityPolicyMode} from "@/core/workspace/store";
 
 interface Props {
   tool?: ToolDefinition;
   result?: AnalysisResultView | null;
   datasetLabel?: string;
+}
+
+function QualityPolicyField() {
+  const qualityPolicy = useWorkspaceStore(state => state.qualityPolicy);
+  const setQualityPolicy = useWorkspaceStore(state => state.setQualityPolicy);
+  return (
+    <label className="field">
+      <span>质量策略</span>
+      <select
+        value={qualityPolicy}
+        onChange={event => setQualityPolicy(event.target.value as QualityPolicyMode)}
+      >
+        <option value="valid">仅 VALID</option>
+        <option value="valid_saturated">VALID + SATURATED</option>
+      </select>
+    </label>
+  );
 }
 
 export function ContextInspector({tool, result, datasetLabel}: Props) {
@@ -37,6 +54,7 @@ export function ContextInspector({tool, result, datasetLabel}: Props) {
             <h3>公共输入</h3>
             <p className="muted">信号：{datasetLabel || "未选择"}</p>
             <p className="muted">范围：样本 {range.first} · 数量 {range.count}</p>
+            <QualityPolicyField />
           </section>
           <section>
             <h3>算法参数</h3>

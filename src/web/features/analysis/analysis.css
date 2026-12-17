@@ -249,9 +249,60 @@
 
 .range-strip {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px 120px;
-  gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr) 120px 120px auto;
+  gap: 0.55rem 0.75rem;
   align-items: end;
+}
+
+.range-strip .range-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.range-strip .range-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.dataset-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 0.65rem;
+}
+
+.dataset-details .detail {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.dataset-details .detail small {
+  color: var(--sb-muted);
+}
+
+.samples-panel {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.samples-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.samples-nav {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.metric-key {
+  color: var(--sb-muted);
+  font-weight: 400;
 }
 
 .result-body {
@@ -289,5 +340,13 @@
       "insp"
       "dock";
     height: auto;
+  }
+
+  .range-strip {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .range-strip > :first-child {
+    grid-column: 1 / -1;
   }
 }

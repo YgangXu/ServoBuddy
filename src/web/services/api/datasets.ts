@@ -14,6 +14,7 @@ export interface DatasetSummary {
 export interface DatasetInspection {
   dataset_id: string;
   manifest_hash: string;
+  status?: string;
   channels: Array<{
     channel_id: string;
     name?: string;
@@ -25,6 +26,18 @@ export interface DatasetInspection {
   source?: Record<string, unknown>;
   label?: string;
   time_base: {t0_ns: number; period_ns: number; clock_domain?: string};
+  start_time_ns?: number;
+  end_time_ns?: number;
+  duration_ns?: number;
+  created_at?: string;
+  finalized_at?: string;
+  synchronization?: string;
+  integrity?: {
+    total_sample_count?: number;
+    dropped_sample_count?: number;
+    status?: string;
+    [key: string]: unknown;
+  };
 }
 
 export interface ProjectInfo {

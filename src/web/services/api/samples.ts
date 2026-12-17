@@ -26,8 +26,54 @@ export interface WaveformSeries {
   points: EnvelopePoint[];
 }
 
-const SAMPLE_PAGE = 2048;
+export const SAMPLE_PAGE = 2048;
+export const SAMPLE_ROW_PAGE = 12;
 const ENVELOPE_POINTS = 1024;
+
+/** Classic QUALITY labels for binary sample rows. */
+export const QUALITY_LABELS = ["有效", "缺失", "饱和", "解码错误", "时钟不确定"] as const;
+
+export interface SampleRow {
+  index: number;
+  time_ms: number;
+  value: number;
+  quality: number;
+  qualityLabel: string;
+}
+
+/** Decode one page of raw samples (classic workbench loadRows). */
+export async function fetchSampleRows(
+  datasetId: string,
+  channelId: string,
+  fromSampleIndex: number,
+  sampleCount: number,
+  token: string,
+  timeBase: {t0_ns: number; period_ns: number},
+): Promise<SampleRow[]> {
+  const buffer = await fetchSamplesBinary(
+    datasetId,
+    channelId,
+    fromSampleIndex,
+    sampleCount,
+    token,
+  );
+  const view = new DataView(buffer);
+  const rows: SampleRow[] = [];
+  const available = Math.floor(buffer.byteLength / 5);
+  for (let i = 0; i < Math.min(sampleCount, available); i++) {
+    const offset = i * 5;
+    const index = fromSampleIndex + i;
+    const quality = view.getUint8(offset + 4);
+    rows.push({
+      index,
+      time_ms: (timeBase.t0_ns + index * timeBase.period_ns) / 1e6,
+      value: view.getFloat32(offset, true),
+      quality,
+      qualityLabel: QUALITY_LABELS[quality] ?? String(quality),
+    });
+  }
+  return rows;
+}
 
 export async function fetchSamplesBinary(
   datasetId: string,
