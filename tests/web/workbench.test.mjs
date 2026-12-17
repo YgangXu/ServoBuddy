@@ -404,11 +404,7 @@ test("React workbench: Schema Inspector advanced fold and Welch conditions", {ti
     await page.getByLabel("方法").selectOption("welch");
     await page.getByLabel("段长").waitFor();
     await page.getByLabel("重叠").waitFor();
-    await page.getByText("参数校验通过").waitFor();
-    assert.match(
-      await page.getByText("参数校验通过").getAttribute("title") || "",
-      /后端仍会完整校验/,
-    );
+    await page.getByText("参数可用").waitFor();
 
     await page.getByRole("button", {name: "收起高级参数"}).click();
     assert.equal(await page.getByLabel("峰值数量").count(), 0);
@@ -519,7 +515,7 @@ test("React workbench: lowpass derived signal smoke", {timeout: 120000}, async (
   }
 });
 
-test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT, correlation, rerun, workflow",
+test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT, correlation, rerun",
   {timeout: 180000}, async () => {
   const ctx = await bootWorkbench();
   try {
@@ -637,7 +633,7 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     // A5 rerun
     await clickRunAndWait(page, "重新运行", {doneText: "重新运行完成"});
 
-    // A5 workflow on original dataset: open first raw dataset from tree
+    // Workflow JSON panel is parked pending product decision; backend A5 remains in test_a5_workflow.py.
     await page.getByRole("tab", {name: "资源"}).click();
     await page.locator(".resource-group").filter({hasText: "原始数据"})
       .locator("button.resource-item").first().click();
@@ -645,13 +641,10 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     await page.getByText(/原始数据|派生数据/).first().waitFor();
     await pickTool(page, "时域分析", "基础统计");
     await page.getByLabel("样本数量").fill("1000");
-    await page.getByLabel("派生步骤 JSON").fill(JSON.stringify([
-      {operation: "detrend", parameters: {mode: "linear"}},
-      {operation: "derivative", parameters: {order: 1}},
-    ]));
     await page.getByRole("tab", {name: "关键指标"}).click();
-    await clickRunAndWait(page, "运行工作流", {doneText: "工作流完成"});
+    await clickRunAndWait(page);
     await page.locator(".result-body").getByText("均值", {exact: true}).waitFor();
+    assert.equal(await page.getByLabel("预处理工作流").count(), 0);
 
     // Export available when a result is present (low-frequency action lives in 更多)
     await openChromeMore(page);

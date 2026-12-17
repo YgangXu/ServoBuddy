@@ -28,7 +28,6 @@ import type {StftMetrics} from "@/core/visualization/SpectrogramHost";
 import {getAuthToken} from "@/services/api/client";
 import {
   createAnalysisRun,
-  createAnalysisWorkflow,
   discardAnalysisRun,
   discardDataset,
   fetchProjects,
@@ -774,31 +773,6 @@ export function AnalysisWorkbench() {
     onError: error => setMessage(error instanceof Error ? error.message : String(error)),
   });
 
-  const runWorkflow = useCallback(async (steps: unknown[]) => {
-    if (!projectId) throw new Error("未找到项目");
-    if (!tool) throw new Error("未选择工具");
-    if (tool.presentation.createDerivedSignal) {
-      throw new Error("工作流的最后一步需要选择分析工具（不能以派生运算结尾）");
-    }
-    setMessage("工作流运行中…");
-    const body = await buildRunBody();
-    const task = await createAnalysisWorkflow(projectId, {
-      input: body.input,
-      count: body.count,
-      quality_policy: body.quality_policy,
-      steps,
-      analysis: Object.fromEntries(
-        Object.entries(body).filter(([key]) => !["input", "count", "quality_policy"].includes(key)),
-      ),
-    });
-    await queryClient.invalidateQueries({queryKey: ["datasets"]});
-    await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
-    const artifactId = String(task.artifact_id || "");
-    if (artifactId) await presentArtifact(artifactId);
-    await datasetsQuery.refetch();
-    setMessage("工作流完成");
-  }, [buildRunBody, datasetsQuery, presentArtifact, projectId, queryClient, setMessage, tool]);
-
   useEffect(() => {
     if (boardVisible) setChartLayout("grid");
     else if (live) setChartLayout(parentPreview?"stack":"single");
@@ -1114,8 +1088,6 @@ export function AnalysisWorkbench() {
         tool={tool}
         result={activeResult}
         inspection={inspection}
-        datasetLabel={datasetName || inspection?.label || inspection?.dataset_id}
-        onRunWorkflow={runWorkflow}
       />
 
       <ResultInspector
