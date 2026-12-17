@@ -111,6 +111,29 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
   }
 });
 
+test("React workbench: Task Center drawer opens and closes", {timeout: 60000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await page.getByRole("button", {name: "任务中心"}).click();
+    await page.getByRole("dialog", {name: "任务中心"}).waitFor();
+    await page.getByText("暂无后台任务").waitFor();
+    await page.getByRole("button", {name: "关闭"}).click();
+    await page.waitForFunction(() => {
+      const drawer = document.getElementById("task-drawer");
+      return drawer?.dataset.open === "false";
+    });
+    assert.deepEqual(errors, []);
+  } finally {
+    await shutdown(ctx);
+  }
+});
+
 test("React workbench: STFT spectrogram panel smoke", {timeout: 120000}, async () => {
   const ctx = await bootWorkbench();
   try {
@@ -133,6 +156,35 @@ test("React workbench: STFT spectrogram panel smoke", {timeout: 120000}, async (
     }, null, {timeout: 45000});
     await page.getByText(/帧 × .* 频点/).waitFor({timeout: 15000});
     assert.ok(await page.getByLabel("时频图 (STFT)").count() >= 1);
+    assert.deepEqual(errors, []);
+  } finally {
+    await shutdown(ctx);
+  }
+});
+
+
+test("React workbench: lowpass derived signal smoke", {timeout: 120000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await page.getByLabel("分析工具库").waitFor();
+    await importMotorCsv(page);
+
+    await page.getByRole("heading", {name: "常用工具"}).locator("..")
+      .getByRole("button", {name: "低通滤波"}).click();
+    await page.getByText("当前：低通滤波").waitFor();
+    await page.getByRole("button", {name: "生成派生"}).click();
+    await page.waitForFunction(() => {
+      const text = document.body.innerText;
+      return text.includes("分析完成") || text.includes("打开派生数据集") || text.includes("派生");
+    }, null, {timeout: 45000});
+    await page.getByRole("button", {name: "打开派生数据集"}).click();
+    await page.getByText(/派生/).first().waitFor({timeout: 15000});
     assert.deepEqual(errors, []);
   } finally {
     await shutdown(ctx);
