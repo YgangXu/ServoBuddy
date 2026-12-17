@@ -1,3 +1,4 @@
+import {MeasuredPlot, type Measurement} from "./MeasuredPlot";
 import {useEffect, useMemo, useRef, useState, type ReactNode} from "react";
 import {
   PRESENTATION_LABEL,
@@ -92,7 +93,9 @@ export type SpectrogramPanel = {
   emptyHint?: string;
 };
 
-export type PanelSpec = WaveformPanel | SpectrogramPanel;
+export type PanelSpec = WaveformPanel | SpectrogramPanel | {
+  id: string; title: string; kind: "measurement"; data: Measurement; emptyHint?: string;
+};
 
 interface Props {
   title: string;
@@ -100,6 +103,8 @@ interface Props {
   mode: PresentationMode;
   allowedModes?: PresentationMode[];
   panels: PanelSpec[];
+  onPanelSelect?: (id:string) => void;
+  selectedPanel?: string;
   overview: {
     frame: DisplayFrame | null;
     series: WaveformSeries[];
@@ -167,6 +172,8 @@ export function ChartWorkspace({
   mode,
   allowedModes = [],
   panels,
+  onPanelSelect,
+  selectedPanel,
   overview,
   rangeBounds,
   onSelectFullRange,
@@ -430,7 +437,12 @@ export function ChartWorkspace({
             key={panel.id}
             className={`chart-panel${dragOverPanelId === panel.id ? " is-drop-target" : ""}`}
             data-panel-id={panel.id}
-            onClick={() => setInspectorContext("chart")}
+            data-selected={selectedPanel === panel.id}
+            onClick={event => {
+              if ((event.target as HTMLElement).closest("button")) return;
+              if (onPanelSelect) onPanelSelect(panel.id.split("__copy_")[0]);
+              else setInspectorContext("chart");
+            }}
             onDragOver={event => {
               event.preventDefault();
               setDragOverPanelId(panel.id);
@@ -532,7 +544,9 @@ export function ChartWorkspace({
               </div>
             </div>
             <div className="chart-panel-body chart-canvas-body">
-              {panel.kind === "spectrogram" && panel.frames.length ? (
+              {panel.kind === "measurement" ? (
+                <MeasuredPlot data={panel.data} title={panel.title}/>
+              ) : panel.kind === "spectrogram" && panel.frames.length ? (
                 <div className="spectrogram-panel">
                   <SpectrogramHost
                     frames={panel.frames}

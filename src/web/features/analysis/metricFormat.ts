@@ -1,6 +1,9 @@
 /** Metric display helpers ported from classic analysis/util.js. */
 
 export const METRIC_LABEL: Record<string, string> = {
+  response_bins: "有效频点", segments: "分段数", gain_crossover_hz: "增益交越频率",
+  phase_margin_deg: "相位裕度", gain_margin_db: "增益裕度", paired_samples: "配对样本",
+  min_frequency_hz: "最低有效频率", max_frequency_hz: "最高有效频率",
   mean: "均值", median: "中位数", minimum: "最小值", maximum: "最大值", peak: "峰值",
   peak_to_peak: "峰峰值", rms: "均方根", variance: "方差", standard_deviation: "标准差",
   skewness: "偏度", kurtosis_excess: "超额峰度", crest_factor: "峰值因数",

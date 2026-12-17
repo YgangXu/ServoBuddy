@@ -1,4 +1,4 @@
-import {SampleMenu, SampleDesk} from "./SampleDesk";
+import {BoardSettings, measuredPanel, previewPanel, useAnalysisBoard} from "./SampleDesk";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {ToolLibrary} from "./ToolLibrary";
@@ -99,7 +99,6 @@ function toResultView(raw: Record<string, unknown>): AnalysisResultView {
       series_ref: raw.series_ref,
       series_count: raw.series_count,
       series_columns: metricsObj.series_columns,
-      raw,
     },
   };
 }
@@ -276,6 +275,18 @@ export function AnalysisWorkbench() {
   });
   const projectId = projectsQuery.data?.[0]?.id;
 
+  const board = useAnalysisBoard(inspection,projectId);
+  const [overviewMode,setOverviewMode] = useState(true);
+  const setActiveTab = useWorkspaceStore(state=>state.setActiveChartTab);
+  const setInspector = useWorkspaceStore(state=>state.setInspectorContext);
+  const live = activeChartTabId===LIVE_CHART_TAB_ID;
+  const composite = live && !!inspection && overviewMode && !parentPreview;
+  const boardRaw = composite ? board.cell?.raw : undefined;
+  const selectedRaw = composite ? boardRaw : rawArtifact;
+  const displayed = composite ? (boardRaw ? toResultView(boardRaw) : null) : activeResult;
+  const importing = useRef(false);
+  const openSequence = useRef(0);
+  const artifactSequence = useRef(0);
   const datasetsQuery = useQuery({
     queryKey: ["datasets", projectId],
     queryFn: () => listDatasets(projectId!),
@@ -297,14 +308,22 @@ export function AnalysisWorkbench() {
   }, [setAnalysisRange, toolId]);
 
   const openDataset = useCallback(async (datasetId: string) => {
+    const seq=++openSequence.current;
+    const next = await inspectDataset(datasetId);
+    if (seq!==openSequence.current) return;
+    artifactSequence.current++;
     setResultPanels([]);
     setParentPreview(null);
-    const next = await inspectDataset(datasetId);
+    setActiveTab(LIVE_CHART_TAB_ID);
+    setActiveResult(null);
+    setRawArtifact(null);
+    setOverviewMode(true);
+    board.start(next);
     setInspection(next);
     setSelectedDatasetId(datasetId);
     const firstChannel = next.channels[0]?.channel_id;
     setSelectedChannelIds(firstChannel ? [firstChannel] : []);
-    applyFullRange(next);
+    applyFullRange(next,"analysis.statistics");
     setBottomTab("dataset");
 
     const source = next.source as {
@@ -327,6 +346,7 @@ export function AnalysisWorkbench() {
             count,
             getAuthToken(),
           );
+          if (seq!==openSequence.current) return;
           setParentPreview({
             title: `原始 · ${parentChannel.name || parentChannel.channel_id}`,
             frame: buildFrame(parent.time_base, start, count, points.length),
@@ -338,6 +358,7 @@ export function AnalysisWorkbench() {
         setMessage(error instanceof Error ? error.message : String(error));
       }
     }
+    return next;
   }, [
     applyFullRange,
     setBottomTab,
@@ -349,11 +370,11 @@ export function AnalysisWorkbench() {
 
   useEffect(() => {
     const items = datasetsQuery.data || [];
-    if (!selectedDatasetId && items.length) {
+    if (!importing.current && !selectedDatasetId && !importOpen && items.length) {
       const preferred = items.find(item => item.status === "complete") || items[0];
       if (preferred) void openDataset(preferred.dataset_id);
     }
-  }, [datasetsQuery.data, openDataset, selectedDatasetId]);
+  }, [datasetsQuery.data, openDataset, selectedDatasetId, importOpen]);
 
   useEffect(() => {
     const map: Record<string, string> = {};
@@ -368,7 +389,10 @@ export function AnalysisWorkbench() {
   selectedResultIdRef.current = selectedResultId;
   const presentArtifact = useCallback(async (artifactId: string, {force = false} = {}) => {
     if (!force && presentedArtifactId.current === artifactId) return;
+    const sequence=++artifactSequence.current;
     const raw = await readArtifactContent(artifactId);
+    if (sequence!==artifactSequence.current) return;
+    setResultPanels([]);
     const view = toResultView(raw);
     presentedArtifactId.current = artifactId;
     setRawArtifact(raw);
@@ -445,13 +469,21 @@ export function AnalysisWorkbench() {
       setResultPanels([]);
       return;
     }
+    if (rawArtifact && ["response","scatter"].includes(activeResult.analysisType)) {
+      const mode=activeResult.analysisType==="scatter"?"scatter":activeResult.parameters?.view==="nyquist"?"nyquist":"bode";
+      setResultPanels([measuredPanel(rawArtifact,mode)]);
+      setChartLayout("single");
+      return;
+    }
     const seriesRef = activeResult.provenance?.series_ref;
     if (typeof seriesRef !== "string" || !seriesRef) {
       setResultPanels([]);
       return;
     }
     let cancelled = false;
-    void fetchAllSeriesBins(seriesRef, Number(activeResult.provenance?.series_count || 0))
+    const savedBins=rawArtifact?.bins;
+    void (Array.isArray(savedBins) ? Promise.resolve(savedBins as SeriesBin[])
+      : fetchAllSeriesBins(seriesRef, Number(activeResult.provenance?.series_count || 0)))
       .then(bins => {
         if (cancelled || !bins.length) return;
         if (activeResult.analysisType === "stft" || isStftFrames(bins)) {
@@ -469,10 +501,10 @@ export function AnalysisWorkbench() {
             ? (index: number) => `${(index * spacing).toPrecision(4)} Hz`
             : undefined;
           const amplitude = columnSeries(bins, 1, COLORS[1], "amplitude");
-          const second = columnSeries(bins, spectralColumn, COLORS[2], `col${spectralColumn}`);
-          const secondTitle = spectralColumn === 3 ? "幅值谱密度"
+          const second = columnSeries(bins, activeResult.parameters?.view==="psd" ? 2 : spectralColumn, COLORS[2], `col${spectralColumn}`);
+          const secondTitle = activeResult.parameters?.view==="psd" ? "功率谱密度" : spectralColumn === 3 ? "幅值谱密度"
             : spectralColumn === 4 ? "相位" : "功率谱密度";
-          setResultPanels([
+          const spectra:PanelSpec[] = [
             {
               id: "amplitude",
               kind: "waveform",
@@ -489,7 +521,8 @@ export function AnalysisWorkbench() {
               series: second.series,
               axisLabel: axis,
             },
-          ]);
+          ];
+          setResultPanels(activeResult.parameters?.view==="psd" ? spectra.reverse() : spectra);
           setChartLayout("stack");
           return;
         } else {
@@ -515,7 +548,7 @@ export function AnalysisWorkbench() {
     return () => {
       cancelled = true;
     };
-  }, [activeResult, setChartLayout, setMessage, spectralColumn, tool]);
+  }, [activeResult, rawArtifact, setChartLayout, setMessage, spectralColumn]);
 
   const resourceTree = useMemo<ResourceNode[]>(() => {
     const items = datasetsQuery.data || [];
@@ -610,6 +643,12 @@ export function AnalysisWorkbench() {
         first: analysisRange.first,
       },
     };
+    if (["response","scatter"].includes(tool.backendTool)) {
+      const output=String(draft.output_channel || "");
+      if (output===channelId || !inspection.channels.some(c=>c.channel_id===output))
+        throw new Error("请选择不同的输入和输出通道");
+      body.comparison={...body.input as Record<string,unknown>,channel_id:output};
+    }
     if (needsComparison(tool, draftForRequest)) {
       body.comparison = await resolveComparison(draftForRequest, inspection);
       if (!body.alignment) body.alignment = draftForRequest.alignment || "offset";
@@ -686,8 +725,9 @@ export function AnalysisWorkbench() {
   }, [buildRunBody, datasetsQuery, presentArtifact, projectId, queryClient, setMessage, tool]);
 
   useEffect(() => {
-    setChartLayout(chartLayoutForMode(presentation));
-  }, [presentation, setChartLayout]);
+    if (composite) setChartLayout("grid");
+    else if (live) setChartLayout(parentPreview?"stack":chartLayoutForMode(presentation));
+  }, [composite,live,parentPreview,presentation,setChartLayout]);
 
   const panels = useMemo(() => {
     const timePanels: PanelSpec[] = [];
@@ -713,20 +753,36 @@ export function AnalysisWorkbench() {
         series: timeSeries,
       });
     }
+    const preview = rawArtifact && !live ? previewPanel(rawArtifact) : undefined;
+    if (preview && !parentPreview) timePanels.splice(0,timePanels.length,preview);
+    if (!live && ["response","scatter"].includes(activeResult?.analysisType || "")) return resultPanels;
     const resultsForTab = activeChartTabId === LIVE_CHART_TAB_ID ? [] : resultPanels;
-    const modeForTab = activeChartTabId === LIVE_CHART_TAB_ID ? "metrics" : presentation;
+    const modeForTab = live ? "metrics" : resultPanels.length && presentation==="metrics"
+      && activeResult?.analysisType!==tool?.backendTool ? "focus" : presentation;
     return composeWorkbenchPanels(modeForTab, timePanels, resultsForTab);
-  }, [activeChartTabId, parentPreview, presentation, resultPanels, timeFrame, timeSeries]);
+  }, [activeChartTabId, parentPreview, presentation, resultPanels, timeFrame, timeSeries, rawArtifact,live,activeResult,tool]);
 
-  const [sampleTool, chooseSample] = useState("阶跃响应");
-  const [showSample, setShowSample] = useState<boolean>();
-  const sample = showSample ?? (!inspection && !datasetsQuery.data?.length);
+  const runBoard = async (indices:number[]) => {
+    if (!inspection || board.busy) return;
+    setMessage("综合分析运行中…");
+    const failed=await board.run(inspection,indices);
+    if (failed===undefined) return;
+    setBottomTab("results");
+    setMessage(failed ? "分析结束，"+failed+" 张图未生成，请查看对应图表提示" : "分析完成");
+  };
+  const showBoard=()=>{
+    setActiveTab(LIVE_CHART_TAB_ID);
+    setOverviewMode(true);
+    setInspector("tool");
+    setChartLayout("grid");
+    setBottomTab("results");
+  };
   const rangeBounds = inspection
     ? {
       first: inspection.first,
       end: inspection.end,
       total: inspection.end - inspection.first,
-      limit: toolSampleLimit(toolId),
+      limit: composite ? 32768 : toolSampleLimit(toolId),
     }
     : null;
 
@@ -734,7 +790,7 @@ export function AnalysisWorkbench() {
     <main
       className={[
         "workbench-shell",
-        sample ? "sample" : "",
+        composite ? "composite" : "",
         navCollapsed ? "nav-collapsed" : "",
         inspectorCollapsed ? "insp-collapsed" : "",
         dockCollapsed ? "dock-collapsed" : "",
@@ -753,10 +809,10 @@ export function AnalysisWorkbench() {
             <a href="/workbench/" aria-current="page">分析</a>
             <span>学习</span><span>知识库</span><span>项目</span>
             </nav>
-            <button onClick={()=>setShowSample(!sample)}>{sample?"返回数据工作区":"综合分析示例"}</button>
+            <button disabled={!inspection || !!parentPreview} aria-pressed={composite} onClick={showBoard}>综合分析</button>
         </div>
         <div className="chrome-row">
-          {sample ? <SampleMenu tool={sampleTool} choose={chooseSample}/> : <ToolLibrary />}
+          <ToolLibrary onSelectTool={()=>setOverviewMode(false)} />
           <div className="run-actions">
             <button type="button" onClick={() => setImportOpen(true)}>导入数据</button>
             <button
@@ -781,24 +837,23 @@ export function AnalysisWorkbench() {
             <button
               type="button"
               className="primary"
-              title={sample ? "示例预览，请先导入数据或返回数据工作区" : undefined}
-              disabled={sample || runMutation.isPending || !tool}
-              onClick={() => runMutation.mutate()}
+              disabled={board.busy || runMutation.isPending || !inspection || !tool}
+              onClick={() => composite ? void runBoard([0,1,2,3]) : runMutation.mutate()}
             >
-              {tool?.presentation.createDerivedSignal ? "生成派生" : "运行分析"}
+              {!composite && tool?.presentation.createDerivedSignal ? "生成派生" : "运行分析"}
             </button>
             <ChromeMoreMenu>
               <button
                 type="button"
                 role="menuitem"
-                disabled={!rawArtifact}
+                disabled={!selectedRaw}
                 onClick={() => {
-                  if (!rawArtifact) return;
-                  const blob = new Blob([JSON.stringify(rawArtifact, null, 2)], {type: "application/json"});
+                  if (!selectedRaw) return;
+                  const blob = new Blob([JSON.stringify(selectedRaw, null, 2)], {type: "application/json"});
                   const url = URL.createObjectURL(blob);
                   const link = document.createElement("a");
                   link.href = url;
-                  link.download = `servobuddy-${activeResult?.analysisResultId || "result"}.json`;
+                  link.download = `servobuddy-${displayed?.analysisResultId || "result"}.json`;
                   link.click();
                   setTimeout(() => URL.revokeObjectURL(url), 1000);
                 }}
@@ -824,9 +879,9 @@ export function AnalysisWorkbench() {
             </ChromeMoreMenu>
           </div>
         </div>
-        <div className="run-row" hidden={sample}>
+        <div className="run-row">
           <span className="muted" aria-live="polite" title={message || undefined}>
-            {tool ? `当前：${tool.name}` : "未选择工具"}
+            {composite ? "当前：综合分析" : tool ? `当前：${tool.name}` : "未选择工具"}
             {message ? ` · ${message}` : ""}
           </span>
         </div>
@@ -838,17 +893,21 @@ export function AnalysisWorkbench() {
         onClose={() => setImportOpen(false)}
         onMessage={setMessage}
         onImported={(datasetId, notice) => {
+          importing.current=true;
           void (async () => {
             await queryClient.invalidateQueries({queryKey: ["datasets"]});
             await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
-            await openDataset(datasetId);
-            setShowSample(false);
-            setMessage(notice);
-          })();
+            const next=await openDataset(datasetId);
+            if (!next) return;
+            setMessage("正在生成综合图表…");
+            const failed=await board.run(next,[0,1,2,3],true);
+            if (failed===undefined) return;
+            setBottomTab("results");
+            setMessage(notice+(failed?" · "+failed+" 张图无有效结果，请查看图内提示":" · 综合分析完成"));
+          })().catch(error=>setMessage(String(error))).finally(()=>{importing.current=false;});
         }}
       />
 
-      {sample ? <SampleDesk key={sampleTool} tool={sampleTool} choose={chooseSample}/> : <>
       <aside className={`nav-dock${navCollapsed ? " is-collapsed" : ""}`} aria-label="资源">
         {navCollapsed ? (
           <button
@@ -892,19 +951,26 @@ export function AnalysisWorkbench() {
       <LayoutSplitters />
 
       <ChartWorkspace
-        title="分析画布"
+        title={composite?"综合分析":"分析画布"}
+        selectedPanel={composite?"board-"+board.selected:undefined}
+        onPanelSelect={composite?id=>{
+          if (!id.startsWith("board-")) return;
+          board.select(Number(id.slice(6)));
+          setBottomTab("results");
+        }:undefined}
         subtitle={inspection
           ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
           : "请选择数据集"}
-        mode={presentation}
+        mode={composite?"grid":presentation}
         allowedModes={tool?.presentation.allowedOverrides || []}
-        panels={panels}
+        panels={composite?board.panels:panels}
         overview={{frame: timeFrame, series: timeSeries}}
         rangeBounds={rangeBounds}
         onSelectFullRange={inspection ? () => applyFullRange(inspection) : undefined}
       />
 
       <ContextInspector
+        boardSettings={composite && inspection ? <BoardSettings board={board} inspection={inspection} onRun={()=>void runBoard([board.selected])}/> : undefined}
         tool={tool}
         result={activeResult}
         inspection={inspection}
@@ -913,11 +979,10 @@ export function AnalysisWorkbench() {
       />
 
       <ResultInspector
-        result={activeResult}
+        result={displayed}
         inspection={inspection}
         onOpenDerived={id => void openDataset(id)}
       />
-      </>}
     </main>
   );
 }

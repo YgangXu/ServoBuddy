@@ -13,19 +13,20 @@ from .dataset_query import StoreDatasetQuery
 from .display import display_frame
 from . import signal_processing as dsp
 from . import transforms
+from .response_analysis import response
 from .signal_analysis import (
     AnalysisError, IMPLEMENTATION_VERSION, MAX_FFT, MAX_SAMPLES, VERSION,
     correlation, normalize_quality_policy, spectrum, statistics, valid_value,
 )
 from .spectral_analysis import SPECTRAL_VERSION, stft
 
-TOOLS = ("statistics", "fft", "stft", "compare", "correlation", "transient", "transform")
+TOOLS = ("statistics", "fft", "stft", "compare", "correlation", "transient", "transform", "response", "scatter")
 ALIGNMENTS = ("offset", "time")
 WORKFLOW_VERSION = "a5-workflow/1"
 MAX_WORKFLOW_STEPS = 8
 _STEP_KEYS = ("operation", "parameters", "output_name", "comparison", "alignment")
 _ANALYSIS_KEYS = (
-    "tool", "variance_mode", "comparison", "alignment", "max_lag", "normalization", "scaling", "hop",
+    "tool", "view", "open_loop", "variance_mode", "comparison", "alignment", "max_lag", "normalization", "scaling", "hop",
     "initial", "final", "reference_samples", "low_pct", "high_pct", "settling_band_pct",
     "nfft", "window", "remove_dc", "method", "segment_length", "overlap", "detrend",
     "zero_pad", "bands", "peak_count", "peak_min_relative_height",
@@ -118,8 +119,21 @@ def _tool_options(tool, body):
         if variance_mode not in ("population", "sample"):
             raise ValueError("statistics requires variance_mode 'population' or 'sample'")
         return {"variance_mode": variance_mode}
+    if tool == "scatter":
+        return {}
+    if tool == "response":
+        size = body.get("segment_length", 256)
+        window = body.get("window", "hann")
+        flag = body.get("open_loop", False)
+        if type(size) is not int or type(flag) is not bool or not isinstance(window, str):
+            raise ValueError("Invalid frequency response parameters")
+        return {"segment_length": size, "window": window, "open_loop": flag,
+                "view": "nyquist" if body.get("view") == "nyquist" else "bode"}
     if tool == "fft":
-        return _spectral_options(body)
+        options = _spectral_options(body)
+        if body.get("view") == "psd":
+            options["view"] = "psd"
+        return options
     if tool == "stft":
         options = {"window": body.get("window", "hann"), "segment_length": body.get("segment_length"),
                    "hop": body.get("hop"), "zero_pad": body.get("zero_pad", False),
@@ -265,13 +279,18 @@ class AnalysisWorkbench:
         if tool not in TOOLS or type(count) is not int or not 1 <= count <= MAX_SAMPLES:
             raise ValueError(f"Choose a supported tool ({', '.join(TOOLS)}) and a sample count from 1 to 32768")
         primary = Selection.parse(body.get("input"))
-        needs_second = tool == "compare" or (tool == "transform" and body.get("operation") in transforms.BINARY)
+        needs_second = tool in ("compare", "response", "scatter") or (tool == "transform" and body.get("operation") in transforms.BINARY)
         allows_second = needs_second or tool == "correlation"
         secondary = None
         if allows_second and body.get("comparison") is not None:
             secondary = Selection.parse(body["comparison"])
         elif needs_second:
             raise ValueError(f"{tool} requires a comparison signal")
+        if tool in ("response", "scatter") and (
+            primary.dataset_id != secondary.dataset_id or primary.first != secondary.first
+            or primary.channel_id == secondary.channel_id
+        ):
+            raise ValueError("请选择同一数据集同一区间的两个不同通道")
         quality_policy = normalize_quality_policy(body.get("quality_policy"))
         options = _tool_options(tool, body)
         if secondary is not None:
@@ -388,7 +407,7 @@ class AnalysisWorkbench:
             dt = source["time_base"]["period_ns"] / 1e9
 
             if tool == "fft":
-                spectral, bins = spectrum(pairs, source["rate_hz"], **options)
+                spectral, bins = spectrum(pairs, source["rate_hz"], **{k: v for k, v in options.items() if k != "view"})
                 metrics.update(spectral)
                 limitations.append("Peak and harmonic frequencies are bin estimates; no interpolation.")
                 if spectral["zero_padded"]:
@@ -415,6 +434,27 @@ class AnalysisWorkbench:
                                            else (f"{unit}²/Hz" if unit else None)]
                 if spectral["unused_tail_samples"]:
                     warnings.append(f"STFT left {spectral['unused_tail_samples']} tail samples unused.")
+            elif tool in ("response", "scatter"):
+                left = _contiguous(pairs, quality_policy)
+                right = _contiguous(comparison_pairs, quality_policy)
+                panels.append(self._preview(result_id, sources[1], comparisons))
+                if tool == "scatter":
+                    bins = [[x, y] for x, y in zip(left, right, strict=True)]
+                    metrics.update(correlation(pairs, comparison_pairs))
+                    metrics.update(series_columns=["x", "y"], series_units=[unit, sources[1]["unit"]],
+                                   paired_samples=len(bins))
+                else:
+                    result, bins = response(left, right, source["rate_hz"],
+                                            **_pick(options, ("segment_length", "window", "open_loop")))
+                    metrics.update(result)
+                    units.update(frequency_resolution_hz="Hz", gain_crossover_hz="Hz",
+                                 phase_margin_deg="°", gain_margin_db="dB",
+                                 min_frequency_hz="Hz", max_frequency_hz="Hz")
+                    limitations.append("H1 估计，50% 重叠，仅显示有效激励频点。裕度仅为首个下降交点估计。")
+                    if result["segments"] == 1:
+                        warnings.append("单段数据不能验证相干性，未估计裕度。")
+                    elif options["open_loop"] and result["gain_margin_db"] is None:
+                        warnings.append("未测得有效的 −180° 交点，增益裕度未知。")
             elif tool == "correlation":
                 left = _contiguous(pairs, quality_policy)
                 right = _contiguous(comparison_pairs, quality_policy) if comparison_pairs is not None else left

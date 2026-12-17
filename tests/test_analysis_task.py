@@ -53,6 +53,28 @@ class AnalysisTaskTests(unittest.TestCase):
             time.sleep(0.02)
         self.fail(f"task did not finish: {self.jobs.get_task(task_id)}")
 
+    def test_paired_artifacts_preserve_direction_and_window(self):
+        info = self.record()
+        args = self.request(info, count=32)
+        other = dict(args["input"], channel_id=info["channels"][1]["channel_id"])
+        self.jobs.start()
+        for tool in ("scatter", "response"):
+            request = dict(args, tool=tool, comparison=other, segment_length=16)
+            with self.assertRaises(ValueError):
+                self.jobs.submit(dict(request, comparison=args["input"]), "invalid-" + tool)
+            accepted = self.jobs.submit(request, "paired-test-" + tool)
+            task = self.wait(accepted["task_id"])
+            self.assertEqual(task["status"], "succeeded", task)
+            saved = json.loads(self.jobs.read_content(task["artifact_id"])[0])
+            self.assertEqual(saved["sources"][1]["channel_id"], other["channel_id"])
+            self.assertEqual(saved["series_count"], len(saved["bins"]))
+            if tool == "scatter":
+                self.assertEqual(len(saved["bins"]), 32)
+                self.assertAlmostEqual(saved["metrics"]["pearson_r"], -1)
+            else:
+                self.assertGreater(saved["metrics"]["response_bins"], 0)
+                self.assertEqual(len(saved["bins"][0]), 6)
+
     def test_sb_m0_api_010_queued_task_keeps_snapshot_and_reopens_artifact(self):
         info = self.record()
         manifest = self.store.workspace / info["dataset_id"] / "manifest.json"
