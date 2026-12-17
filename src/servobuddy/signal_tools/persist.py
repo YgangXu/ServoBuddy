@@ -51,6 +51,7 @@ def execute_v15(workbench, options, sources, pair_sets, quality_policy, result_i
     if derived_meta:
         metrics["derived"] = derived_meta[0]
     warnings = [item["message"] if isinstance(item, dict) else str(item) for item in outcome.get("warnings") or []]
+    bins = outcome.get("bins") or None
     summary = {
         "analysis_result_id": result_id,
         "analysis_run_id": result_id,
@@ -64,9 +65,9 @@ def execute_v15(workbench, options, sources, pair_sets, quality_policy, result_i
         "warnings": warnings,
         "tables": outcome.get("tables") or [],
         "sources": sources,
-        "series_ref": result_id,
-        "series_count": len(outcome.get("bins") or []),
-        "bins": outcome.get("bins"),
+        "series_ref": f"/api/v1/workbench/runs/{result_id}/series" if bins else None,
+        "series_count": len(bins) if bins else 0,
+        "bins": bins,
         "previews": [workbench._preview(result_id, sources[0], _rows(sources[0], pair_sets[0]))],
     }
     if metrics.get("frequency_resolution_hz") is not None:

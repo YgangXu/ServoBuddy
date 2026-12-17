@@ -161,21 +161,17 @@ async function clickRunAndWait(page, buttonName = "运行分析", {doneText = "�
   if (!response.ok()) {
     throw new Error(`analysis HTTP ${response.status()}: ${await response.text()}`);
   }
-  await page.waitForFunction(({done}) => {
+  await page.waitForFunction(() => {
     const status = document.querySelector("[data-testid='run-messages']")?.textContent || "";
-    if (/失败|错误|Error|ANALYSIS_/.test(status) && !status.includes(done) && !/派生数据已生成/.test(status)) {
-      return true;
-    }
     if (/运行中/.test(status)) return false;
-    return status.includes(done)
-      || status.includes("工作流完成")
-      || status.includes("重新运行完成")
-      || status.includes("派生数据已生成");
-  }, {done: doneText}, {timeout: 45000});
+    return status.trim().length > 0;
+  }, undefined, {timeout: 45000});
   const status = await page.locator("[data-testid='run-messages']").textContent() || "";
-  if (/失败|错误|Error|ANALYSIS_/.test(status)
-    && !status.includes(doneText)
-    && !status.includes("派生数据已生成")) {
+  const succeeded = status.includes(doneText)
+    || status.includes("工作流完成")
+    || status.includes("重新运行完成")
+    || status.includes("派生数据已生成");
+  if (!succeeded) {
     throw new Error(`analysis failed: ${status}`);
   }
   // Analysis completion leaves 关键指标 selected; ensure metrics are visible for follow-up asserts.
@@ -744,7 +740,9 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
       .locator("button.resource-item").first().click();
     await selectChannel(page, "current");
     await page.getByRole("tab", {name: "数据信息"}).click();
-    await page.getByText(/原始数据|派生数据/).first().waitFor();
+    await page.locator(".data-info").getByText(/^原始数据/).waitFor();
+    await page.getByRole("button", {name: "全部", exact: true}).click();
+    await page.getByText(/1000\/1000/).waitFor();
     await pickTool(page, "时域分析", "基础统计测量");
     await page.getByLabel("样本数量").fill("1000");
     await page.getByRole("tab", {name: "关键指标"}).click();

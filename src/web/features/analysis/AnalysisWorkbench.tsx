@@ -24,6 +24,7 @@ import {LayoutSplitters} from "./LayoutSplitters";
 import {
   QUALITY_POLICIES,
   resolveChannelSelection,
+  noteBackgroundError,
   toolSampleLimit,
   useWorkspaceStore,
 } from "@/core/workspace/store";
@@ -352,9 +353,7 @@ export function AnalysisWorkbench() {
         setTimeSeries(applyFocusHighlight(series, focusId));
         setTimeFrame(buildFrame(inspection.time_base, start, count, series[0]?.points.length || 0));
       } catch (error) {
-        if (!cancelled) {
-          setMessage(error instanceof Error ? error.message : String(error));
-        }
+        if (!cancelled) noteBackgroundError(error, setMessage);
       }
     })();
     return () => {

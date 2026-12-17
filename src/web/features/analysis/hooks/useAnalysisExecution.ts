@@ -230,12 +230,19 @@ export function useAnalysisExecution(input: {
       const {task, datasetSequence} = payload;
       await queryClient.invalidateQueries({queryKey: ["datasets"]});
       await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
-      if (datasetSequence !== input.openSequence.current) return;
+      const stillCurrent = () => datasetSequence === input.openSequence.current;
+      if (!stillCurrent()) {
+        setMessage("数据集已切换，本次结果未显示");
+        return;
+      }
       const artifactId = String(task.artifact_id || "");
       setBottomTab("metrics");
       if (input.tool?.presentation.createDerivedSignal && artifactId) {
         const raw = await readArtifactContent(artifactId);
-        if (datasetSequence !== input.openSequence.current) return;
+        if (!stillCurrent()) {
+          setMessage("数据集已切换，本次结果未显示");
+          return;
+        }
         const view = toResultView(raw);
         if (view.analysisResultId) {
           input.setArtifactByResult(prev => ({...prev, [view.analysisResultId]: artifactId}));
@@ -243,7 +250,10 @@ export function useAnalysisExecution(input: {
         const derivedId = view.derivedSignalRefs?.[0];
         if (derivedId) {
           await input.datasetsRefetch();
-          if (datasetSequence !== input.openSequence.current) return;
+          if (!stillCurrent()) {
+            setMessage("数据集已切换，本次结果未显示");
+            return;
+          }
           await input.openDataset(derivedId);
           setMessage("派生数据已生成，可继续做 FFT / Bode 等分析");
           return;

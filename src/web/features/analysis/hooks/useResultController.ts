@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import type {ToolDefinition} from "@/core/tool-runtime/registry";
 import {defaultGroupLayout, resultGroupLabel} from "@/core/workspace/analysisGroups";
-import {useWorkspaceStore} from "@/core/workspace/store";
+import {noteBackgroundError, useWorkspaceStore} from "@/core/workspace/store";
 import {COLORS, fetchAllSeriesBins, isStftFrames, type SeriesBin} from "@/services/api/samples";
 import {readArtifactContent} from "@/services/api/datasets";
 import type {AnalysisResultView} from "@/shared/types/analysis";
@@ -99,7 +99,7 @@ export function useResultController(input: {
     setActiveResult(null);
     setRawArtifact(null);
     void presentArtifact(artifactId, input.selectedResultId)
-      .catch(error => input.setMessage(error instanceof Error ? error.message : String(error)));
+      .catch(error => noteBackgroundError(error, input.setMessage));
   }, [
     input.selectedResultId,
     artifactByResult,
@@ -134,14 +134,16 @@ export function useResultController(input: {
       return;
     }
     const seriesRef = activeResult.provenance?.series_ref;
-    if (typeof seriesRef !== "string" || !seriesRef) {
+    const savedBins = rawArtifact?.bins;
+    const inlineBins = Array.isArray(savedBins) ? savedBins as SeriesBin[] : null;
+    const seriesCount = Number(activeResult.provenance?.series_count || 0);
+    if (!inlineBins && (typeof seriesRef !== "string" || !seriesRef.startsWith("/") || seriesCount <= 0)) {
       setResultPanels([]);
       return;
     }
     let cancelled = false;
-    const savedBins = rawArtifact?.bins;
-    void (Array.isArray(savedBins) ? Promise.resolve(savedBins as SeriesBin[])
-      : fetchAllSeriesBins(seriesRef, Number(activeResult.provenance?.series_count || 0)))
+    void (inlineBins ? Promise.resolve(inlineBins)
+      : fetchAllSeriesBins(seriesRef as string, seriesCount))
       .then(bins => {
         if (cancelled || !bins.length) return;
         if (activeResult.analysisType === "stft" || isStftFrames(bins)) {
@@ -209,7 +211,7 @@ export function useResultController(input: {
         }
       })
       .catch(error => {
-        if (!cancelled) input.setMessage(error instanceof Error ? error.message : String(error));
+        if (!cancelled) noteBackgroundError(error, input.setMessage);
       });
     return () => {
       cancelled = true;
