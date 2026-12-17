@@ -4,9 +4,9 @@
 > **本文档是 ServoBuddy 当前唯一受维护的产品与软件设计基线。**
 > 后续 PRD、SDD、DDD、ADR、TDD 内容均在本文件内维护，不再拆分生成其他独立设计文档。
 >
-> - 文档版本：V1.13-Review（前端技术栈与渐进迁移架构见 §3.12；A0～A5 实现状态与证据见 §10.3）
+> - 文档版本：V1.14-Review（可扩展分析工作台交互架构见 §7.12.6；前端技术栈见 §3.12；A0～A5 实现状态与证据见 §10.3）
 > - 修订日期：2026-12-17
-> - 修订性质：继承 V1.12-A0A5 的 A0～A5 实现状态与证据；新增 §3.12，冻结 React + TypeScript + Vite 前端技术路线、六个核心引擎、状态管理、可视化、Tool Runtime、渐进迁移与验收门禁；不改变 D01～D05、Python 后端和既有 API 契约
+> - 修订性质：在 V1.13 六引擎与 React 技术路线之上，原位冻结可扩展分析工作台：工具库入口、五种图形展示模式、AnalysisResult 多视图绑定、动态 Context Inspector、Dataset/DerivedSignal/AnalysisResult/View 四类对象与保存/展示解耦、多页签 Chart Workspace；明确暂停继续堆叠分析按钮式扩展，优先补齐六个基础机制。不改变 D01～D05、Python 后端权威计算边界和既有 REST/SSE 契约
 > - 当前状态：**V1.11-Review / Conditional Pass；既有 Gate 1 批准范围仍为 TASK-001；A1 模块级证据见 §10.3；A0 首刀（CSV/TXT/XLSX）范围批准已记入 §15.3，允许按 §7.11.1.0 开工；模块交付和最终发布分别按 Gate 2、Gate 3 执行**
 > - 产品决议 D01～D05：保持用户已确认状态，不擅自修改
 >
@@ -84,6 +84,7 @@
 | V1.11-A0-Gate | 2026-12-16 | §15.3 记录 A0 首刀范围批准（产品/架构）；获准按 §7.11.1.0 正式编码 CSV/TXT/XLSX；不含 A0.1；Gate 2 仍须 SB-M0-IMP-* 证据 |
 | V1.12-A0A5 | 2026-12-16 | 记录 A0～A5 实现状态与测试证据（§10.3）：A2 窗函数/Welch/峰值/THD/频带/SNR/STFT；A3 微积分、FIR/IIR/Notch、重采样、相关、信号运算与派生 Dataset（`source.type=derived` + derivation，§7.12.4.1，待评审确认）；A4 中文工作台与导入向导；A5 时间对齐对比、误差指标、工作流与重跑。修复：常量序列偏度/峰度返回未定义、导入时间戳 float32 精度丢失。Gate 2 仍待评审 |
 | V1.13-Frontend-Architecture | 2026-12-17 | 冻结 React + TypeScript + Vite 技术栈及 TanStack Query / Zustand 状态分工；新增 §3.12 前端目录边界、Workspace/Tool/Visualization/Result/Resource/Inspector 六引擎、ChartSpec、渐进迁移和前端验收门禁；保留 Python 后端、REST/SSE、现有 Waveform 与 D01～D05。此修订为设计基线，不代表代码迁移或 Gate 2 已完成 |
+| V1.14-Extensible-Workbench | 2026-12-17 | 产品确认：固定「左数据/中波形/右参数/下结果」五区不足以支撑工具持续扩展。扩展 §7.12.6 与 §3.12：工具库（分类/搜索/收藏）+ Schema 驱动动态参数检查器 + 多图形 Chart Workspace + 与 AnalysisResult 绑定的 Result Inspector + 数据资源树；定义 Overlay/Stack/Focus/Grid/Metrics 五种展示模式；明确 Dataset、DerivedSignal、AnalysisResult、View 四类对象及保存与展示解耦。现有五区实现视为过渡脚手架。此修订为设计基线，不代表工作台重构或 Gate 2 已完成 |
 
 ---
 
@@ -254,8 +255,9 @@ MVP-0 通过验收后，优先打通一条最小真实硬件链路，再扩展�
 | PRD-ANL-003 | 频谱分析 | FFT、幅值/相位谱、PSD、ASD、窗函数和 Welch 参数可追溯且通过数值验证 | MVP-0 / A2 |
 | PRD-ANL-004 | 数学运算与信号处理 | 微分、积分、滤波、去均值/趋势、归一化和重采样定义明确并通过参考测试 | MVP-0 / A3 |
 | PRD-ANL-005 | 信号关系与数据对比 | 自/互相关、同一 Dataset 多通道运算和时间对齐可追溯；跨 Dataset 比较在 A5 交付 | MVP-0 / A3-A5 |
-| PRD-ANL-006 | 分析工作台 | 多图表、联动游标、参数面板、结果表和布局恢复可用 | MVP-0 / A4 |
-| PRD-ANL-007 | 分析流程与结果管理 | 派生信号、AnalysisResult、Artifact 和工作流可重复执行 | MVP-0 / A5 |
+| PRD-ANL-006 | 分析工作台 | 工具库入口、动态参数检查器、多图形工作区、联动游标、结果表、布局恢复；展示模式与数据类型兼容 | MVP-0 / A4+ |
+| PRD-ANL-007 | 分析流程与结果管理 | Dataset / DerivedSignal / AnalysisResult / View 分管；Artifact、工作流可重复执行；保存与展示解耦 | MVP-0 / A5 |
+| PRD-ANL-009 | 可扩展工具注册 | 新算法以 Tool Registry + Parameter Schema + 默认展示策略接入，不改工作台骨架 | MVP-0 / A4+ |
 | PRD-ANL-008 | 算法准确性门禁 | 每个算法有解析/参考向量、边界测试、容差和版本记录 | MVP-0 / A1-A5 |
 | PRD-IMP-001 | 常见工程文件导入 | A0 首刀：CSV/TXT、XLSX；A0.1：MAT v4/v5/v7、NPY/NPZ。按版本矩阵验证 | MVP-0 / A0 |
 | PRD-IMP-002 | 非规范结构识别 | 编码、分隔符、表头、数据区域、Sheet、行列方向及候选时间列识别 | MVP-0 / A0 |
@@ -739,6 +741,9 @@ src/web/
 - Parameters：字段类型、默认值、枚举、范围、单位、条件显示、必填性和约束。
 - Execution：后端 Application API / Task 类型、请求 DTO 和幂等要求。
 - Output：指标、ChartSpec、表格、派生 Dataset/Signal、警告和 Artifact 引用。
+- Presentation：默认展示模式（overlay / stack / focus / grid / metrics）、是否创建 DerivedSignal、是否默认打开结果面板、兼容的用户覆写选项。
+
+工具入口不得继续依赖顶部平铺按钮作为唯一扩展方式。Tool Registry 同时服务分类菜单、可搜索工具库和常用工具收藏；UI、Chat 与未来 AI Agent 共用同一注册表。新增算法原则上只增加算法实现、参数 Schema 与注册信息，不修改工作台骨架。
 
 参数 Schema 的权威约束由后端维护或发布；前端可基于 Schema 动态生成 select、number、text、checkbox、slider、单位输入和条件参数组。前端校验只用于即时反馈，后端必须再次完整校验，不能信任客户端提交值。修改影响计算结果的参数必须创建新的 AnalysisRun/Task，禁止覆盖历史运行和结果。
 
@@ -786,26 +791,35 @@ AnalysisResult、AnalysisRun、Task 和 Artifact 的权威状态仍由后端 API
 
 ### 3.12.7 Context Inspector 与工作台布局
 
-工作台沿用 §7.12.6 的左侧数据导航、中央图表画布、右侧属性面板、底部结果区和顶部工具区。右侧 Inspector 按当前选择上下文切换：
+工作台骨架保持统一，内容随当前工具、选中资源和 AnalysisResult 动态变化；详细交互与对象边界见 §7.12.6。区域职责：
 
-- Tool Context：输入资源、算法参数、质量策略和执行设置。
-- Chart Context：轴范围、单位、图例、曲线可见性和显示方式。
-- Data Context：单位、采样率、时间基准、质量统计和来源链。
-- Result Context：指标、运行参数、警告、算法版本和追溯信息。
+- 顶部：工具库入口（分类 / 搜索 / 收藏）与运行控制，不把全部工具平铺为永久按钮。
+- 左侧：Data Resource Tree（原始 Dataset、DerivedSignal、AnalysisResult、工作流与导出入口）。
+- 中央：Chart Workspace——多分析页签 + 页签内多图形面板，而不是单一固定波形槽位。
+- 右侧：Context Inspector，按选中对象切换职责，不把所有工具参数堆在同一静态表单中。
+- 底部：Result Inspector，与当前选中的 AnalysisResult 绑定显示指标、特征表、警告与来源。
+
+右侧 Inspector 按当前选择上下文切换：
+
+- Tool Context：输入资源、算法参数、质量策略、执行设置与默认/可选展示模式。
+- Chart Context：坐标轴、线型、颜色、显示范围、图例与曲线可见性。
+- Data Context：采样率、单位、时间基准、通道、质量统计与来源链。
+- Derived Context：生成算法、参数、父信号引用与单位传播。
+- Result Context：历史参数、算法版本、警告、指标定义与追溯信息。
 
 MVP-0 工作区交互范围：
 
 | 能力 | 优先级 |
 |---|---|
-| 多页签、水平/垂直分屏、尺寸调整 | P0 |
+| 多分析页签、页签内单图/上下/左右/四宫格布局 | P0 |
 | 面板关闭/聚焦/最大化与恢复 | P0 |
 | 布局保存、版本校验和重启恢复 | P0 |
 | 左右面板与底部结果区折叠 | P0 |
-| 图表复制、独立图表分屏 | P1 |
-| 撤销/重做、自由拖拽停靠 | P2 |
+| 图表复制、独立图表分屏、拖动排序 | P1 |
+| 撤销/重做、复杂自由拖拽停靠 | P2 |
 | 浮动窗口、多显示器 | P2 |
 
-不在首期实现复杂 IDE 级自由拖拽停靠系统。布局仍按 §3.8 的 split/tabs 树结构存储，保存相对比例而非屏幕绝对像素。面板关闭仅释放 UI 资源，不得隐式停止 DataSource、Recording 或 Task。
+不在首期实现复杂 IDE 级自由拖拽停靠系统。布局仍按 §3.8 的 split/tabs 树结构存储，保存相对比例而非屏幕绝对像素。面板关闭或隐藏曲线仅释放/改变 View，不得隐式删除 Dataset、DerivedSignal、AnalysisResult，也不得隐式停止 DataSource、Recording 或 Task。
 
 ### 3.12.8 前端状态管理与性能隔离
 
@@ -825,16 +839,16 @@ SSE 事件只作为状态变化提示，收到事件后按需查询权威资源�
 
 ### 3.12.9 渐进迁移策略与兼容约束
 
-迁移采取 Strangler / Adapter 方式，按 Feature 逐步替换，不进行一次性全站重写：
+迁移采取 Strangler / Adapter 方式，按 Feature 逐步替换，不进行一次性全站重写。**在可扩展工作台六个基础机制落地前，暂停以“再加一个顶部分析按钮/条件表单分支”的方式扩展新工具。**
 
 1. 建立 Vite + React + TypeScript 基础工程、类型检查、构建和 Playwright 入口；保持 Python 本地服务、REST/SSE 和现有 API 不变。
 2. 先接入 App Shell、Design System、Workspace Manager 和 API/Query Adapter；使用既有 Panel/Layout Contract。
-3. 以 Analysis Workbench 作为首个迁移 Feature，逐步替换旧 `workbench.js`、`tools.js`、`results.js`、`layout.js` 的 UI 编排；按需保留 `charts.js` 和 Waveform，通过 React Adapter 管理实例生命周期。
-4. 把工具参数收集迁移到 Tool Runtime；后端参数校验、AnalysisRun、Task 和结果契约不因 UI 重构改变。
-5. 接入 ChartRegistry、Result Inspector 和派生资源导航；验证分析结果、数据来源和图表读数一致。
+3. 以 Analysis Workbench 作为首个迁移 Feature，按 §7.12.6 统一重构：Tool Registry、Parameter Schema、AnalysisResult 绑定、Chart Workspace、Result Inspector、Data Resource Tree；逐步替换旧 `workbench.js`、`tools.js`、`results.js`、`layout.js`、`nav.js` 的 UI 编排。
+4. 按需保留 `charts.js` 和 Waveform，通过 React Adapter 管理实例生命周期；把工具参数收集迁移到 Schema 驱动的 Tool Runtime。
+5. 接入 ChartRegistry、五种展示模式路由、Result Inspector 与资源树；验证“选中某次 AnalysisResult 时图形/指标/参数/来源同步切换”。
 6. Analysis 通过独立 E2E 与回归后，再评估 Monitor 等 Feature 的迁移；不要求同一批次重写 Monitor。
 
-迁移期间允许旧页面与 React Feature 并存，但同一资源不得出现两套写入权威。不得复制 Python 分析算法到浏览器，不得改变 Dataset Binary/Manifest、Task 生命周期、Artifact 不可变性、API 安全边界或 D01～D05。未完成测试的迁移不得标记为完成；旧实现只有在新实现覆盖既有功能和测试后才能删除。
+迁移期间允许旧五区页面与新工作台并存，但同一资源不得出现两套写入权威。不得复制 Python 分析算法到浏览器，不得改变 Dataset Binary/Manifest、Task 生命周期、Artifact 不可变性、API 安全边界或 D01～D05。未完成测试的迁移不得标记为完成；旧实现只有在新实现覆盖既有功能和测试后才能删除。
 
 ### 3.12.10 前端验收与架构门禁
 
@@ -844,9 +858,10 @@ SSE 事件只作为状态变化提示，收到事件后按需查询权威资源�
 | 依赖边界 | Feature 不访问其他 Feature 私有实现；core 不依赖业务 Feature |
 | API 兼容 | 现有 REST/SSE DTO、错误、幂等和权限语义不回退 |
 | Workspace | Panel/Layout Schema 校验、布局恢复、失效资源降级、面板卸载清理 |
-| Tool Runtime | Schema 动态渲染、条件参数、前后端校验、幂等执行 |
-| Result | 指标、图表、表格、警告、派生资源和来源追溯完整 |
-| Visualization | 共享游标、单位/轴语义、精确读数、过期响应丢弃和资源释放 |
+| Tool Runtime | Schema 动态渲染、条件参数、前后端校验、幂等执行；工具库分类/搜索/收藏共用注册表 |
+| Result | 指标、图表、表格、警告、派生资源和来源追溯完整；选中结果时视图同步切换 |
+| Visualization | 五种展示模式路由、共享游标、单位/轴语义、精确读数、过期响应丢弃和资源释放 |
+| Resource Tree | Dataset / DerivedSignal / AnalysisResult / View 分管；关闭图形不删数据；删除派生前检查依赖 |
 | 性能 | 固定数据集下测量帧率、交互延迟、内存峰值和大数据绘制；不得影响采集/写盘 |
 | 回归 | 现有 Analysis / Monitor Playwright 用例继续通过；迁移前后结果和行为一致 |
 
@@ -2078,12 +2093,17 @@ AnalysisRun 输入至少包含 Dataset/Manifest Hash、Signal Reference 列表�
 
 **DerivedSignal** 记录输入 Signal 引用、操作名称/版本、参数、时间轴处理、单位传播规则、输出数据类型、输出样本范围和内容 Hash。原始 Dataset 永远不可被分析操作覆盖；派生结果必须作为新资产或有界临时结果保存。
 
-**AnalysisResult** 至少包含：
-- `analysis_result_id`、`analysis_type`、`algorithm_version`、`implementation_version`。
+**AnalysisResult** 是一次分析计算的统一输出对象；前端以“一个结果、多个关联视图”消费，而不是按工具拆独立结果页。至少包含：
+- `analysis_result_id`、`analysis_run_id`、`analysis_type`、`algorithm_version`、`implementation_version`、参数 Schema 版本与冻结参数。
 - 输入 Dataset/Manifest Hash、Signal/Channel、样本窗口、时间范围和质量策略。
 - `metrics[]`：名称、数值、单位、有效样本数、排除样本数和定义标识。
-- `series_ref[]` / `artifact_ref[]`：有界序列或图表引用。
-- `warnings[]`、`limitations[]`、`computed_at`、依赖库版本和执行环境摘要。
+- `tables[]`：峰值、谐波、特征或比较表（可为空）。
+- `series_ref[]` / `charts[]` / `artifact_ref[]`：有界序列、ChartSpec 或 Artifact 引用。
+- `derived_signal_refs[]`：若该次运行创建了派生信号，记录其稳定引用（可为空）。
+- `presentation_hint`：工具默认展示模式及兼容覆写；不强制覆盖用户 View。
+- `warnings[]`、`limitations[]`、`computed_at`、依赖库版本、执行环境摘要与 provenance。
+
+选中某条 AnalysisResult 时，中央图形、底部指标/特征表、右侧参数与来源信息必须同步切换到该结果；禁止出现“图是本次、指标是上次”的状态撕裂。
 
 ### 7.12.2 时域统计与测量
 
@@ -2165,20 +2185,158 @@ FFT、PSD、ASD 是不同物理量，必须分别定义单位与归一化。单�
 
 Analysis Workbench 作为独立 Feature，复用 Workspace Manager、Panel Contract、Analysis API、Dataset Query API 和 Artifact Viewer，不另建平行工作区框架。
 
-布局采用可调整的多面板工作区：
-- 左侧数据导航：Project、Dataset、Channel、DerivedSignal 和 Analysis History。
-- 中央图表画布：支持多个时域/频域/时频图表，添加、关闭、复制、分屏和标签排列。
-- 右侧属性面板：随当前选中图表/分析类型显示参数、轴范围、单位、质量策略和处理设置；可折叠。
-- 底部结果区：统计指标、测量结果、峰值表、质量计数、警告和任务状态；可折叠或独立成 Panel。
-- 顶部工具区：当前 Dataset/Signal、时间窗口、保存、导出和撤销/重做入口。
+**产品确认（V1.14）：**分析页面不能继续按固定「左侧数据、中央单一波形、右侧参数、下方结果」做永久性交互骨架。随着工具数量增加，固定五区与顶部平铺按钮会迅速拥挤，并迫使每个新算法同时改命令条、条件表单、绘图槽位和结果区。目标是：**布局骨架统一，内容随分析任务动态变化；工具、图形、计算结果和派生数据相互关联但独立管理。**
 
-交互要求：
-- 同一时间基准的时域图共享时间游标和缩放；频域图通过 source_ref 关联对应时域窗口。
-- 游标精确读数必须读取原始/派生样本，不得读取显示降采样点作为测量真值。
-- 不同物理单位使用独立 Y 轴；轴范围和单位变换只影响显示。
-- 图表、参数、结果表和选中 Signal 联动；修改计算参数必须创建新的 AnalysisRun。
-- 工作区布局可保存/恢复；左右面板可折叠，中央绘图区优先获得可用空间。
-- 图表 Renderer 只绘制 AnalysisResult/DisplayFrame，不执行权威数值计算；高频数据使用有界缓存和 Worker/批量消息。
+现有五区命令条实现视为过渡脚手架，保留其已验证的 A0～A5 能力与测试；后续统一工作台重构以本节与 §3.12 为准，而不是继续逐个按钮打补丁。
+
+#### 7.12.6.1 六个基础机制（优先于继续堆工具）
+
+在继续大规模增加分析小工具之前，先冻结并实现以下机制：
+
+| # | 机制 | 职责 |
+|---|---|---|
+| 1 | Tool Registry | 统一工具身份、分类、输入/输出类型、参数 Schema、默认展示策略 |
+| 2 | Parameter Schema | Schema 驱动动态表单与前后端校验 |
+| 3 | AnalysisResult | 一次运行的统一输出：指标、序列/图表、特征表、派生引用、警告、provenance |
+| 4 | Chart Workspace | 多分析页签 + 页签内多图形面板；布局模板与联动 |
+| 5 | Result Inspector | 与当前 AnalysisResult 绑定的通用指标/表格/警告面板 |
+| 6 | Data Resource Tree | 原始 Dataset、DerivedSignal、AnalysisResult、工作流与导出的资源导航 |
+
+原则：以后新增第 N 个工具，主要增加算法实现、参数定义和注册信息，而不是重构工作台。UI 与 AI 共用同一 Tool/Application Contract。
+
+#### 7.12.6.2 推荐布局骨架
+
+| 区域 | 内容 | 约束 |
+|---|---|---|
+| 顶部 | 工具库入口、常用工具、运行/停止、保存/导出 | 不把全部工具永久平铺 |
+| 左侧 | 数据资源树：原始数据 / 派生信号 / 分析结果 / 工作流 / 报告导出 | 可折叠；支持搜索过滤 |
+| 中央 | Chart Workspace：多页签；页签内单图、上下、左右或四宫格等多图布局 | 每张图独立管理数据引用与 View |
+| 右侧 | Context Inspector：随选中对象动态切换 | 同一时刻只展示当前需要的信息 |
+| 底部 | Result Inspector：指标、特征表、消息/警告；可折叠 | 必须绑定当前 AnalysisResult |
+
+所有面板可独立调整与折叠。中央区域不是固定的一个波形显示器，而是可容纳多个图形面板的分析画布。
+
+#### 7.12.6.3 工具库入口
+
+不建议把所有工具平铺在顶部。工具入口采用三类共用同一 Tool Registry 的方式：
+
+1. 分类菜单：时域分析、频域分析、信号处理、数学运算、数据比较等。
+2. 可搜索工具库：按名称、别名、输出类型检索。
+3. 常用工具收藏：用户或默认配置的快捷入口。
+
+每个工具注册至少包含：稳定 `tool_id`、分类、显示名、输入类型、参数 Schema、输出类型集合、默认 `presentation`（展示模式、是否创建 DerivedSignal、是否打开结果面板）。示例（契约示意，非已实现 JSON 文件）：
+
+```json
+{
+  "id": "analysis.fft",
+  "category": "spectral",
+  "name": "FFT 频谱分析",
+  "input": "uniform_time_signal",
+  "parameters_schema": "fft_parameters",
+  "outputs": ["frequency_series", "scalar_metrics", "feature_table"],
+  "presentation": {
+    "default_layout": "focus",
+    "chart_type": "spectrum",
+    "metrics_panel": true,
+    "create_derived_signal": false
+  }
+}
+```
+
+#### 7.12.6.4 五种图形展示模式
+
+工具输出的图形放置方式不得使用单一固定规则；按物理含义、坐标域、单位和分析目的选择。每个工具有默认策略，用户可在数据类型兼容的前提下选择叠加、新建图形、新建分析页签或仅计算结果。
+
+| 模式 | 含义 | 适用 | 示例 |
+|---|---|---|---|
+| Overlay | 原图叠加同坐标域、同物理量系列 | 相同单位与坐标域比较 | 滤波前后、指令 vs 实际、多通道同单位 |
+| Stack | 上下分图，共享时间轴与光标 | 同时间域但不同物理量，或需清晰对比处理前后 | 微分、积分、误差、滤波前后 |
+| Focus | 结果成为主图，原图缩小为预览 | 结果与输入属于不同坐标域 | FFT、PSD、STFT、直方图、相关函数 |
+| Grid | 多图组合同时观察 | 一个工具产生多个相关图形 | 幅频+相频、多轴频谱、多滤波效果 |
+| Metrics | 不产生新图，保留当前图，只更新结果面板 | 纯标量/表格计算 | Mean、RMS、Std、Peak-Peak、偏度、峭度 |
+
+兼容性规则：不同坐标域不得默认 Overlay；不同物理单位叠加必须使用独立 Y 轴或改用 Stack/Grid；频域/时频结果不得伪装成时域 Dataset 通道。
+
+#### 7.12.6.5 图形 + 指标的统一结果绑定
+
+多数工具同时产生图形与计算指标（例如 FFT 的频谱曲线 + 主峰频率/幅值/THD/分辨率/噪声底 + 谐波表）。采用 **一个 AnalysisResult，多个关联视图**：
+
+- 中央画布渲染 `charts[]` / `series_ref[]`；
+- 底部 Result Inspector 渲染 `metrics[]`、`tables[]`、`warnings[]`；
+- 右侧 Inspector 显示该结果的冻结参数与 provenance；
+- 资源树中的分析记录条目打开同一 `analysis_result_id`。
+
+点击某次分析记录时，图形、指标、参数、来源同步切换。禁止跨结果拼凑视图状态。
+
+#### 7.12.6.6 动态参数与 Context Inspector
+
+右侧检查器由当前工具的 Parameter Schema 动态生成，而不是在同一 HTML 中堆叠全部工具表单再靠显示/隐藏分支维护。典型结构：
+
+- 公共输入：分析信号、采样频率、分析范围/窗口；
+- 算法参数：随 Schema 变化的字段与条件参数组；
+- 高级参数：默认折叠；
+- 输出方式：自动默认展示策略，允许兼容范围内的用户覆写。
+
+前端校验只做即时反馈；后端完整校验仍为权威。修改影响计算结果的参数必须创建新的 AnalysisRun/Task。
+
+#### 7.12.6.7 四类对象与保存 / 展示解耦
+
+不得把所有输出都叫作 Dataset。工作台明确区分：
+
+| 对象 | 含义 | 持久化 | 典型来源 |
+|---|---|---|---|
+| Dataset | 原始录制或外部导入的时域数据 | 持久；不可覆盖 | 录制、A0 导入 |
+| DerivedSignal | 滤波、微分、积分、重采样、数学运算等产生的新信号 | 持久为派生资产（当前实现可为 `source.type=derived` 的 Dataset，语义上仍是 DerivedSignal） | `analysis.transform` 等 |
+| AnalysisResult | 统计指标、频谱、相关、时频矩阵、特征表等分析结果 | 持久；与 AnalysisRun 绑定 | FFT/PSD/STFT/统计/相关等 |
+| View | 曲线叠加、颜色、缩放、布局、光标等显示状态 | 本地/工作区布局；不冒充领域结果 | 用户交互 |
+
+默认保存策略：
+
+| 操作 | 生成 DerivedSignal | 保存 AnalysisResult | 默认展示 |
+|---|---|---|---|
+| RMS / 基础统计 | 否 | 是 | Metrics |
+| FFT / PSD / STFT | 否（频域/时频结果不是默认时域 Dataset） | 是 | Focus |
+| 低通滤波 / 微分 / 积分 / 重采样 / 两信号运算 | 是 | 是 | Stack 或 Overlay（按单位兼容性） |
+| 信号叠加显示 / 图形缩放 / 显隐曲线 | 否 | 否 | 仅改 View |
+
+解耦规则：
+- 保存了的数据不必立即显示在画布上；
+- 关闭图形 ≠ 删除数据；隐藏曲线 ≠ 删除分析结果；
+- 正式运行默认保存；临时预览可不落持久结果；
+- 删除 DerivedSignal 前必须检查是否存在依赖它的 AnalysisResult / 工作流节点；
+- 连续执行多次分析时，默认更新或追加结果记录，而不是自动堆满中央画布。
+
+资源树建议组织：原始数据 → 派生信号 → 分析结果 → 分析工作流 → 报告与导出。
+
+#### 7.12.6.8 Chart Workspace
+
+中央画布支持多个分析页签；每个页签内部可有多个图形面板。MVP-0 布局模板：
+
+- 单图；
+- 上下分图；
+- 左右分图；
+- 四宫格。
+
+每张图独立管理：数据/结果引用、坐标轴、缩放、光标和显示状态。同一时间域图形可联动游标与缩放；频域图通过 `source_ref` 关联对应时域分析窗口。图形面板支持最大化、关闭、复制、拖动排序、导出图片、添加或移除曲线。精确游标读数必须读取原始/派生样本或权威结果接口，不得把显示降采样点当测量真值。Renderer 只负责绘制，不执行权威数值计算。
+
+#### 7.12.6.9 与当前实现的过渡关系
+
+| 项目 | 当前过渡实现 | 目标设计（本节） |
+|---|---|---|
+| 工具入口 | 固定命令条按钮 / 下拉 | 分类工具库 + 搜索 + 收藏 |
+| 参数面板 | 手工条件表单 | Schema 驱动动态 Inspector |
+| 图形布局 | 预定义槽位（时域/对比等） | 动态多图工作区 + 五种展示模式 |
+| 分析结果 | 按工具分支渲染 | 统一 AnalysisResult 多视图绑定 |
+| 派生数据 | 主要以派生 Dataset 落盘 | DerivedSignal 语义 + 来源管理（存储可继续复用 Dataset Profile） |
+| 多次分析 | 切换“当前结果” | 多页签 / 多图 / 独立历史记录 |
+| 扩展方式 | 改多个前端模块 | 以 Tool Registry 为主要扩展入口 |
+
+交互底线仍保持：
+- 同一时间基准的时域图共享游标和缩放；
+- 不同物理单位使用独立 Y 轴或分图；
+- 修改计算参数必须创建新的 AnalysisRun；
+- 工作区布局可保存/恢复；左右与底部可折叠，中央绘图区优先获得空间；
+- 高频显示使用有界缓存与 Worker/批量消息，不进入普通 UI Store。
 
 ### 7.12.7 Analysis Workflow 与结果管理
 
@@ -2793,7 +2951,7 @@ MVP-0 固定基准负载：
 | A1 | Signal Reference、质量过滤、时域统计、基础测量 | 解析向量、单位、有效样本和异常输入通过。**实现状态（V1.10-A1）**：`StoreDatasetQuery` / Signal Reference；`quality_policy.include_codes`；Mean/Median/Min/Max/Peak/P2P/RMS；总体与样本 Variance/Std；偏度 g1 与 excess kurtosis g2；`metric_entries` + Artifact。证据：`tests/test_a1_statistics.py`、`tests/test_analysis_workbench.py`、`tests/test_analysis_task.py`（SB-M0-ANL-002/004/017、API-010）。V1.12 补充：Crest Factor、阶跃/瞬态测量（上升/下降时间、超调、峰值时间、调节时间，`tests/test_a3_processing.py::StepMetrics`、`tests/test_a5_workflow.py::test_transient_tool`）；常量序列偏度/峰度改为未定义（0/0 不以 0 伪装）。SciPy 交叉对照保留为后续依赖锁定项。 |
 | A2 | FFT、幅值/相位谱、Periodogram、Welch PSD/ASD、窗函数、峰值与频带 | 单/双频、噪声、窗函数增益、PSD 标度和边界容差通过。**实现状态（V1.12-A0A5）**：`spectral_analysis.py`（a2-spectral/1）——5 种周期余弦和窗、coherent gain/ENBW、Periodogram/Welch 线性功率平均、PSD/ASD/相位、显式零填充与真实分辨率、峰值（显著度/半高宽）、谐波/THD、频带功率/RMS、SNR/SINAD/噪声 RMS、STFT（帧×频点上限）。证据：`tests/test_a2_spectral.py`、`tests/test_analysis_workbench.py`、`tests/test_a5_workflow.py::SpectralAdditions`（SB-M0-ANL-003/005/006/007/008）。 |
 | A3 | 微积分、基础数学运算、FIR/IIR/Notch、去均值/趋势、重采样、相关性和时间对齐 | 解析信号、滤波参考响应、单位传播和对齐规则通过。**实现状态（V1.12-A0A5）**：`signal_processing.py`、`transforms.py`（a3-processing/1），派生 Dataset 见 §7.12.4.1。证据：`tests/test_a3_processing.py`（SB-M0-ANL-009/010/011/012/013 及派生 Manifest Schema 校验）。 |
-| A4 | Analysis Workbench、联动图表、游标、参数和结果表 | UI/E2E 交互正确；计算结果仍由后端提供。**实现状态（V1.12-A0A5 + 布局重构）**：五区工作台；通道勾选=叠加显示；命令条区分「分析」（不出新通道）与「派生」（新建 Dataset，上排原始/下排预览）；预处理工作流为多步派生链。证据：`tests/web/analysis.test.mjs`、`tests/web/monitor.test.mjs`（SB-M0-ANL-016）。未实现：图表复制/分屏、撤销/重做、独立 Y 轴多单位叠加。 |
+| A4 | Analysis Workbench、联动图表、游标、参数和结果表 | UI/E2E 交互正确；计算结果仍由后端提供。**实现状态（V1.12-A0A5 + 布局重构）**：当前五区工作台为过渡脚手架——通道勾选=Overlay；命令条区分分析/派生；派生预览上排原始/下排结果；证据见 `tests/web/analysis.test.mjs`、`tests/web/monitor.test.mjs`（SB-M0-ANL-016）。**V1.14 目标**：升级为工具库 + Schema Inspector + Chart Workspace + Result 绑定 + 资源树（§7.12.6）；未实现：五种展示模式路由、工具库搜索/收藏、多页签多图模板、Schema 动态表单全量替换、图表复制/分屏、撤销/重做。 |
 | A5 | 多 Dataset 比较、工作流、历史结果与 Artifact | 输入来源、算法参数、结果版本可追溯且可重复执行。**实现状态（V1.12-A0A5）**：`offset`/`time` 对齐、误差指标与可选互相关；`analysis.workflow` Task；重跑端点；Artifact 追溯原始与派生 Dataset。证据：`tests/test_a5_workflow.py`（SB-M0-ANL-001/012/014/015/017 及 HTTP 工作流/重跑）。 |
 
 A0～A5 是基础分析相关能力的分阶段交付顺序，不代表所有阶段必须在同一切片实现。每阶段按 Gate 2 验收；MVP-0 Gate 3 只验收已批准范围内的交付项，不提前把未排期项伪装为已完成。
@@ -3093,6 +3251,10 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | ADR-142 | Canvas Waveform + ECharts 分类型渲染 | VALIDATE | 固定波形与 STFT 负载下对比帧率、延迟、内存和数据保真；必要时采用专用 Canvas/WebGL Renderer |
 | ADR-143 | 自建轻量 Design System，不引入重型 UI 套件 | ACCEPTED | 组件覆盖、视觉一致性、键盘可达性与可访问性测试 |
 | ADR-144 | React 前端按 Feature 渐进迁移，Python 后端/API 保持兼容 | ACCEPTED | Analysis 首个迁移 Feature 通过回归/E2E；旧实现仅在覆盖后删除 |
+| ADR-145 | 可扩展分析工作台：工具库 + 动态 Inspector + Chart Workspace + Result/Resource | CONFIRMED | §7.12.6 交互原型评审；六个基础机制落地前不继续按钮式堆工具 |
+| ADR-146 | 五种图形展示模式 Overlay/Stack/Focus/Grid/Metrics | CONFIRMED | 每工具默认策略 + 类型兼容校验；用户覆写不得突破坐标域/单位兼容性 |
+| ADR-147 | Dataset / DerivedSignal / AnalysisResult / View 四类对象分管，保存与展示解耦 | CONFIRMED | 资源树与删除依赖检查；关闭图形不删结果；频域结果不默认写成时域 Dataset |
+| ADR-148 | 新分析工具以 Tool Registry 为主要扩展入口 | CONFIRMED | 新工具 PR 必须包含注册信息、参数 Schema、输出类型、默认 presentation 与数值/E2E 证据 |
 
 **说明：**原 ADR-093/094/095 与 D01 重复确认，保留其决策含义但不再作为独立技术决策编号；ADR-112/113 分别归并到 D03 和教材仓库既有方向，避免重复编号造成“多份决策源”。
 
@@ -3127,6 +3289,7 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | Q19 | Workspace Layout 的本地存储与多 Workspace 策略 | 前端工作区 | MVP-0 先按 Workspace ID 保存单份版本化 Layout | 重启恢复、布局迁移和并发保存测试 |
 | Q20 | 高频 Renderer 最终技术组合 | Monitor UI | 保留 Canvas/WebGL/ECharts 候选，不在未测前冻结 | 同一固定负载的帧率、交互延迟、内存和尖峰保真基准 |
 | Q21 | Chat / Monitor 默认空间布局与断点策略 | UI 体验 | 提供默认布局原型，允许用户调整，不冻结像素级尺寸 | 桌面目标分辨率原型评审和可用性测试 |
+| Q23 | Analysis Chart Workspace 默认页签/模板与结果自动开图策略 | 分析工作台 | V1.14：采用 §7.12.6 五种展示模式与“正式运行保存、预览可不保存；不自动堆满画布” | 可用性评审 + 连续多次分析不导致画布失控的 E2E |
 | Q22 | A0 范围批准 | Data Import / Analysis A0 | **范围批准已关闭（V1.11-A0-Gate）**：§15.3 已记录产品/架构批准，允许按 §7.11.1.0 编码 CSV/TXT/XLSX。样本矩阵与 SB-M0-IMP-* Adapter/安全测试仍为 Gate 2 关闭条件 | Gate 2：SB-M0-IMP-* 证据；A0.1 另批 |
 
 ## 15.2 P0 关闭矩阵
