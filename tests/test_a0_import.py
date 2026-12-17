@@ -146,6 +146,34 @@ class A0ImportTests(unittest.TestCase):
             self.imports.probe(source["source_id"])
         self.assertEqual(raised.exception.code, "IMPORT_FORMAT_UNSUPPORTED")
 
+    def test_sb_m0_imp_001b_tab_delimited_txt_with_trailing_header_tab(self):
+        # Instrument .txt exports are often TSV; header may end with a trailing tab.
+        raw = (
+            "序号\t时间戳(s)\tDA输出\t角位置给定\t角位置反馈\t\n"
+            "0\t0.0000000\t-0.03683804\t358.05733468\t358.02724600\n"
+            "1\t0.0000996\t-0.03732151\t358.05703633\t358.02690536\n"
+        ).encode("utf-8")
+        probe = probe_csv_txt(raw, filename="81306.txt")
+        self.assertEqual(probe["delimiter"], "\t")
+        self.assertEqual(probe["column_count"], 5)
+        self.assertEqual(
+            [column["name"] for column in probe["suggested_columns"]],
+            ["序号", "时间戳(s)", "DA输出", "角位置给定", "角位置反馈"],
+        )
+
+        source = self.imports.register_source(filename="81306.txt", content=raw)
+        preview = self.imports.preview(source["source_id"])
+        mapping = preview["mapping"]
+        self.assertEqual(mapping["delimiter"], "\t")
+        self.assertEqual(mapping["time_column"], 1)
+        self.assertEqual(
+            [channel["name"] for channel in mapping["channels"]],
+            ["DA输出", "角位置给定", "角位置反馈"],
+        )
+        report = self.imports.validate(source["source_id"], mapping)
+        self.assertTrue(report["ok_for_dataset"])
+        self.assertEqual(report["sample_count"], 2)
+
     def test_sb_m0_imp_002_table_mapping_header_and_comments(self):
         raw = b"# note\n# another\nt,iq\n0,1\n0.001,2\n\n0.002,3\n"
         source = self.imports.register_source(filename="notes.csv", content=raw)

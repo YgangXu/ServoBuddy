@@ -21,10 +21,9 @@ interface Props {
   onUseCurrentView?: () => void;
 }
 
-/** Bottom dock tabs: key metrics / full results / data samples / run messages. */
+/** Bottom dock tabs: key metrics / data samples / run messages. */
 const TABS = [
   ["metrics", "关键指标"],
-  ["results", "分析结果"],
   ["data", "数据信息"],
   ["messages", "运行消息"],
 ] as const;
@@ -178,29 +177,25 @@ export function ResultInspector({
 
   return (
     <section className={`result-inspector${dockCollapsed ? " is-collapsed" : ""}`} aria-label="结果检查器">
-      <div className="dock-summary" aria-label="分析摘要">
-        <div className="dock-metric-chips" role="list">
-          {pending ? (
-            <span className="dock-chip is-warn" role="listitem">指标待更新</span>
-          ) : null}
-          {keyMetrics.length ? keyMetrics.map(metric => (
-            <span key={metric.name} className="dock-chip" role="listitem" title={metric.name}>
-              <em>{metricLabel(metric.name)}</em>
-              <strong>{formatMetricValue(metric.value)}</strong>
-              {metric.unit && metric.unit !== "1" ? <small>{metric.unit}</small> : null}
-            </span>
-          )) : (
-            <span className="dock-chip muted" role="listitem">
-              {result ? "无关键指标 · 见分析结果" : "运行分析后显示关键指标"}
-            </span>
-          )}
-          {derivedId ? (
-            <button type="button" className="dock-chip-action" onClick={() => onOpenDerived?.(derivedId)}>
-              打开派生数据集
+      <div className="panel-head dock-head">
+        <div className="dock-tabs" role="tablist">
+          {TABS.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === id}
+              onClick={() => {
+                setBottomTab(id);
+                if (dockCollapsed) setDockCollapsed(false);
+              }}
+            >
+              {label}
             </button>
-          ) : null}
+          ))}
         </div>
         <div className="dock-range" role="group" aria-label="分析范围">
+          {pending ? <span className="dock-pending">指标待更新</span> : null}
           <label className="field">
             <span>起始</span>
             <input
@@ -259,25 +254,11 @@ export function ResultInspector({
                 : ""}
             </span>
           ) : null}
-        </div>
-      </div>
-
-      <div className="panel-head dock-head">
-        <div className="dock-tabs" role="tablist">
-          {TABS.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === id}
-              onClick={() => {
-                setBottomTab(id);
-                if (dockCollapsed) setDockCollapsed(false);
-              }}
-            >
-              {label}
+          {derivedId ? (
+            <button type="button" className="dock-chip-action" onClick={() => onOpenDerived?.(derivedId)}>
+              打开派生数据集
             </button>
-          ))}
+          ) : null}
         </div>
         <button
           type="button"
@@ -293,66 +274,47 @@ export function ResultInspector({
       {dockCollapsed ? null : (
       <div className="result-body">
         {activeTab === "metrics" ? (
-          keyMetrics.length ? (
-            <table>
-              <thead>
-                <tr><th>关键指标</th><th>数值</th><th>单位</th></tr>
-              </thead>
-              <tbody>
-                {keyMetrics.map(metric => (
-                  <tr key={metric.name}>
-                    <td title={metric.name}>{metricLabel(metric.name)}</td>
-                    <td>{formatMetricValue(metric.value)}</td>
-                    <td>{metric.unit && metric.unit !== "1" ? metric.unit : metric.unit === "1" ? "无量纲" : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          keyMetrics.length || features.length ? (
+            <>
+              {keyMetrics.length ? (
+                <table>
+                  <thead>
+                    <tr><th>关键指标</th><th>数值</th><th>单位</th></tr>
+                  </thead>
+                  <tbody>
+                    {keyMetrics.map(metric => (
+                      <tr key={metric.name}>
+                        <td title={metric.name}>{metricLabel(metric.name)}</td>
+                        <td className="metric-value">{formatMetricValue(metric.value)}</td>
+                        <td>{metric.unit && metric.unit !== "1" ? metric.unit : metric.unit === "1" ? "无量纲" : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : null}
+              {features.length ? (
+                <table>
+                  <thead>
+                    <tr><th>类型</th><th>频率</th><th>幅值/RMS</th><th>备注</th></tr>
+                  </thead>
+                  <tbody>
+                    {features.map((row, index) => (
+                      <tr key={`${row.kind}-${index}`}>
+                        <td>{row.kind}</td>
+                        <td className="metric-value">{row.frequency == null ? "—" : formatMetricValue(row.frequency)}</td>
+                        <td className="metric-value">{row.amplitude == null ? "—" : formatMetricValue(row.amplitude)}</td>
+                        <td>{row.note || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : null}
+            </>
           ) : (
             <p className="muted">
-              {pending ? "参数、主通道或选区已改变，请运行分析更新指标" : "尚未选中分析结果 · 部分工具只更新指标不改图"}
+              {pending ? "参数、主通道或选区已改变，请运行分析更新指标" : "尚未选中分析产物 · 部分工具只更新指标不改图"}
             </p>
           )
-        ) : null}
-
-        {activeTab === "results" ? (
-          <>
-            {features.length ? (
-              <table>
-                <thead>
-                  <tr><th>类型</th><th>频率</th><th>幅值/RMS</th><th>备注</th></tr>
-                </thead>
-                <tbody>
-                  {features.map((row, index) => (
-                    <tr key={`${row.kind}-${index}`}>
-                      <td>{row.kind}</td>
-                      <td>{row.frequency == null ? "—" : formatMetricValue(row.frequency)}</td>
-                      <td>{row.amplitude == null ? "—" : formatMetricValue(row.amplitude)}</td>
-                      <td>{row.note || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : null}
-            {metrics.length ? (
-              <table>
-                <thead>
-                  <tr><th>全部指标</th><th>数值</th><th>单位</th></tr>
-                </thead>
-                <tbody>
-                  {metrics.map(metric => (
-                    <tr key={metric.name}>
-                      <td title={metric.name}>{metricLabel(metric.name)}</td>
-                      <td>{formatMetricValue(metric.value)}</td>
-                      <td>{metric.unit && metric.unit !== "1" ? metric.unit : metric.unit === "1" ? "无量纲" : "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <p className="muted">{features.length ? null : "当前没有可展示的分析结果表。"}</p>
-            )}
-          </>
         ) : null}
 
         {activeTab === "data" ? (
@@ -413,7 +375,7 @@ export function ResultInspector({
                     <tr key={row.index}>
                       <td>{row.index}</td>
                       <td>{((row.time_ns - inspection.time_base.t0_ns) / 1e6).toFixed(3)}</td>
-                      <td>{row.value == null ? "—" : formatMetricValue(row.value)}</td>
+                      <td className="metric-value">{row.value == null ? "—" : formatMetricValue(row.value)}</td>
                       <td>{QUALITY[row.quality] || row.quality}</td>
                     </tr>
                   ))}

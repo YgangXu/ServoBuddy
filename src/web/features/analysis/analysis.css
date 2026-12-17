@@ -387,64 +387,20 @@
   grid-area: dock;
   border-top: 1px solid var(--sb-line);
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .result-inspector.is-collapsed {
-  grid-template-rows: auto auto;
+  grid-template-rows: auto;
 }
 
-.dock-summary {
-  display: flex;
+.dock-head {
   flex-wrap: wrap;
-  gap: 0.45rem 0.75rem;
   align-items: center;
-  justify-content: space-between;
-  padding: 0.4rem 0.55rem 0.35rem;
+  gap: 0.35rem 0.55rem;
+  padding: 0.25rem 0.4rem;
   border-bottom: 1px solid var(--sb-line);
   background: color-mix(in srgb, var(--sb-panel) 88%, #e7eef8);
-}
-
-.dock-metric-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  align-items: center;
-  min-width: 0;
-  flex: 1 1 220px;
-}
-
-.dock-chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.28rem;
-  padding: 0.18rem 0.45rem;
-  border: 1px solid #d5e2f1;
-  border-radius: 5px;
-  background: #fff;
-  font-size: 11px;
-  color: #3d5168;
-}
-
-.dock-chip em {
-  font-style: normal;
-  color: #6a7f97;
-}
-
-.dock-chip strong {
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  color: #123a66;
-}
-
-.dock-chip small {
-  color: #7a8fa8;
-}
-
-.dock-chip.is-warn {
-  border-color: #e2c46a;
-  background: #fff8e6;
-  color: #8a6a10;
 }
 
 .dock-chip-action {
@@ -455,6 +411,15 @@
   font-size: 11px;
   padding: 0.18rem 0.5rem;
   cursor: pointer;
+}
+
+.dock-pending {
+  font-size: 11px;
+  color: #8a6a10;
+  background: #fff8e6;
+  border: 1px solid #e2c46a;
+  border-radius: 5px;
+  padding: 0.12rem 0.4rem;
 }
 
 .dock-range {
@@ -523,8 +488,8 @@
 .dock-tabs {
   display: flex;
   gap: 0.25rem;
-  padding: 0.4rem;
-  border-bottom: 1px solid var(--sb-line);
+  padding: 0.2rem 0;
+  border-bottom: 0;
 }
 
 .resource-tree,
@@ -946,6 +911,13 @@ button.linkish:hover {
   text-align: left;
   padding: 0.35rem 0.4rem;
   font-size: 0.9rem;
+}
+
+.result-body td.metric-value {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: #123a66;
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
 }
 
 .context-inspector h2,

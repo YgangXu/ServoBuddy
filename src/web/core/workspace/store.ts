@@ -51,7 +51,7 @@ export interface WorkspaceState {
   presentationOverride?: PresentationMode;
   inspectorContext: InspectorContext;
   leftTab: "resources" | "history";
-  bottomTab: "metrics" | "results" | "data" | "messages";
+  bottomTab: "metrics" | "data" | "messages";
   navWidth: number;
   inspectorWidth: number;
   dockHeight: number;

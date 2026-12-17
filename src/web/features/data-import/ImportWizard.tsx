@@ -169,7 +169,7 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
 
         <section className="import-step">
           <label className="file-label">
-            CSV / TXT / XLSX 文件
+            CSV / TXT / TSV / XLSX（上限 64 MiB）
             <input
               type="file"
               accept=".csv,.txt,.tsv,.xlsx"

@@ -224,6 +224,33 @@ test("Workbench layout supports foldable docks and canvas-first clamps", () => {
   assert.match(css, /minmax\(420px, 1fr\)/);
 });
 
+test("Bottom dock drops summary chips and 分析结果; metrics use chip-like values", () => {
+  const inspector = readFileSync(
+    path.join(root, "src/web/features/analysis/ResultInspector.tsx"),
+    "utf8",
+  );
+  const store = readFileSync(
+    path.join(root, "src/web/core/workspace/store.ts"),
+    "utf8",
+  );
+  const css = readFileSync(
+    path.join(root, "src/web/features/analysis/analysis.css"),
+    "utf8",
+  );
+  const imports = readFileSync(
+    path.join(root, "src/web/services/api/imports.ts"),
+    "utf8",
+  );
+  assert.doesNotMatch(inspector, /\["results", "分析结果"\]/);
+  assert.doesNotMatch(inspector, /dock-summary/);
+  assert.match(inspector, /\["metrics", "关键指标"\]/);
+  assert.match(inspector, /metric-value/);
+  assert.match(store, /"metrics" \| "data" \| "messages"/);
+  assert.match(css, /\.result-body td\.metric-value/);
+  assert.match(imports, /64 \* 1024 \* 1024/);
+  assert.doesNotMatch(imports, /1_800_000/);
+});
+
 test("panelOrder helpers reorder and move ids", () => {
   const source = readFileSync(
     path.join(root, "src/web/core/workspace/panelOrder.ts"),

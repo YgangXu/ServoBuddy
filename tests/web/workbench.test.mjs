@@ -574,7 +574,6 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     await page.getByRole("tab", {name: "关键指标"}).click();
     await clickRunAndWait(page);
     await page.locator(".result-body").getByText("信噪比", {exact: true}).waitFor();
-    await page.getByRole("tab", {name: "分析结果"}).click();
     assert.ok(await page.locator(".result-body table tbody tr").count() >= 1);
     // presentArtifact leaves inspector on "result"; column control is available there for FFT.
     await page.getByLabel("第二频谱列").selectOption("3");
@@ -605,7 +604,6 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     await page.getByLabel("段长").fill("256");
     await page.getByRole("tab", {name: "关键指标"}).click();
     await clickRunAndWait(page);
-    await page.getByRole("tab", {name: "分析结果"}).click();
     await page.locator(".result-body").getByText("分段数", {exact: true}).waitFor();
 
     // A3 derived filter

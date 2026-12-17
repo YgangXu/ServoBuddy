@@ -272,7 +272,7 @@ export function ContextInspector({
           {result.warnings?.length ? (
             <ul>{result.warnings.map(item => <li key={item}>{item}</li>)}</ul>
           ) : (
-            <p className="muted">详细指标见底部「关键指标 / 分析结果」。</p>
+            <p className="muted">详细指标见底部「关键指标」。</p>
           )}
         </div>
       ) : null}

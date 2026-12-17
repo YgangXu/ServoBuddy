@@ -334,22 +334,51 @@ class ImportService:
         return target
 
 
+_TIME_NAME_EXACT = {"t", "time", "timestamp", "times", "sec", "seconds", "时间", "时间戳", "时刻"}
+_TIME_NAME_PARTS = ("time", "timestamp", "时间", "时间戳", "时刻")
+_INDEX_NAME_EXACT = {"n", "idx", "index", "sample", "samples", "序号", "索引", "行号"}
+
+
+def _column_token(name: str) -> str:
+    base = str(name).strip().lower().split("(", 1)[0].strip()
+    return "".join(ch for ch in base if ch.isalnum() or "\u4e00" <= ch <= "\u9fff")
+
+
+def _looks_like_time_column(name: str) -> bool:
+    token = _column_token(name)
+    if not token:
+        return False
+    if token in _TIME_NAME_EXACT:
+        return True
+    return any(part in token for part in _TIME_NAME_PARTS)
+
+
+def _looks_like_index_column(name: str) -> bool:
+    return _column_token(name) in _INDEX_NAME_EXACT
+
+
 def _default_mapping(probe: dict) -> dict:
     columns = probe.get("suggested_columns") or []
     if len(columns) < 2:
         raise AppError(422, "IMPORT_MAPPING_INVALID", "validation", "Need time and at least one channel")
     header_row = probe.get("header_row_suggestion")
+    time_column = 0
+    for item in columns:
+        if _looks_like_time_column(item.get("name", "")):
+            time_column = int(item["index"])
+            break
     return {
         "header_row": header_row,
         "data_start_row": (header_row + 1) if header_row is not None else 0,
         "delimiter": probe.get("delimiter"),
         "sheet": probe.get("sheet_suggestion"),
-        "time_column": 0,
+        "time_column": time_column,
         "time_unit": "s",
         "time_mode": "relative",
         "channels": [
             {"column": item["index"], "name": item["name"], "unit": "1"}
-            for item in columns[1:]
+            for item in columns
+            if int(item["index"]) != time_column and not _looks_like_index_column(item.get("name", ""))
         ],
     }
 
