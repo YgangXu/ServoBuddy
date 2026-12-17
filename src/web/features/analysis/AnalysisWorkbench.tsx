@@ -241,7 +241,6 @@ export function AnalysisWorkbench() {
   const redo = useWorkspaceStore(state => state.redo);
   const canUndo = useWorkspaceStore(state => state.history.past.length > 0);
   const canRedo = useWorkspaceStore(state => state.history.future.length > 0);
-  const message = useWorkspaceStore(state => state.message);
 
   const tool = getTool(toolId);
   const [inspection, setInspection] = useState<DatasetInspection | null>(null);
