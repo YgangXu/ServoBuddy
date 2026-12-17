@@ -4,9 +4,9 @@
 > **本文档是 ServoBuddy 当前唯一受维护的产品与软件设计基线。**
 > 后续 PRD、SDD、DDD、ADR、TDD 内容均在本文件内维护，不再拆分生成其他独立设计文档。
 >
-> - 文档版本：V1.12-Review（A0～A5 实现状态与证据见 §10.3 及修订记录 V1.12-A0A5；A0 范围批准见 §15.3）
-> - 修订日期：2026-12-16
-> - 修订性质：在 V1.10 基线上增加外部数据导入与标准化 A0，明确异构文件解析、结构映射、数据质量验证、原始来源追溯及与 Dataset/Analysis 的边界；并冻结 A0 实施决议（见 §7.11.1.0）；V1.12-A0A5 记录 A0～A5 实现与自动化测试证据；Gate 2 模块验收仍须评审记录 ACCEPTED，不以代码存在推断验收
+> - 文档版本：V1.13-Review（前端技术栈与渐进迁移架构见 §3.12；A0～A5 实现状态与证据见 §10.3）
+> - 修订日期：2026-12-17
+> - 修订性质：继承 V1.12-A0A5 的 A0～A5 实现状态与证据；新增 §3.12，冻结 React + TypeScript + Vite 前端技术路线、六个核心引擎、状态管理、可视化、Tool Runtime、渐进迁移与验收门禁；不改变 D01～D05、Python 后端和既有 API 契约
 > - 当前状态：**V1.11-Review / Conditional Pass；既有 Gate 1 批准范围仍为 TASK-001；A1 模块级证据见 §10.3；A0 首刀（CSV/TXT/XLSX）范围批准已记入 §15.3，允许按 §7.11.1.0 开工；模块交付和最终发布分别按 Gate 2、Gate 3 执行**
 > - 产品决议 D01～D05：保持用户已确认状态，不擅自修改
 >
@@ -83,6 +83,7 @@
 | V1.11-A0-Decisions | 2026-12-16 | 冻结 A0 实施决议：首刀 CSV/TXT/XLSX；复用 uniform float32 Profile + `source.type=import`；均匀容差；`dataset.import` Task；精度/单位/缺失值/时间默认策略；MAT/NPY 顺延 A0.1 |
 | V1.11-A0-Gate | 2026-12-16 | §15.3 记录 A0 首刀范围批准（产品/架构）；获准按 §7.11.1.0 正式编码 CSV/TXT/XLSX；不含 A0.1；Gate 2 仍须 SB-M0-IMP-* 证据 |
 | V1.12-A0A5 | 2026-12-16 | 记录 A0～A5 实现状态与测试证据（§10.3）：A2 窗函数/Welch/峰值/THD/频带/SNR/STFT；A3 微积分、FIR/IIR/Notch、重采样、相关、信号运算与派生 Dataset（`source.type=derived` + derivation，§7.12.4.1，待评审确认）；A4 中文工作台与导入向导；A5 时间对齐对比、误差指标、工作流与重跑。修复：常量序列偏度/峰度返回未定义、导入时间戳 float32 精度丢失。Gate 2 仍待评审 |
+| V1.13-Frontend-Architecture | 2026-12-17 | 冻结 React + TypeScript + Vite 技术栈及 TanStack Query / Zustand 状态分工；新增 §3.12 前端目录边界、Workspace/Tool/Visualization/Result/Resource/Inspector 六引擎、ChartSpec、渐进迁移和前端验收门禁；保留 Python 后端、REST/SSE、现有 Waveform 与 D01～D05。此修订为设计基线，不代表代码迁移或 Gate 2 已完成 |
 
 ---
 
@@ -649,6 +650,207 @@ Design System v0 只冻结基础规范，不冻结最终品牌视觉：
 - 表格、图表和长文本在小窗口下必须支持滚动/折叠；不得造成整个应用横向溢出。
 - 键盘焦点可见；常用操作提供键盘可达性；快捷键不得覆盖浏览器/操作系统保留组合。
 - 深色/浅色主题不作为 MVP-0 准入阻塞项；但 Token 设计不得把颜色写死在业务组件中。
+
+
+## 3.12 前端技术栈决议与总体实施架构
+
+本节在既有 §3.7～§3.11 前端分层、Feature 边界、Workspace/Panel Contract 和状态所有权设计上，冻结首期前端技术路线。**前端采用 React + TypeScript + Vite；沿用本地 Python 服务和现有 REST/SSE/API 契约，按 Feature 渐进迁移，不重写后端、不一次性推倒现有页面。**
+
+### 3.12.1 技术选型
+
+| 层次 | 冻结选型 | 职责与边界 |
+|---|---|---|
+| UI 框架 | React | 组件组织、交互与页面生命周期；不承载领域事实 |
+| 语言 | TypeScript | UI、Panel、Tool、Chart、Result 和 API DTO 的静态类型 |
+| 构建 | Vite | 开发服务器、模块构建、静态资源打包；不作为生产后端 |
+| Server State | TanStack Query | REST 查询、缓存、请求去重、失效与刷新；数据权威仍在后端 |
+| Workspace/UI State | Zustand | 面板树、活动面板、布局比例和轻量跨组件交互状态 |
+| 局部交互状态 | React useState/useReducer | 输入草稿、弹窗、临时选择和局部表单状态 |
+| 表单 | 基于版本化 Parameter Schema 的自建表单渲染器 | 统一生成输入控件；前端校验用于反馈，后端校验仍为权威 |
+| 样式与控件 | 自建 Design System + CSS Variables | 统一 Token、紧凑/标准控件、主题与可访问性；避免绑定重型 UI 套件 |
+| E2E | Playwright | 工作区、面板、工具参数、图表联动、恢复和 API 交互验证 |
+| 图表 | 现有 Canvas Waveform + Apache ECharts（按图形类型接入） | Waveform 负责高频时域波形；ECharts 负责常规分析图表，性能边界按固定负载验证 |
+
+React、TypeScript、Vite、TanStack Query、Zustand 与自建 Design System 作为本轮批准的技术基线。ECharts 用于常规分析图表；大规模 STFT/高密度数据的渲染方式仍须通过基准测试决定，不预先承诺所有场景均由 ECharts 承担。
+
+不引入 Vue 与 React 双框架共存，不引入微前端，不拆分多个前端工程，不引入通用低代码平台或重量级插件市场。前端构建产物由现有 Python 本地服务托管；开发阶段可运行 Vite Dev Server，生产运行不要求额外启动 Node.js 服务。D01 本地 Web + 本地服务边界保持不变，未来 Tauri 封装不改变本节模块边界。
+
+### 3.12.2 前端目录与模块边界
+
+建议采用单一前端工程、Feature-based 目录组织。以下为目标结构，迁移期间允许旧模块与新模块短期并存；不得为追求目录一致而批量移动尚未迁移的代码。
+
+```text
+src/web/
+├── app/
+│   ├── App.tsx
+│   ├── AppShell.tsx
+│   ├── routes.tsx
+│   └── providers.tsx
+├── core/
+│   ├── workspace/       # WorkspaceManager、PanelRegistry、LayoutEngine
+│   ├── tool-runtime/    # ToolRegistry、参数渲染、执行适配
+│   ├── visualization/  # ChartRegistry、Renderer、Waveform Adapter
+│   └── design-system/  # 基础控件、Token、主题、可访问性
+├── features/
+│   ├── analysis/        # Analysis Workbench、工具、结果、Signal
+│   ├── monitor/
+│   ├── dataset/
+│   ├── data-import/
+│   ├── task-center/
+│   └── project/
+├── services/
+│   ├── api/             # REST DTO 与 API Client
+│   ├── events/          # SSE 订阅与事件映射
+│   └── queries/         # TanStack Query 定义
+└── shared/
+    ├── hooks/
+    ├── utils/
+    └── types/
+```
+
+依赖方向固定为：`app → features/core → services/shared`。具体规则：
+
+- `app` 负责启动、Provider、路由和全局 Shell，不包含分析算法或领域规则。
+- `core` 只提供可复用基础设施，不知道 FFT、滤波、Dataset 导入等具体业务语义。
+- `features` 按业务能力组织；Feature 之间不得 import 对方私有状态、Repository 或内部组件。
+- `services` 负责 API、SSE 和查询缓存适配，不承载页面布局与业务算法。
+- 跨 Feature 联动通过稳定资源引用、UI Command、公开 DTO 和事件契约完成。
+- 不允许 Feature 直接访问 SQLite、文件系统、Dataset 文件路径或 Data Engine 内部缓冲。
+
+### 3.12.3 六个核心前端引擎
+
+| 引擎 | 主要职责 | 关键契约 |
+|---|---|---|
+| Workspace Manager | 面板注册、创建/关闭/聚焦、分栏/页签、布局保存恢复 | §3.8 Panel Contract / Layout Contract |
+| Tool Runtime | 工具注册、参数 Schema、输入约束、执行请求与结果路由 | Tool Definition / Parameter Schema |
+| Visualization Runtime | 图表注册、图形选择、数据适配、绘制生命周期与交互 | ChartSpec / Series Reference |
+| Result Inspector | 指标、图表、表格、警告、派生资源与来源链统一呈现 | AnalysisResult |
+| Data Resource Manager | Dataset、Signal、DerivedSignal、AnalysisResult 资源导航与引用 | 稳定 Resource Reference |
+| Context Inspector | 根据当前工具/图表/数据/结果上下文展示属性 | Selection Context / View State |
+
+这些引擎是前端职责边界，不要求全部建设成独立 npm 包或独立进程。优先保持模块简单、依赖单向，只有出现真实复用和独立演进需求时才抽取包。
+
+### 3.12.4 Tool Runtime 与参数 Schema
+
+工具页面不得继续通过大量 DOM ID、工具名称条件分支或页面私有逻辑收集参数。每个可执行工具须注册版本化定义，至少包含：
+
+- Identity：稳定 tool_id、名称、分类、工具版本和参数 Schema 版本。
+- Input：输入资源类型、通道数量、样本窗口、时间轴、单位及质量策略要求。
+- Parameters：字段类型、默认值、枚举、范围、单位、条件显示、必填性和约束。
+- Execution：后端 Application API / Task 类型、请求 DTO 和幂等要求。
+- Output：指标、ChartSpec、表格、派生 Dataset/Signal、警告和 Artifact 引用。
+
+参数 Schema 的权威约束由后端维护或发布；前端可基于 Schema 动态生成 select、number、text、checkbox、slider、单位输入和条件参数组。前端校验只用于即时反馈，后端必须再次完整校验，不能信任客户端提交值。修改影响计算结果的参数必须创建新的 AnalysisRun/Task，禁止覆盖历史运行和结果。
+
+工具执行不得调用任意 Python、JavaScript、Shell 或动态代码。只允许 Tool Registry 中已登记、经后端授权的白名单操作；AI Chat 与 UI 共用相同的后端 Tool/Application Contract。
+
+### 3.12.5 Visualization Runtime 与 ChartSpec
+
+算法服务返回结构化结果与图表描述，Renderer 负责显示；Renderer 不执行权威数值计算，不修改原始样本。统一 ChartSpec 至少包含：
+
+- chart_id、chart_type、result_ref / source_refs；
+- series_refs、X/Y 轴定义、单位和质量说明；
+- 图例、显示模式、必要的显示元数据；
+- 面板级 view_state 引用或默认视图配置。
+
+ChartRegistry 将 chart_type 映射到对应 Renderer。首期图形映射如下：
+
+| 图形 | 首选 Renderer | 约束 |
+|---|---|---|
+| 高密度时域波形 | 现有 Canvas Waveform | 保留现有绘制、游标和有界缓存能力，以 Adapter 接入 React |
+| FFT 幅值/相位谱 | ECharts | 原始频谱数据来自后端结果 |
+| PSD / ASD | ECharts | 明确物理单位与归一化标度 |
+| STFT / Spectrogram | ECharts 候选 | 大矩阵必须有界；性能不满足时采用专用 Canvas/WebGL Renderer |
+| 直方图、相关函数、指标趋势 | ECharts | 仅负责显示与交互 |
+| 多通道对比 | Waveform / ECharts 按数据规模选择 | 不同物理单位使用独立 Y 轴或分图显示 |
+
+同一时间基准的时域图可共享游标和缩放；频域图通过 source_ref 关联分析窗口。精确游标读数必须读取原始/派生样本窗口或权威数据接口，不得将显示降采样点作为测量真值。高频显示使用独立有界 Buffer / Worker 消息通道，不进入普通 React Store。Renderer 卸载必须释放 Canvas、Observer、事件监听、Worker 消息订阅和绘制资源。
+
+### 3.12.6 AnalysisResult 与资源呈现
+
+前端统一消费后端 AnalysisResult，不为每种分析工具建设独立结果页面。结果呈现至少覆盖：
+
+| 字段 | 前端呈现 |
+|---|---|
+| result_id / analysis_run_id | 结果身份、运行记录与打开入口 |
+| input_snapshot | Dataset/Manifest Hash、通道、样本窗和质量策略 |
+| algorithm / parameters | 算法名称、版本与冻结参数 |
+| metrics[] | 指标卡片或指标表 |
+| charts[] | 通过 ChartRegistry 渲染的图形 |
+| tables[] | 峰值、谐波、特征和比较数据表 |
+| derived_signals[] | 派生 Dataset/Signal 资源入口 |
+| warnings[] | 质量、边界、算法和资源限制警告 |
+| provenance | 原始输入、派生链、算法版本和 Artifact 来源追溯 |
+
+AnalysisResult、AnalysisRun、Task 和 Artifact 的权威状态仍由后端 API 提供。前端不得伪造成功终态，不得将大数组放入普通 API DTO、Agent 上下文或全局 Store；大数据通过有界查询窗口、序列引用或 Artifact 读取。
+
+### 3.12.7 Context Inspector 与工作台布局
+
+工作台沿用 §7.12.6 的左侧数据导航、中央图表画布、右侧属性面板、底部结果区和顶部工具区。右侧 Inspector 按当前选择上下文切换：
+
+- Tool Context：输入资源、算法参数、质量策略和执行设置。
+- Chart Context：轴范围、单位、图例、曲线可见性和显示方式。
+- Data Context：单位、采样率、时间基准、质量统计和来源链。
+- Result Context：指标、运行参数、警告、算法版本和追溯信息。
+
+MVP-0 工作区交互范围：
+
+| 能力 | 优先级 |
+|---|---|
+| 多页签、水平/垂直分屏、尺寸调整 | P0 |
+| 面板关闭/聚焦/最大化与恢复 | P0 |
+| 布局保存、版本校验和重启恢复 | P0 |
+| 左右面板与底部结果区折叠 | P0 |
+| 图表复制、独立图表分屏 | P1 |
+| 撤销/重做、自由拖拽停靠 | P2 |
+| 浮动窗口、多显示器 | P2 |
+
+不在首期实现复杂 IDE 级自由拖拽停靠系统。布局仍按 §3.8 的 split/tabs 树结构存储，保存相对比例而非屏幕绝对像素。面板关闭仅释放 UI 资源，不得隐式停止 DataSource、Recording 或 Task。
+
+### 3.12.8 前端状态管理与性能隔离
+
+继续执行 §3.9 的状态所有权规则，并明确技术落点：
+
+| 状态 | 实现方式 | 禁止事项 |
+|---|---|---|
+| Server State | TanStack Query | 不在 Zustand 复制一份权威 DTO |
+| Workspace State | Zustand + 版本化 Layout 持久化 | 不保存原始波形、大型结果数组或凭据 |
+| Ephemeral UI State | React 局部状态 | 不把临时输入草稿当作已提交资源 |
+| Stream Display State | 有界 Buffer / Worker / Renderer 私有状态 | 不进入普通 Store，不反向阻塞采集/写盘 |
+| Analysis State | 后端 AnalysisRun/Result API + Query Cache | 不由浏览器生成权威计算结果 |
+| Analysis View State | 面板级 view_state | 不修改 AnalysisRun 输入快照 |
+| Form Draft State | Feature 局部状态 | 显式提交前不改变后端资源 |
+
+SSE 事件只作为状态变化提示，收到事件后按需查询权威资源；不得把事件直接当成完整资源 DTO。Query Cache、Workspace Layout、Display Buffer 必须彼此分离。大数组、波形点和 STFT 矩阵不得通过普通 Store 触发全局组件重渲染。
+
+### 3.12.9 渐进迁移策略与兼容约束
+
+迁移采取 Strangler / Adapter 方式，按 Feature 逐步替换，不进行一次性全站重写：
+
+1. 建立 Vite + React + TypeScript 基础工程、类型检查、构建和 Playwright 入口；保持 Python 本地服务、REST/SSE 和现有 API 不变。
+2. 先接入 App Shell、Design System、Workspace Manager 和 API/Query Adapter；使用既有 Panel/Layout Contract。
+3. 以 Analysis Workbench 作为首个迁移 Feature，逐步替换旧 `workbench.js`、`tools.js`、`results.js`、`layout.js` 的 UI 编排；按需保留 `charts.js` 和 Waveform，通过 React Adapter 管理实例生命周期。
+4. 把工具参数收集迁移到 Tool Runtime；后端参数校验、AnalysisRun、Task 和结果契约不因 UI 重构改变。
+5. 接入 ChartRegistry、Result Inspector 和派生资源导航；验证分析结果、数据来源和图表读数一致。
+6. Analysis 通过独立 E2E 与回归后，再评估 Monitor 等 Feature 的迁移；不要求同一批次重写 Monitor。
+
+迁移期间允许旧页面与 React Feature 并存，但同一资源不得出现两套写入权威。不得复制 Python 分析算法到浏览器，不得改变 Dataset Binary/Manifest、Task 生命周期、Artifact 不可变性、API 安全边界或 D01～D05。未完成测试的迁移不得标记为完成；旧实现只有在新实现覆盖既有功能和测试后才能删除。
+
+### 3.12.10 前端验收与架构门禁
+
+| 验收项 | 最低要求 |
+|---|---|
+| 工程构建 | TypeScript typecheck、Vite production build 在 CI 通过 |
+| 依赖边界 | Feature 不访问其他 Feature 私有实现；core 不依赖业务 Feature |
+| API 兼容 | 现有 REST/SSE DTO、错误、幂等和权限语义不回退 |
+| Workspace | Panel/Layout Schema 校验、布局恢复、失效资源降级、面板卸载清理 |
+| Tool Runtime | Schema 动态渲染、条件参数、前后端校验、幂等执行 |
+| Result | 指标、图表、表格、警告、派生资源和来源追溯完整 |
+| Visualization | 共享游标、单位/轴语义、精确读数、过期响应丢弃和资源释放 |
+| 性能 | 固定数据集下测量帧率、交互延迟、内存峰值和大数据绘制；不得影响采集/写盘 |
+| 回归 | 现有 Analysis / Monitor Playwright 用例继续通过；迁移前后结果和行为一致 |
+
+本节为前端设计与技术基线，不代表 React 迁移已经实施或 Gate 2 已通过。实现进度和验收证据必须在对应 TASK、CI 与 Gate 记录中维护。
 
 ---
 
@@ -2886,6 +3088,11 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | ADR-137 | Monitor DisplayFrame 与 Renderer 抽象 | VALIDATE | 固定负载下 Canvas/WebGL/ECharts 对比基准 |
 | ADR-138 | Artifact Viewer 与 Task Center 统一入口 | PROPOSED | 产物重开、任务状态一致性测试 |
 | ADR-139 | Design System v0 | PROPOSED | 组件尺寸、可访问性、布局和视觉评审 |
+| ADR-140 | React + TypeScript + Vite 前端技术栈 | ACCEPTED | 工程骨架、类型检查、生产构建与现有 Python 服务托管验证 |
+| ADR-141 | TanStack Query / Zustand / 局部 React State 分层 | ACCEPTED | Server/Workspace/Ephemeral/Display 状态所有权与架构测试 |
+| ADR-142 | Canvas Waveform + ECharts 分类型渲染 | VALIDATE | 固定波形与 STFT 负载下对比帧率、延迟、内存和数据保真；必要时采用专用 Canvas/WebGL Renderer |
+| ADR-143 | 自建轻量 Design System，不引入重型 UI 套件 | ACCEPTED | 组件覆盖、视觉一致性、键盘可达性与可访问性测试 |
+| ADR-144 | React 前端按 Feature 渐进迁移，Python 后端/API 保持兼容 | ACCEPTED | Analysis 首个迁移 Feature 通过回归/E2E；旧实现仅在覆盖后删除 |
 
 **说明：**原 ADR-093/094/095 与 D01 重复确认，保留其决策含义但不再作为独立技术决策编号；ADR-112/113 分别归并到 D03 和教材仓库既有方向，避免重复编号造成“多份决策源”。
 
@@ -2915,7 +3122,7 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | Q14 | HTML/SVG 安全策略 | Knowledge | MVP-0 不加载不可信交互内容 | 沙箱安全测试 |
 | Q15 | NFR 最终阈值 | MVP-0 性能与发布验收 | MVP-0 采用 §10.2 Benchmark Profile 候选负载；绝对内存上限待目标机测量 | 每项指标附固定环境和测试报告；批准后 ACCEPTED |
 | Q16 | GD32G553 通信协议/调试器 | 硬件阶段 | MVP-0 使用 Simulator | 硬件接口评审 |
-| Q17 | 主应用具体技术栈 | 实施 | 保留候选方案 | ADR 通过和技术原型 |
+| Q17 | 主应用具体技术栈 | 已关闭 | §3.12 冻结 React + TypeScript + Vite；状态管理采用 TanStack Query / Zustand；图表组合见 ADR-142 继续验证 | ADR-140/141/142/143/144；实现与性能验收按 Gate 2 执行 |
 | Q18 | 安装包/更新/签名策略 | 发布阶段 | MVP-0 开发态运行 | 发布方案评审 |
 | Q19 | Workspace Layout 的本地存储与多 Workspace 策略 | 前端工作区 | MVP-0 先按 Workspace ID 保存单份版本化 Layout | 重启恢复、布局迁移和并发保存测试 |
 | Q20 | 高频 Renderer 最终技术组合 | Monitor UI | 保留 Canvas/WebGL/ECharts 候选，不在未测前冻结 | 同一固定负载的帧率、交互延迟、内存和尖峰保真基准 |
