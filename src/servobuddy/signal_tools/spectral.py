@@ -160,7 +160,8 @@ def welch_psd(signal: Signal, parameters: dict) -> ToolOutput:
     psd = np.maximum(psd, 0)
     freqs = np.fft.rfftfreq(nfft, d=1.0 / fs)
     df = float(freqs[1] - freqs[0]) if len(freqs) > 1 else fs / nfft
-    integrated = float(np.trapz(psd, freqs))
+    integrate = getattr(np, "trapezoid", None) or np.trapz
+    integrated = float(integrate(psd, freqs))
     power_spectrum = psd * enbw
     shown = psd if output == "PSD" else power_spectrum
     out = ToolOutput(algorithm_id="spectral.psd", presentation="fft", series_kind="spectrum")
