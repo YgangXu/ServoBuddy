@@ -262,12 +262,12 @@ export function ChartWorkspace({
     return "grid";
   };
 
-  const selection = overview.frame
+  const selection = useMemo(()=>overview.frame
     ? {
       from: analysisRange.first,
       to: analysisRange.first + analysisRange.count - 1,
     }
-    : null;
+    : null, [overview.frame,analysisRange]);
 
   const closePanel = (panelId: string) => {
     setHiddenPanelIds(ids => (ids.includes(panelId) ? ids : [...ids, panelId]));

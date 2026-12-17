@@ -12,6 +12,7 @@ import {
 } from "./metricFormat";
 
 interface Props {
+  pending?:boolean;
   result?: AnalysisResultView | null;
   inspection?: DatasetInspection | null;
   onOpenDerived?: (datasetId: string) => void;
@@ -27,7 +28,7 @@ const TABS = [
 
 const QUALITY = ["有效", "缺失", "饱和", "解码错误", "时钟不确定"];
 
-export function ResultInspector({result, inspection, onOpenDerived}: Props) {
+export function ResultInspector({pending,result, inspection, onOpenDerived}: Props) {
   const bottomTab = useWorkspaceStore(state => state.bottomTab);
   const setBottomTab = useWorkspaceStore(state => state.setBottomTab);
   const dockCollapsed = useWorkspaceStore(state => state.dockCollapsed);
@@ -75,7 +76,12 @@ export function ResultInspector({result, inspection, onOpenDerived}: Props) {
     setRowStart(0);
   }, [analysisRange.first, analysisRange.count, inspection?.dataset_id, selectedChannelIds[0]]);
 
-  const metrics = (result?.metrics || []).filter(metric => shouldShowMetric(metric.name));
+  const priority=["gain_crossover_hz","phase_margin_deg","gain_margin_db","response_bins","paired_samples",
+    "pearson_r","dominant_frequency_hz","dominant_amplitude","thd_ratio","snr_db","rise_time_s","fall_time_s",
+    "peak_time_s","settling_time_s","overshoot_pct","best_lag_samples","best_lag_s","frame_count","bin_count"];
+  const rank=(name:string)=>priority.includes(name)?priority.indexOf(name):priority.length;
+  const metrics = (result?.metrics || []).filter(metric => shouldShowMetric(metric.name))
+    .sort((a,b)=>rank(a.name)-rank(b.name));
   const features = featureRowsFromTables(result?.tables || []);
   const derivedId = result?.derivedSignalRefs?.[0];
 
@@ -137,7 +143,7 @@ export function ResultInspector({result, inspection, onOpenDerived}: Props) {
               </table>
             ) : (
               <p className="muted" title="运行工具或从资源树打开历史记录。">
-                尚未选中分析结果
+                {pending?"参数、主通道或选区已改变，请运行分析更新指标":"尚未选中分析结果"}
               </p>
             )}
           </>
@@ -203,7 +209,7 @@ export function ResultInspector({result, inspection, onOpenDerived}: Props) {
           ) : <p className="muted">无数据集上下文。</p>
         ) : null}
         {bottomTab === "messages" ? (
-          <p>{message || "暂无消息"}</p>
+          <><p>{message || "暂无消息"}</p>{result?.warnings.map((w,i)=><p key={i}>{w}</p>)}</>
         ) : null}
       </div>
       )}

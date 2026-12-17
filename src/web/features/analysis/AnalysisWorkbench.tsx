@@ -65,12 +65,14 @@ function collectMetrics(saved: Record<string, unknown>): AnalysisResultView["met
   }
   const metrics = (saved.metrics || {}) as Record<string, unknown>;
   const units = (saved.metric_units || {}) as Record<string, string>;
-  return Object.entries(metrics)
+  const output = (metrics.output || {}) as Record<string, unknown>;
+  const outputUnit = (metrics.derived as {unit?:string} | undefined)?.unit;
+  return Object.entries({...metrics,...Object.fromEntries(Object.entries(output).map(([key,value])=>["output_"+key,value]))})
     .filter(([, value]) => value === null || typeof value !== "object")
     .map(([name, value]) => ({
       name,
       value: value as number | string | null,
-      unit: units[name] ?? null,
+      unit: units[name] ?? (/^output_(mean|rms|minimum|maximum|peak_to_peak)$/.test(name)?outputUnit:null) ?? null,
     }));
 }
 
@@ -91,7 +93,7 @@ function toResultView(raw: Record<string, unknown>): AnalysisResultView {
     tables: features,
     charts: [],
     derivedSignalRefs: derivedId ? [String(derivedId)] : [],
-    warnings: Array.isArray(raw.warnings) ? raw.warnings.map(String) : [],
+    warnings: [raw.warnings,raw.limitations].flatMap(list=>Array.isArray(list)?list.map(String):[]),
     parameters: (raw.request || raw.parameters) as Record<string, unknown> | undefined,
     provenance: {
       sources: raw.sources,
@@ -185,7 +187,7 @@ async function resolveComparison(
     dataset_id: inspection.dataset_id,
     manifest_hash: inspection.manifest_hash,
     channel_id: channelId,
-    first: Number(draft.compare_first ?? inspection.first) || inspection.first,
+    first: Number(draft.compare_first ?? inspection.first),
   };
 }
 
@@ -280,10 +282,11 @@ export function AnalysisWorkbench() {
   const setActiveTab = useWorkspaceStore(state=>state.setActiveChartTab);
   const setInspector = useWorkspaceStore(state=>state.setInspectorContext);
   const live = activeChartTabId===LIVE_CHART_TAB_ID;
-  const composite = live && !!inspection && overviewMode && !parentPreview;
-  const boardRaw = composite && !board.dirty[board.selected] ? board.cell?.raw : undefined;
-  const selectedRaw = composite ? boardRaw : rawArtifact;
-  const displayed = composite ? (boardRaw ? toResultView(boardRaw) : null) : activeResult;
+  const boardVisible = live && !!inspection && !parentPreview;
+  const composite = boardVisible && overviewMode;
+  const boardRaw = boardVisible && !board.dirty[board.selected] ? board.cell?.raw : undefined;
+  const selectedRaw = boardVisible ? boardRaw : rawArtifact;
+  const displayed = boardVisible ? (boardRaw ? toResultView(boardRaw) : null) : activeResult;
   const importing = useRef(false);
   const openSequence = useRef(0);
   const artifactSequence = useRef(0);
@@ -384,8 +387,6 @@ export function AnalysisWorkbench() {
   }, [runsQuery.data]);
 
   const presentedArtifactId = useRef<string | null>(null);
-  const selectedResultIdRef = useRef(selectedResultId);
-  selectedResultIdRef.current = selectedResultId;
   const presentArtifact = useCallback(async (artifactId: string, {force = false} = {}) => {
     if (!force && presentedArtifactId.current === artifactId) return;
     const sequence=++artifactSequence.current;
@@ -393,6 +394,7 @@ export function AnalysisWorkbench() {
     if (sequence!==artifactSequence.current) return;
     setResultPanels([]);
     const view = toResultView(raw);
+    if (["compare","transform"].includes(view.analysisType)) setChartLayout("stack");
     presentedArtifactId.current = artifactId;
     setRawArtifact(raw);
     setActiveResult(view);
@@ -402,12 +404,19 @@ export function AnalysisWorkbench() {
         label: `${view.analysisType} · ${view.analysisResultId.slice(0, 8)}`,
       });
     }
-  }, [openOrFocusChartTab]);
+  }, [openOrFocusChartTab,setChartLayout]);
 
   useEffect(() => {
-    if (!selectedResultId) return;
+    if (!selectedResultId) {
+      artifactSequence.current++;
+      return;
+    }
     const artifactId = artifactByResult[selectedResultId];
     if (!artifactId || presentedArtifactId.current === artifactId) return;
+    presentedArtifactId.current=null;
+    setResultPanels([]);
+    setActiveResult(null);
+    setRawArtifact(null);
     void presentArtifact(artifactId)
       .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
   }, [selectedResultId, artifactByResult, presentArtifact, setMessage]);
@@ -626,12 +635,14 @@ export function AnalysisWorkbench() {
         draftForRequest.compare_dataset_id = inspection.dataset_id;
       }
       if (!draftForRequest.compare_channel_id) {
-        const other = inspection.channels.find(item => item.channel_id !== channelId)
-          || inspection.channels[0];
-        draftForRequest.compare_channel_id = other?.channel_id || "";
+        if (draftForRequest.compare_dataset_id===inspection.dataset_id) {
+          const other=selectedChannelIds[1] || inspection.channels.find(item=>item.channel_id!==channelId)?.channel_id;
+          if (!other) throw new Error("请指定对比数据集或第二个通道");
+          draftForRequest.compare_channel_id=other;
+        }
       }
       if (draftForRequest.compare_first === undefined || draftForRequest.compare_first === "") {
-        draftForRequest.compare_first = inspection.first;
+        if (draftForRequest.compare_dataset_id===inspection.dataset_id) draftForRequest.compare_first = analysisRange.first;
       }
     }
 
@@ -729,9 +740,9 @@ export function AnalysisWorkbench() {
   }, [buildRunBody, datasetsQuery, presentArtifact, projectId, queryClient, setMessage, tool]);
 
   useEffect(() => {
-    if (composite) setChartLayout("grid");
+    if (boardVisible) setChartLayout("grid");
     else if (live) setChartLayout(parentPreview?"stack":chartLayoutForMode(presentation));
-  }, [composite,live,parentPreview,presentation,setChartLayout]);
+  }, [boardVisible,live,parentPreview,presentation,setChartLayout]);
 
   const panels = useMemo(() => {
     const timePanels: PanelSpec[] = [];
@@ -758,20 +769,35 @@ export function AnalysisWorkbench() {
       });
     }
     const preview = rawArtifact && !live ? previewPanel(rawArtifact) : undefined;
-    if (preview && !parentPreview) timePanels.splice(0,timePanels.length,preview);
+    if (preview && rawArtifact) {
+      timePanels.splice(0,timePanels.length,preview);
+      const second=previewPanel(rawArtifact,1);
+      if (second && activeResult?.analysisType!=="response" && activeResult?.analysisType!=="scatter") {
+        timePanels.push(second);
+      }
+    }
     if (!live && ["response","scatter"].includes(activeResult?.analysisType || "")) return resultPanels;
     const resultsForTab = activeChartTabId === LIVE_CHART_TAB_ID ? [] : resultPanels;
+    if (activeResult?.analysisType==="compare" && timePanels.length===2) {
+      if (presentation==="overlay" && timePanels[0].kind==="waveform" && timePanels[1].kind==="waveform") {
+        const [a,b]=timePanels;
+        const offset=(a.frame?.first_sample_index || 0)-(b.frame?.first_sample_index || 0);
+        return [{...a,title:"对比 · "+a.title+" / "+b.title,series:[...a.series,
+          ...b.series.map(line=>({...line,points:line.points.map(p=>({...p,sample_index:p.sample_index+offset}))}))]}];
+      }
+      return [...timePanels,...resultPanels];
+    }
     const modeForTab = live ? "metrics" : resultPanels.length && presentation==="metrics"
       && activeResult?.analysisType!==tool?.backendTool ? "focus" : presentation;
     return composeWorkbenchPanels(modeForTab, timePanels, resultsForTab);
   }, [activeChartTabId, parentPreview, presentation, resultPanels, timeFrame, timeSeries, rawArtifact,live,activeResult,tool]);
 
   const boardPanels = useMemo<PanelSpec[]>(()=>{
-    if (!composite || !timeFrame || !timeSeries.length) return board.panels;
+    if (!boardVisible || !timeFrame || !timeSeries.length) return board.panels;
     const pending=board.dirty[0];
     const title="时域 · "+timeSeries.map(item=>item.name).join(" + ")+(pending?"（指标待更新）":"");
     return [{id:"board-0",kind:"waveform",title,frame:timeFrame,series:timeSeries},...board.panels.slice(1)];
-  },[board.panels,composite,timeFrame,timeSeries]);
+  },[board.panels,boardVisible,timeFrame,timeSeries]);
   const runBoard = async (indices:number[]) => {
     if (!inspection || board.busy) return;
     setMessage("综合分析运行中…");
@@ -800,7 +826,7 @@ export function AnalysisWorkbench() {
     <main
       className={[
         "workbench-shell",
-        composite ? "composite" : "",
+        boardVisible ? "composite" : "",
         navCollapsed ? "nav-collapsed" : "",
         inspectorCollapsed ? "insp-collapsed" : "",
         dockCollapsed ? "dock-collapsed" : "",
@@ -961,25 +987,27 @@ export function AnalysisWorkbench() {
       <LayoutSplitters />
 
       <ChartWorkspace
-        title={composite?"综合分析":"分析画布"}
-        selectedPanel={composite?"board-"+board.selected:undefined}
-        onPanelSelect={composite?id=>{
+        title={boardVisible?"综合分析":"分析画布"}
+        selectedPanel={boardVisible?"board-"+board.selected:undefined}
+        onPanelSelect={boardVisible?id=>{
           if (!id.startsWith("board-")) return;
+          setOverviewMode(true);
           board.select(Number(id.slice(6)));
           setBottomTab("results");
         }:undefined}
         subtitle={inspection
           ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
           : "请选择数据集"}
-        mode={composite?"grid":presentation}
-        allowedModes={composite?[]:tool?.presentation.allowedOverrides || []}
-        panels={composite?boardPanels:panels}
+        mode={boardVisible?"grid":presentation}
+        allowedModes={boardVisible?["metrics","grid"]:tool?.presentation.allowedOverrides || []}
+        panels={boardVisible?boardPanels:panels}
         overview={{frame: timeFrame, series: timeSeries}}
         rangeBounds={rangeBounds}
         onSelectFullRange={inspection ? () => applyFullRange(inspection,composite?"analysis.statistics":toolId) : undefined}
       />
 
       <ContextInspector
+        datasets={datasetsQuery.data}
         boardSettings={composite && inspection ? <BoardSettings board={board} inspection={inspection} onRun={()=>void runBoard([board.selected])}/> : undefined}
         tool={tool}
         result={activeResult}
@@ -989,6 +1017,7 @@ export function AnalysisWorkbench() {
       />
 
       <ResultInspector
+        pending={boardVisible && board.dirty[board.selected]}
         result={displayed}
         inspection={inspection}
         onOpenDerived={id => void openDataset(id)}

@@ -196,8 +196,10 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     await page.locator('canvas[data-mode="scatter"][data-count="500"]').waitFor();
     assert.equal(requests,1);
     await page.getByLabel("样本数量").fill("1000");
+    await page.getByText(/请运行分析更新指标/).waitFor();
 
     await pickTool(page, "频域分析", "FFT 频谱分析");
+    assert.equal(await page.locator(".chart-panel").count(),4);
     await page.getByText("当前：FFT 频谱分析").waitFor();
     await clickRunAndWait(page);
     await page.getByRole("tab", {name: "结果表"}).click();

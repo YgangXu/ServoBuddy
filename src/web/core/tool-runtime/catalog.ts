@@ -63,7 +63,7 @@ const fftSchema: ParameterSchema = {
       ],
     },
     {key: "zero_pad", label: "零填充", type: "boolean", default: true, advanced: true},
-    {key: "peak_count", label: "峰值数量", type: "number", default: 5, min: 0, max: 64, advanced: true},
+    {key: "peak_count", label: "峰值数量", type: "number", default: 5, min: 1, max: 32, advanced: true},
     {
       key: "bands",
       label: "频带 (Hz)",
@@ -118,24 +118,20 @@ const stftSchema: ParameterSchema = {
 const comparisonFields: ParameterSchema["fields"] = [
   {
     key: "compare_dataset_id",
-    label: "对比数据集 ID",
+    label: "对比数据集（默认当前）",
     type: "string",
     default: "",
-    required: true,
-    description: "可从资源树复制，或默认使用当前数据集",
   },
   {
     key: "compare_channel_id",
-    label: "对比通道 ID",
+    label: "对比通道（默认第二通道）",
     type: "string",
     default: "",
-    required: true,
   },
   {
     key: "compare_first",
     label: "对比起始样本",
     type: "number",
-    default: 0,
     min: 0,
   },
 ];

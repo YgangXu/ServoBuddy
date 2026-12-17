@@ -21,12 +21,13 @@ export function measuredPanel(raw:Artifact, mode:Measurement["mode"]):PanelSpec 
     kind:"measurement", data:{mode,axes,spacing:metrics.frequency_resolution_hz,rows:raw.bins as number[][]}};
 }
 
-export function previewPanel(raw:Artifact):PanelSpec | undefined {
-  const preview = (raw.previews as Preview[] | undefined)?.[0];
+export function previewPanel(raw:Artifact,index=0):PanelSpec | undefined {
+  const preview = (raw.previews as Preview[] | undefined)?.[index];
   if (!preview?.channels?.length) return;
-  const source = (raw.sources as Source[])[0];
-  return {id:"time",kind:"waveform",title:"时域 · "+(source.channel_name || source.channel_id),
-    frame:preview.frame,series:preview.channels.map(c=>({...c,color:"#097fe2",name:source.channel_name}))};
+  const source = (raw.sources as Source[])[index];
+  const name=source?.channel_name || source?.channel_id || "派生信号";
+  return {id:index?"comparison":"time",kind:"waveform",title:(index?"对照 · ":"时域 · ")+name,
+    frame:preview.frame,series:preview.channels.map(c=>({...c,color:index?"#d36918":"#097fe2",name}))};
 }
 
 function defaults(d:DatasetInspection, count:number) {
@@ -39,7 +40,7 @@ function defaults(d:DatasetInspection, count:number) {
     time:find(/speed|rpm|转速|ω/i,0), spectrum:current,
     x:input,y:current,drive:input,output:current, open:false, nyquist:false, psd:false,
     nfft:sizes.find(n=>n>=count) || 8192, segment:sizes.filter(n=>n<=count/2).pop() || 16,
-    window:"hann", responseWindow:"hann",
+    window:"hann", responseWindow:"hann",step:false,band:2,
   };
 }
 type Config = ReturnType<typeof defaults>;
@@ -50,6 +51,7 @@ type Range = {first:number;count:number};
 function request(d:DatasetInspection, c:Config, range:Range, i:number) {
   const source = (channel_id:string) => ({channel_id,first:range.first,dataset_id:d.dataset_id,manifest_hash:d.manifest_hash});
   const common = {count:range.count,quality_policy:QUALITY_POLICIES[useWorkspaceStore.getState().qualityPolicyMode]};
+  if (i===0 && c.step) return {...common,tool:"transient",input:source(c.time),settling_band_pct:c.band};
   if (i===0) return {...common,tool:"statistics",input:source(c.time),variance_mode:"population"};
   if (i===1) return {...common,tool:"fft",input:source(c.spectrum),nfft:c.nfft,window:c.window,
     zero_pad:true,detrend:"constant",...(range.count>c.nfft?{method:"welch",segment_length:c.nfft,overlap:0.5}:{})};
@@ -177,7 +179,10 @@ export function BoardSettings({board,inspection,onRun}:{board:ReturnType<typeof 
       <label className="field">当前图表<select value={i} onChange={e=>board.select(Number(e.target.value))}>
         {names.map((n,k)=><option key={n} value={k}>{n}</option>)}</select></label>
       <p>{inspection.rate_hz} Hz · {inspection.label || inspection.dataset_id.slice(0,8)}</p>
-      {i===0 && channel("时域通道","time")}
+      {i===0 && <>{channel("时域通道","time")}
+        <label><input type="checkbox" checked={c.step} onChange={e=>configure({step:e.target.checked})}/>阶跃响应指标</label>
+        {c.step && <label className="field">调节带 (%)<input type="number" min="0.01" max="99" step="0.1" value={c.band} onChange={e=>configure({band:Number(e.target.value)})}/></label>}
+        <p>左侧勾选叠加波形，点击名称更换主通道。时域指标仅计算主通道。</p></>}
       {i===1 && <>{channel("频谱通道","spectrum")}{size("nfft")}{window("window")}
         <p>样本数大于 NFFT 时采用 50% 重叠的 Welch 估计。</p>
         <button aria-pressed={c.psd} onClick={()=>configure({psd:!c.psd})}>{c.psd?"显示 FFT":"显示 PSD"}</button></>}
