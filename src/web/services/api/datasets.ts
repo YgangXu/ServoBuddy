@@ -24,6 +24,7 @@ export interface DatasetInspection {
   rate_hz?: number;
   source?: Record<string, unknown>;
   label?: string;
+  time_base: {t0_ns: number; period_ns: number; clock_domain?: string};
 }
 
 export interface ProjectInfo {

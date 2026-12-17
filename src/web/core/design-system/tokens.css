@@ -11,8 +11,8 @@
   --sb-warn: #b08900;
   --sb-danger: #a33b5c;
   --sb-radius: 6px;
-  --sb-font: "IBM Plex Sans", "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
-  --sb-mono: "IBM Plex Mono", "SF Mono", ui-monospace, monospace;
+  --sb-font: "Segoe UI", "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  --sb-mono: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
   color: var(--sb-ink);
   background:
     radial-gradient(1200px 500px at 10% -10%, #d9e7f8 0%, transparent 55%),

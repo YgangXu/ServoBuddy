@@ -23,6 +23,7 @@ class WorkbenchStaticTests(unittest.TestCase):
         resolved = resolve_static(f"/workbench/assets/{assets[0].name}")
         self.assertIsNotNone(resolved)
         self.assertTrue(resolved[0].endswith(assets[0].name))
+        self.assertGreater(assets[0].stat().st_size, 96 * 1024)
         self.assertIsNone(resolve_static("/workbench/../analysis.html"))
         self.assertIsNone(resolve_static("/workbench/../../etc/passwd"))
 

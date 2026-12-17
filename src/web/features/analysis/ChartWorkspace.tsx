@@ -1,24 +1,52 @@
 import {PRESENTATION_LABEL} from "@/core/tool-runtime/presentation";
+import {WaveformHost} from "@/core/visualization/WaveformHost";
+import {OverviewHost} from "@/core/visualization/OverviewHost";
 import type {PresentationMode} from "@/shared/types/analysis";
+import type {DisplayFrame, WaveformSeries} from "@/services/api/samples";
 import {useWorkspaceStore} from "@/core/workspace/store";
+
+interface PanelSpec {
+  id: string;
+  title: string;
+  frame: DisplayFrame | null;
+  series: WaveformSeries[];
+  emptyHint?: string;
+}
 
 interface Props {
   title: string;
   subtitle: string;
   mode: PresentationMode;
-  seriesLabels: string[];
+  panels: PanelSpec[];
+  overview: {
+    frame: DisplayFrame | null;
+    series: WaveformSeries[];
+  };
 }
 
-export function ChartWorkspace({title, subtitle, mode, seriesLabels}: Props) {
+export function ChartWorkspace({title, subtitle, mode, panels, overview}: Props) {
   const chartLayout = useWorkspaceStore(state => state.chartLayout);
   const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
   const analysisRange = useWorkspaceStore(state => state.analysisRange);
   const setAnalysisRange = useWorkspaceStore(state => state.setAnalysisRange);
   const setInspectorContext = useWorkspaceStore(state => state.setInspectorContext);
 
-  const panels = chartLayout === "single" ? 1
-    : chartLayout === "grid" ? 4
-      : 2;
+  const visiblePanels = panels.length
+    ? panels.slice(0, chartLayout === "single" ? 1 : chartLayout === "grid" ? 4 : 2)
+    : [{
+      id: "empty",
+      title: "主图",
+      frame: null,
+      series: [],
+      emptyHint: "从左侧打开 Dataset / DerivedSignal，或运行分析生成结果图。",
+    }];
+
+  const selection = overview.frame
+    ? {
+      from: analysisRange.first,
+      to: analysisRange.first + analysisRange.count - 1,
+    }
+    : null;
 
   return (
     <section className="chart-workspace" aria-label="图形工作区">
@@ -47,25 +75,28 @@ export function ChartWorkspace({title, subtitle, mode, seriesLabels}: Props) {
       </header>
 
       <div className={`chart-grid layout-${chartLayout}`}>
-        {Array.from({length: panels}, (_, index) => (
+        {visiblePanels.map(panel => (
           <article
-            key={index}
+            key={panel.id}
             className="chart-panel"
             onClick={() => setInspectorContext("chart")}
           >
             <div className="chart-panel-head">
-              <strong>{index === 0 ? "主图" : `图 ${index + 1}`}</strong>
+              <strong>{panel.title}</strong>
               <span className="mode-pill">{PRESENTATION_LABEL[mode]}</span>
             </div>
-            <div className="chart-panel-body">
-              {seriesLabels.length ? (
-                <ul>
-                  {seriesLabels.map(label => <li key={label}>{label}</li>)}
-                </ul>
+            <div className="chart-panel-body chart-canvas-body">
+              {panel.frame && panel.series.length ? (
+                <WaveformHost
+                  frame={panel.frame}
+                  series={panel.series}
+                  highlight={selection}
+                  aria-label={panel.title}
+                />
               ) : (
                 <div className="empty">
                   <strong>等待数据</strong>
-                  <small>从左侧打开 Dataset / DerivedSignal，或运行分析生成结果图。</small>
+                  <small>{panel.emptyHint || "暂无曲线"}</small>
                 </div>
               )}
             </div>
@@ -74,6 +105,12 @@ export function ChartWorkspace({title, subtitle, mode, seriesLabels}: Props) {
       </div>
 
       <div className="range-strip">
+        <OverviewHost
+          frame={overview.frame}
+          series={overview.series}
+          selection={selection}
+          onChange={(first, count) => setAnalysisRange({first, count})}
+        />
         <label className="field">
           <span>起始样本</span>
           <input
@@ -98,7 +135,6 @@ export function ChartWorkspace({title, subtitle, mode, seriesLabels}: Props) {
             })}
           />
         </label>
-        <p className="muted">总览条拖选将在 Waveform Adapter 接入后替换手填范围。</p>
       </div>
     </section>
   );

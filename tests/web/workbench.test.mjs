@@ -1,0 +1,96 @@
+/**
+ * Smoke E2E for the React /workbench/ shell (V1.14 Strangler path).
+ * Classic /analysis remains covered by analysis.test.mjs.
+ */
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {mkdtemp, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {resolve} from "node:path";
+import {fileURLToPath} from "node:url";
+import test from "node:test";
+import {chromium} from "playwright";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+
+function motorCsv() {
+  const lines = ["t,current,voltage"];
+  for (let i = 0; i < 1000; i++) {
+    const t = i / 1000;
+    const current = Math.sin(2 * Math.PI * 50 * t);
+    const voltage = 24 + 0.5 * Math.sin(2 * Math.PI * 50 * t);
+    lines.push(`${t.toFixed(3)},${current.toFixed(6)},${voltage.toFixed(6)}`);
+  }
+  return Buffer.from(`${lines.join("\n")}\n`);
+}
+
+test("React workbench: open shell, pick FFT, run analysis, see metrics", {timeout: 120000}, async () => {
+  const workspace = await mkdtemp(resolve(tmpdir(), "servobuddy-wb-"));
+  const server = spawn(process.env.SERVOBUDDY_TEST_PYTHON || "python",
+    ["-m", "servobuddy.web_server", "--port", "0", "--workspace", workspace], {
+      cwd: root, env: {...process.env, PYTHONPATH: resolve(root, "src")},
+    });
+  let browser;
+  let diagnostics = "";
+  server.stderr.on("data", chunk => { diagnostics += chunk.toString(); });
+  try {
+    const origin = await new Promise((resolveOrigin, reject) => {
+      let output = "";
+      const startup = setTimeout(() => reject(new Error(`Server startup timed out: ${diagnostics}`)), 10000);
+      server.on("error", error => { clearTimeout(startup); reject(error); });
+      server.on("exit", code => { clearTimeout(startup); reject(new Error(`Server exited ${code}: ${diagnostics}`)); });
+      server.stdout.on("data", chunk => {
+        output += chunk;
+        const match = output.match(/http:\/\/127\.0\.0\.1:\d+/);
+        if (match) { clearTimeout(startup); resolveOrigin(match[0]); }
+      });
+    });
+
+    browser = await chromium.launch({
+      ...(process.env.SERVOBUDDY_TEST_BROWSER ? {executablePath: process.env.SERVOBUDDY_TEST_BROWSER} : {}),
+    });
+    const page = await browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    const pickFft = async () => {
+      await page.getByLabel("分析工具库").waitFor();
+      await page.getByRole("heading", {name: "常用工具"}).locator("..")
+        .getByRole("button", {name: "FFT 频谱分析"}).click();
+      await page.getByText("当前：FFT 频谱分析").waitFor();
+    };
+
+    await page.goto(`${origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await pickFft();
+
+    await page.goto(`${origin}/analysis`);
+    await page.getByRole("button", {name: "导入数据"}).click();
+    await page.setInputFiles("#import-file", {
+      name: "motor.csv",
+      mimeType: "text/csv",
+      buffer: motorCsv(),
+    });
+    await page.getByRole("button", {name: "上传并探测"}).click();
+    await page.getByRole("button", {name: "预览与校验"}).click();
+    await page.getByText(/可导入为数据集/).waitFor();
+    await page.getByRole("button", {name: "提交导入"}).click();
+    await page.locator("#analysis-notice").getByText(/导入完成/).waitFor({timeout: 30000});
+
+    await page.goto(`${origin}/workbench/`);
+    await pickFft();
+    await page.getByRole("button", {name: "运行分析"}).click();
+    await page.waitForFunction(() => {
+      const text = document.body.innerText;
+      return text.includes("分析完成") || text.includes("主频") || text.includes("dominant");
+    }, null, {timeout: 45000});
+    await page.getByRole("tab", {name: "结果表"}).click();
+    const metrics = await page.locator(".result-body").innerText();
+    assert.match(metrics, /mean|rms|dominant|主频|均方根|均值|frequency|amplitude/i);
+    assert.deepEqual(errors, []);
+  } finally {
+    if (browser) await browser.close();
+    server.kill("SIGTERM");
+    await rm(workspace, {recursive: true, force: true});
+  }
+});

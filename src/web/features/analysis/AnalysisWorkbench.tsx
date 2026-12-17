@@ -9,6 +9,7 @@ import {ensureCatalogLoaded, getTool} from "@/core/tool-runtime/registry";
 import {defaultValues, validateClient} from "@/core/tool-runtime/schema";
 import {resolvePresentation} from "@/core/tool-runtime/presentation";
 import {useWorkspaceStore} from "@/core/workspace/store";
+import {getAuthToken} from "@/services/api/client";
 import {
   createAnalysisRun,
   fetchProjects,
@@ -18,6 +19,14 @@ import {
   readArtifactContent,
   type DatasetInspection,
 } from "@/services/api/datasets";
+import {
+  COLORS,
+  buildFrame,
+  fetchAllSeriesBins,
+  fetchEnvelope,
+  type DisplayFrame,
+  type WaveformSeries,
+} from "@/services/api/samples";
 import type {AnalysisResultView, ResourceNode} from "@/shared/types/analysis";
 
 ensureCatalogLoaded();
@@ -67,8 +76,37 @@ function toResultView(raw: Record<string, unknown>): AnalysisResultView {
     provenance: {
       sources: raw.sources,
       created_at: raw.created_at,
+      series_ref: raw.series_ref,
+      series_count: raw.series_count,
+      series_columns: metricsObj.series_columns,
     },
   };
+}
+
+function binsToSeries(bins: number[][], color: string, name: string): {
+  frame: DisplayFrame;
+  series: WaveformSeries[];
+} {
+  const points = bins.map((bin, index) => {
+    const value = Array.isArray(bin) ? Number(bin[1] ?? bin[0]) : Number(bin);
+    return {
+      sample_index: index,
+      min: Number.isFinite(value) ? value : null,
+      max: Number.isFinite(value) ? value : null,
+    };
+  });
+  const frame: DisplayFrame = {
+    first_sample_index: 0,
+    last_sample_index: Math.max(0, points.length - 1),
+    time_start_ns: 0,
+    time_end_ns: Math.max(1, points.length - 1),
+    decimation: {
+      method: "series",
+      source_samples: points.length,
+      display_points: points.length,
+    },
+  };
+  return {frame, series: [{color, name, points}]};
 }
 
 export function AnalysisWorkbench() {
@@ -86,6 +124,7 @@ export function AnalysisWorkbench() {
   const dockHeight = useWorkspaceStore(state => state.dockHeight);
   const leftTab = useWorkspaceStore(state => state.leftTab);
   const setLeftTab = useWorkspaceStore(state => state.setLeftTab);
+  const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
   const setSelectedDatasetId = useWorkspaceStore(state => state.setSelectedDatasetId);
   const setSelectedChannelIds = useWorkspaceStore(state => state.setSelectedChannelIds);
   const setSelectedResultId = useWorkspaceStore(state => state.setSelectedResultId);
@@ -97,6 +136,13 @@ export function AnalysisWorkbench() {
   const [inspection, setInspection] = useState<DatasetInspection | null>(null);
   const [activeResult, setActiveResult] = useState<AnalysisResultView | null>(null);
   const [artifactByResult, setArtifactByResult] = useState<Record<string, string>>({});
+  const [timeSeries, setTimeSeries] = useState<WaveformSeries[]>([]);
+  const [timeFrame, setTimeFrame] = useState<DisplayFrame | null>(null);
+  const [resultPanel, setResultPanel] = useState<{
+    frame: DisplayFrame;
+    series: WaveformSeries[];
+    title: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!tool) return;
@@ -123,6 +169,7 @@ export function AnalysisWorkbench() {
 
   const openDataset = useCallback(async (datasetId: string) => {
     setMessage("");
+    setResultPanel(null);
     const next = await inspectDataset(datasetId);
     setInspection(next);
     setSelectedDatasetId(datasetId);
@@ -159,6 +206,82 @@ export function AnalysisWorkbench() {
       .then(raw => setActiveResult(toResultView(raw)))
       .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
   }, [selectedResultId, artifactByResult, setMessage]);
+
+  useEffect(() => {
+    if (!inspection || !selectedChannelIds.length) {
+      setTimeSeries([]);
+      setTimeFrame(null);
+      return;
+    }
+    let cancelled = false;
+    const token = getAuthToken();
+    const start = inspection.first;
+    const count = Math.min(65536, inspection.end - inspection.first);
+    void (async () => {
+      try {
+        const series: WaveformSeries[] = [];
+        for (const [index, channelId] of selectedChannelIds.entries()) {
+          const channel = inspection.channels.find(item => item.channel_id === channelId);
+          const points = await fetchEnvelope(
+            inspection.dataset_id,
+            channelId,
+            start,
+            count,
+            token,
+          );
+          if (cancelled) return;
+          series.push({
+            color: COLORS[index % COLORS.length],
+            name: channel?.name || channelId,
+            points,
+          });
+        }
+        if (cancelled) return;
+        setTimeSeries(series);
+        setTimeFrame(buildFrame(inspection.time_base, start, count, series[0]?.points.length || 0));
+      } catch (error) {
+        if (!cancelled) {
+          setMessage(error instanceof Error ? error.message : String(error));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [inspection, selectedChannelIds, setMessage]);
+
+  useEffect(() => {
+    if (!activeResult) {
+      setResultPanel(null);
+      return;
+    }
+    const seriesRef = activeResult.provenance?.series_ref;
+    if (typeof seriesRef !== "string" || !seriesRef) {
+      setResultPanel(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchAllSeriesBins(seriesRef, Number(activeResult.provenance?.series_count || 0))
+      .then(bins => {
+        if (cancelled || !bins.length) return;
+        const plotted = binsToSeries(bins, COLORS[1], activeResult.analysisType);
+        setResultPanel({
+          ...plotted,
+          title: `${activeResult.analysisType} 结果`,
+        });
+        if (tool?.presentation.defaultLayout === "focus"
+          || tool?.presentation.defaultLayout === "stack"
+          || tool?.presentation.defaultLayout === "grid") {
+          setChartLayout(tool.presentation.defaultLayout === "focus" ? "stack" : tool.presentation.defaultLayout === "grid" ? "grid" : "stack");
+        }
+      })
+      .catch(error => {
+        if (!cancelled) setMessage(error instanceof Error ? error.message : String(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeResult, setChartLayout, setMessage, tool]);
 
   const resourceTree = useMemo<ResourceNode[]>(() => {
     const items = datasetsQuery.data || [];
@@ -255,19 +378,35 @@ export function AnalysisWorkbench() {
         setActiveResult(view);
         if (view.analysisResultId) setSelectedResultId(view.analysisResultId);
       }
+      if (tool?.presentation.createDerivedSignal) {
+        await datasetsQuery.refetch();
+      }
     },
     onError: error => {
       setMessage(error instanceof Error ? error.message : String(error));
     },
   });
 
-  const seriesLabels = [
-    ...selectedChannelIds.map(id => {
-      const channel = inspection?.channels.find(item => item.channel_id === id);
-      return channel?.name || `通道 ${id.slice(0, 8)}`;
-    }),
-    ...(activeResult ? [`结果 ${activeResult.analysisType}`] : []),
-  ];
+  const panels = useMemo(() => {
+    const list = [];
+    if (timeFrame && timeSeries.length) {
+      list.push({
+        id: "time",
+        title: "时域",
+        frame: timeFrame,
+        series: timeSeries,
+      });
+    }
+    if (resultPanel && (presentation === "focus" || presentation === "stack" || presentation === "grid")) {
+      list.push({
+        id: "result",
+        title: resultPanel.title,
+        frame: resultPanel.frame,
+        series: resultPanel.series,
+      });
+    }
+    return list;
+  }, [presentation, resultPanel, timeFrame, timeSeries]);
 
   return (
     <main
@@ -283,7 +422,7 @@ export function AnalysisWorkbench() {
           <strong>ServoBuddy</strong>
           <nav>
             <a href="/">监视器</a>
-            <a href="/analysis">经典分析</a>
+            <a href="/analysis">分析</a>
             <a href="/workbench/" aria-current="page">工作台</a>
           </nav>
         </div>
@@ -325,7 +464,8 @@ export function AnalysisWorkbench() {
           ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
           : "请选择数据集"}
         mode={presentation}
-        seriesLabels={seriesLabels}
+        panels={panels}
+        overview={{frame: timeFrame, series: timeSeries}}
       />
 
       <ContextInspector

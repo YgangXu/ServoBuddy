@@ -233,7 +233,8 @@ class Handler(BaseHTTPRequestHandler):
             ):
                 payload = payload.replace(b"BOOTSTRAP_TOKEN", server.bootstrap().encode())
             charset = "" if mime.startswith(("image/", "font/", "application/octet-stream")) else "; charset=utf-8"
-            self.respond(200, payload, f"{mime}{charset}")
+            # Static assets (especially the React workbench bundle) exceed DisplayFrame limits.
+            self.respond(200, payload, f"{mime}{charset}", limit=16 * 1024 * 1024)
             return
         if get and path in ("/api/v1/health", "/api/v1/ready"):
             self.respond(200, {"status": "ok"})
