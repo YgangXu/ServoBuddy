@@ -170,6 +170,38 @@ test("React workbench: tool library recent and favorite chips", {timeout: 90000}
   }
 });
 
+test("React workbench: Schema Inspector advanced fold and Welch conditions", {timeout: 90000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await page.getByLabel("分析工具库").waitFor();
+
+    await pickTool(page, "常用工具", "FFT 频谱分析").click();
+    await page.getByText("当前：FFT 频谱分析").waitFor();
+    await page.getByLabel("算法参数表单").waitFor();
+    assert.equal(await page.getByLabel("峰值数量").count(), 0);
+    await page.getByRole("button", {name: "展开高级参数"}).click();
+    await page.getByLabel("峰值数量").waitFor();
+
+    await page.getByLabel("方法").selectOption("welch");
+    await page.getByLabel("段长").waitFor();
+    await page.getByLabel("重叠").waitFor();
+    await page.getByText("前端即时校验通过").waitFor();
+
+    await page.getByRole("button", {name: "收起高级参数"}).click();
+    assert.equal(await page.getByLabel("峰值数量").count(), 0);
+
+    assert.deepEqual(errors, []);
+  } finally {
+    await shutdown(ctx);
+  }
+});
+
 test("React workbench: chart tabs open on successive runs and close back to live", {timeout: 120000}, async () => {
   const ctx = await bootWorkbench();
   try {
@@ -315,6 +347,7 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     await page.getByText("当前：FFT 频谱分析").waitFor();
     await page.getByLabel("NFFT").fill("1024");
     await page.getByLabel("窗函数").selectOption("flattop");
+    await page.getByRole("button", {name: "展开高级参数"}).click();
     await page.getByLabel(/频带/).fill("0-80, 80-200");
     await page.getByRole("tab", {name: "结果表"}).click();
     await clickRunAndWait(page);

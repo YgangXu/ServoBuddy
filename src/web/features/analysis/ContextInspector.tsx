@@ -1,18 +1,28 @@
-import {ParameterForm} from "@/core/tool-runtime/ParameterForm";
+import {useMemo, useState} from "react";
+import {ParameterForm, schemaHasAdvanced} from "@/core/tool-runtime/ParameterForm";
 import {PRESENTATION_LABEL} from "@/core/tool-runtime/presentation";
 import type {ToolDefinition} from "@/core/tool-runtime/registry";
+import {validateClient} from "@/core/tool-runtime/schema";
 import type {AnalysisResultView, PresentationMode} from "@/shared/types/analysis";
+import type {DatasetInspection} from "@/services/api/datasets";
 import {QUALITY_POLICIES, useWorkspaceStore} from "@/core/workspace/store";
 import {WorkflowPanel} from "./WorkflowPanel";
 
 interface Props {
   tool?: ToolDefinition;
   result?: AnalysisResultView | null;
+  inspection?: DatasetInspection | null;
   datasetLabel?: string;
   onRunWorkflow?: (steps: unknown[]) => Promise<void>;
 }
 
-export function ContextInspector({tool, result, datasetLabel, onRunWorkflow}: Props) {
+export function ContextInspector({
+  tool,
+  result,
+  inspection,
+  datasetLabel,
+  onRunWorkflow,
+}: Props) {
   const context = useWorkspaceStore(state => state.inspectorContext);
   const draft = useWorkspaceStore(state => state.parameterDraft);
   const setParameterDraft = useWorkspaceStore(state => state.setParameterDraft);
@@ -23,6 +33,21 @@ export function ContextInspector({tool, result, datasetLabel, onRunWorkflow}: Pr
   const setQualityPolicyMode = useWorkspaceStore(state => state.setQualityPolicyMode);
   const spectralColumn = useWorkspaceStore(state => state.spectralColumn);
   const setSpectralColumn = useWorkspaceStore(state => state.setSpectralColumn);
+  const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
+  const chartLayout = useWorkspaceStore(state => state.chartLayout);
+  const activeChartTabId = useWorkspaceStore(state => state.activeChartTabId);
+  const chartTabs = useWorkspaceStore(state => state.chartTabs);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  const clientErrors = useMemo(
+    () => (tool ? validateClient(tool.parametersSchema, draft) : []),
+    [draft, tool],
+  );
+  const hasAdvanced = tool ? schemaHasAdvanced(tool.parametersSchema) : false;
+  const activeTab = chartTabs.find(tab => tab.id === activeChartTabId);
+  const primaryChannel = selectedChannelIds[0]
+    || inspection?.channels[0]?.channel_id
+    || "—";
 
   return (
     <aside className="context-inspector" aria-label="上下文检查器">
@@ -42,6 +67,7 @@ export function ContextInspector({tool, result, datasetLabel, onRunWorkflow}: Pr
           <section>
             <h3>公共输入</h3>
             <p className="muted">信号：{datasetLabel || "未选择"}</p>
+            <p className="muted">主通道：{primaryChannel}</p>
             <p className="muted">范围：样本 {range.first} · 数量 {range.count}</p>
             <label className="field">
               <span>质量策略</span>
@@ -60,7 +86,26 @@ export function ContextInspector({tool, result, datasetLabel, onRunWorkflow}: Pr
               schema={tool.parametersSchema}
               values={draft}
               onChange={setParameterDraft}
+              showAdvanced={showAdvanced}
+              errors={clientErrors}
             />
+            {hasAdvanced ? (
+              <button
+                type="button"
+                className="linkish"
+                aria-expanded={showAdvanced}
+                onClick={() => setShowAdvanced(value => !value)}
+              >
+                {showAdvanced ? "收起高级参数" : "展开高级参数"}
+              </button>
+            ) : null}
+            {clientErrors.length ? (
+              <ul className="param-errors" aria-label="参数校验">
+                {clientErrors.map(error => <li key={error}>{error}</li>)}
+              </ul>
+            ) : (
+              <p className="muted">前端即时校验通过；后端仍会完整校验。</p>
+            )}
           </section>
           {tool.category === "spectral" && tool.presentation.chartType === "spectrum" ? (
             <section>
@@ -142,8 +187,56 @@ export function ContextInspector({tool, result, datasetLabel, onRunWorkflow}: Pr
         </div>
       ) : null}
 
-      {(context === "chart" || context === "data" || context === "derived") && !result ? (
-        <p className="muted">选择图形、数据或派生信号后显示对应属性。</p>
+      {context === "data" ? (
+        <div className="inspector-stack">
+          <section>
+            <h3>选中数据集</h3>
+            <p>{datasetLabel || inspection?.label || inspection?.dataset_id || "未选择"}</p>
+            <p className="muted">
+              样本 {inspection ? `${inspection.first} … ${inspection.end}` : "—"}
+              {inspection?.rate_hz ? ` · ${inspection.rate_hz} Hz` : ""}
+            </p>
+          </section>
+          <section>
+            <h3>通道</h3>
+            <p className="muted">主通道：{primaryChannel}</p>
+            <p className="muted">叠加：{selectedChannelIds.join(", ") || "无"}</p>
+          </section>
+          <section>
+            <h3>分析窗口</h3>
+            <p className="muted">起始 {range.first} · 数量 {range.count}</p>
+          </section>
+        </div>
+      ) : null}
+
+      {context === "derived" ? (
+        <div className="inspector-stack">
+          <section>
+            <h3>派生信号</h3>
+            <p>{datasetLabel || inspection?.label || inspection?.dataset_id || "未选择"}</p>
+            <p className="muted">
+              来源：{String(inspection?.source?.type || inspection?.source?.operation || "derived")}
+            </p>
+          </section>
+          <section>
+            <h3>分析窗口</h3>
+            <p className="muted">起始 {range.first} · 数量 {range.count}</p>
+          </section>
+        </div>
+      ) : null}
+
+      {context === "chart" ? (
+        <div className="inspector-stack">
+          <section>
+            <h3>画布布局</h3>
+            <p className="muted">模板：{chartLayout}</p>
+            <p className="muted">
+              页签：{activeTab?.label || activeChartTabId}
+              {activeTab?.kind === "result" ? ` · 结果 ${activeTab.resultId}` : " · 实时波形"}
+            </p>
+          </section>
+          <p className="muted">点击波形面板可继续查看光标读数；布局切换见画布工具条。</p>
+        </div>
       ) : null}
     </aside>
   );

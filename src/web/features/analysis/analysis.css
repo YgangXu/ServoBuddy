@@ -232,6 +232,38 @@
   gap: 0.75rem;
 }
 
+.parameter-form .field.has-error input,
+.parameter-form .field.has-error select,
+.parameter-form .field.has-error textarea {
+  border-color: #b42318;
+}
+
+.field-error,
+.param-errors {
+  color: #b42318;
+  font-size: 0.82rem;
+  margin: 0.2rem 0 0;
+}
+
+.param-errors {
+  padding-left: 1.1rem;
+}
+
+button.linkish {
+  border: 0;
+  background: transparent;
+  color: var(--sb-accent-ink, #1d4ed8);
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  width: fit-content;
+}
+
+button.linkish:hover {
+  text-decoration: underline;
+}
+
 .resource-group ul {
   list-style: none;
   margin: 0;
