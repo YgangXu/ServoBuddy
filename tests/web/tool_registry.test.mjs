@@ -318,7 +318,7 @@ test("React workbench entry and package scripts exist", () => {
   assert.ok(readFileSync(path.join(root, "src/web/app/main.tsx"), "utf8").includes("createRoot"));
 });
 
-test("Tool Library uses compact category menus instead of full chip dump", () => {
+test("Tool Library is category dropdowns only", () => {
   const source = readFileSync(
     path.join(root, "src/web/features/analysis/ToolLibrary.tsx"),
     "utf8",
@@ -327,9 +327,11 @@ test("Tool Library uses compact category menus instead of full chip dump", () =>
   assert.match(source, /aria-label="工具分类"/);
   assert.match(source, /CategoryMenu/);
   assert.match(source, /role="menu"/);
-  assert.match(source, /tool-library-rails/);
+  assert.doesNotMatch(source, /搜索分析工具/);
+  assert.doesNotMatch(source, /常用工具/);
+  assert.doesNotMatch(source, /最近使用/);
   assert.match(css, /\.tool-menu-row/);
-  assert.match(css, /\.tool-library-rails/);
+  assert.doesNotMatch(css, /\.tool-library-rails/);
 });
 
 test("classic analysis page carries Strangler deprecation banner", () => {
