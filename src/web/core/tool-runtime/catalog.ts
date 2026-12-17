@@ -120,8 +120,15 @@ const stftSchema: ParameterSchema = {
   version: "1",
   fields: [
     {key: "window", label: "窗函数", type: "enum", default: "hann", options: WINDOW_OPTIONS},
-    {key: "segment_length", label: "窗长", type: "number", default: 256, min: 16},
-    {key: "hop", label: "Hop", type: "number", default: 128, min: 1},
+    {
+      key: "segment_length",
+      label: "窗长",
+      type: "integer",
+      default: 256,
+      min: 16,
+      powerOfTwo: true,
+    },
+    {key: "hop", label: "Hop", type: "integer", default: 128, min: 1},
     {
       key: "scaling",
       label: "标度",
@@ -132,6 +139,19 @@ const stftSchema: ParameterSchema = {
         {value: "psd", label: "PSD"},
       ],
     },
+    {
+      key: "detrend",
+      label: "去趋势",
+      type: "enum",
+      default: "constant",
+      advanced: true,
+      options: [
+        {value: "none", label: "无"},
+        {value: "constant", label: "去均值"},
+        {value: "linear", label: "线性"},
+      ],
+    },
+    {key: "zero_pad", label: "零填充", type: "boolean", default: false, advanced: true},
   ],
 };
 
@@ -362,7 +382,7 @@ function transformParameterFields(
         ],
         required: true,
         when: {field: "family", equals: "iir"},
-        description: "Butterworth 偶数阶（与后端 IIR_ORDERS 一致）",
+        description: "低通/高通可选 2/4/6/8；带通/带阻由后端固定为 2 阶",
       },
       {
         key: "taps",
@@ -499,6 +519,9 @@ function collectTransformParameters(
     }
     if (family === "fir") {
       parameters.taps = Math.trunc(Number(values.taps));
+    } else if (kind === "bandpass" || kind === "bandstop") {
+      // Backend band IIR is a single second-order section.
+      parameters.order = 2;
     } else {
       parameters.order = Math.trunc(Number(values.order));
     }
@@ -712,6 +735,8 @@ export const ANALYSIS_TOOLS: ToolDefinition[] = [
       segment_length: Math.trunc(Number(values.segment_length)),
       hop: Math.trunc(Number(values.hop)),
       scaling: values.scaling,
+      detrend: values.detrend,
+      zero_pad: Boolean(values.zero_pad),
     }),
   },
   {

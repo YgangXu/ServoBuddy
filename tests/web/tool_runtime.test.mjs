@@ -98,3 +98,24 @@ test("execution module exposes unified executeTool entry", () => {
   assert.match(source, /mode === "client"/);
   assert.match(source, /TOOL_VALIDATION/);
 });
+
+test("WorkflowPanel default JSON uses direction not phase", () => {
+  const fs = require("fs");
+  const source = fs.readFileSync(
+    path.join(root, "src/web/features/analysis/WorkflowPanel.tsx"),
+    "utf8",
+  );
+  assert.match(source, /"direction": "zero_phase"/);
+  assert.doesNotMatch(source, /"phase": "zero_phase"/);
+});
+
+test("filter collect forces band IIR order 2", () => {
+  const fs = require("fs");
+  const catalog = fs.readFileSync(
+    path.join(root, "src/web/core/tool-runtime/catalog.ts"),
+    "utf8",
+  );
+  assert.match(catalog, /kind === "bandpass" \|\| kind === "bandstop"/);
+  assert.match(catalog, /parameters\.order = 2/);
+  assert.match(catalog, /zero_pad: Boolean\(values\.zero_pad\)/);
+});

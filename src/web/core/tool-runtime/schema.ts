@@ -194,7 +194,7 @@ export function filterCrossValidate(
     const taps = asNumber(values.taps);
     if (taps === undefined) errors.push("FIR taps 为必填项");
   }
-  if (family === "iir" && kind !== "notch") {
+  if (family === "iir" && (kind === "lowpass" || kind === "highpass")) {
     const order = asNumber(values.order);
     if (order === undefined) errors.push("IIR 阶数为必填项");
     else if (![2, 4, 6, 8].includes(order)) {
