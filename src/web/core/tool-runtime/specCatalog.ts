@@ -43,7 +43,13 @@ function tool(spec: {
   domain?: "time" | "frequency" | "time_frequency" | "scalar";
   planned?: boolean;
 }): ToolDefinition {
-  const fields = spec.fields || [];
+  const fields = [
+    ...(spec.fields || []),
+    ...(spec.two ? [en("inputOrder", "输入角色", [
+      {value: "xy", label: "先选通道为 X"},
+      {value: "yx", label: "先选通道为 Y"},
+    ], {default: "xy", description: "交换两路输入，不改变左侧通道的勾选显示"})] : []),
+  ];
   const derived = Boolean(spec.derived);
   const domain = spec.domain || (spec.category === "spectral" ? "frequency" : spec.category === "timefreq" ? "time_frequency" : "time");
   return {
@@ -125,7 +131,7 @@ export const SPEC_TOOLS: ToolDefinition[] = [
     en("window", "窗函数", WINDOWS, {default: "hann"}),
     flag("removeMean", "去除均值", true),
     en("detrend", "去趋势", [{value: "none", label: "无"}, {value: "constant", label: "去均值"}, {value: "linear", label: "线性"}], {default: "none", description: "与去除均值同时为去均值时只执行一次"}),
-    int("nfft", "变换长度", {min: 8, max: 8192, description: "留空为不小于样本数的 2 的幂"}),
+    int("nfft", "变换长度", {min: 8, max: 1048576, description: "留空为不小于样本数的 2 的幂，上限 1048576"}),
     en("spectrum", "频谱范围", [{value: "singleSided", label: "单边"}, {value: "doubleSided", label: "双边"}], {default: "singleSided"}),
     en("scale", "幅度刻度", [{value: "peakAmplitude", label: "峰值"}, {value: "rmsTone", label: "谱线 RMS"}, {value: "powerPerBin", label: "谱线功率"}], {default: "peakAmplitude"}),
   ]}),
@@ -138,12 +144,16 @@ export const SPEC_TOOLS: ToolDefinition[] = [
     en("detrend", "去趋势", [{value: "none", label: "无"}, {value: "constant", label: "去均值"}, {value: "linear", label: "线性"}], {default: "constant"}),
     en("output", "输出", [{value: "PSD", label: "功率谱密度"}, {value: "powerSpectrum", label: "功率谱"}], {default: "PSD"}),
   ]}),
-  tool({id: "spectral.asd", name: "幅值谱密度 ASD", category: "spectral", group: "频谱分析", description: "由内部 Welch PSD 开方得到", chart: "spectrum", domain: "frequency", fields: [
-    en("window", "窗函数", WINDOWS, {default: "hamming"}),
-    int("segmentLength", "段长", {unit: "样本", description: "留空按产品默认自动分段"}),
-    num("overlapRatio", "重叠率", {default: 0.5}),
-    int("nfft", "变换长度", {description: "留空为 max(256, 段长向上取 2 的幂)"}),
-    en("detrend", "去趋势", [{value: "none", label: "无"}, {value: "constant", label: "去均值"}, {value: "linear", label: "线性"}], {default: "constant"}),
+  tool({id: "spectral.asd", name: "幅值谱密度 ASD", category: "spectral", group: "频谱分析", description: "对 PSD 开方；也可由当前通道重新估计", chart: "spectrum", domain: "frequency", fields: [
+    en("psdSource", "PSD 来源", [
+      {value: "time", label: "由选中通道估计"},
+      {value: "activeResult", label: "使用当前 PSD 结果"},
+    ], {default: "time"}),
+    en("window", "窗函数", WINDOWS, {default: "hamming", when: {field: "psdSource", equals: "time"}}),
+    int("segmentLength", "段长", {unit: "样本", description: "留空按产品默认自动分段", when: {field: "psdSource", equals: "time"}}),
+    num("overlapRatio", "重叠率", {default: 0.5, when: {field: "psdSource", equals: "time"}}),
+    int("nfft", "变换长度", {description: "留空为 max(256, 段长向上取 2 的幂)", when: {field: "psdSource", equals: "time"}}),
+    en("detrend", "去趋势", [{value: "none", label: "无"}, {value: "constant", label: "去均值"}, {value: "linear", label: "线性"}], {default: "constant", when: {field: "psdSource", equals: "time"}}),
   ]}),
   tool({id: "spectral.thd", name: "总谐波失真 THD", category: "spectral", group: "频谱分析", description: "基波与谐波占比", chart: "spectrum", domain: "frequency", fields: [
     en("fundamentalMode", "基波", [{value: "auto", label: "自动"}, {value: "manual", label: "指定"}], {default: "auto"}),
@@ -156,6 +166,7 @@ export const SPEC_TOOLS: ToolDefinition[] = [
     en("source", "来源", [{value: "spectrum", label: "幅度谱"}, {value: "psd", label: "功率谱"}], {default: "spectrum"}),
     int("maxPeaks", "最多峰数", {default: 10}),
     num("minProminenceDb", "最小突出度", {default: 3, unit: "dB"}),
+    num("minPeakDistanceHz", "最小峰间距", {default: 0, unit: "Hz"}),
   ]}),
   tool({id: "spectral.csd", name: "互功率谱", category: "spectral", group: "频率响应", description: "两路信号的互谱", two: true, chart: "spectrum", domain: "frequency", fields: [
     en("window", "窗函数", WINDOWS, {default: "hamming"}),
@@ -190,7 +201,7 @@ export const SPEC_TOOLS: ToolDefinition[] = [
       {value: "chebyshev2", label: "切比雪夫 II"}, {value: "elliptic", label: "椭圆"},
       {value: "window", label: "窗函数 FIR"},
     ], {default: "butterworth"}),
-    int("order", "阶数", {default: 4, min: 1, max: 12}),
+    int("order", "阶数", {default: 4, min: 1, max: 512, description: "IIR 为 1–12。FIR 抽头数=阶数+1，高通和带阻要用偶数阶"}),
     num("cutoffHz", "截止频率", {default: 50, unit: "Hz", required: true, when: {field: "response", oneOf: ["lowpass", "highpass"]}}),
     num("cutoffLowHz", "低频截止", {unit: "Hz", required: true, when: {field: "response", oneOf: ["bandpass", "bandstop"]}}),
     num("cutoffHighHz", "高频截止", {unit: "Hz", required: true, when: {field: "response", oneOf: ["bandpass", "bandstop"]}}),
@@ -257,9 +268,7 @@ export const SPEC_TOOLS: ToolDefinition[] = [
     num("frequencyMinHz", "最低频率", {unit: "Hz", description: "留空为采样率的 1/100"}),
     num("frequencyMaxHz", "最高频率", {unit: "Hz", description: "留空为 0.9 倍奈奎斯特"}),
   ]}),
-  tool({id: "timefreq.wvd", name: "维格纳分布", category: "timefreq", group: "时频分布", description: "高分辨率时频，含交叉项", chart: "heatmap", fields: [
-    int("windowLength", "窗长", {default: 256}),
-  ]}),
+  tool({id: "timefreq.wvd", name: "维格纳分布", category: "timefreq", group: "时频分布", description: "未平滑的伪 Wigner-Ville，含交叉项", chart: "heatmap"}),
   tool({id: "timefreq.kurtosis", name: "谱峭度", category: "timefreq", group: "瞬态", description: "查找冲击所在频带", chart: "heatmap", fields: [
     int("windowLength", "窗长", {default: 256}),
     num("overlapRatio", "重叠率", {default: 0.5}),
@@ -322,17 +331,26 @@ export const SPEC_TOOLS: ToolDefinition[] = [
   tool({id: "mech.rainflow", name: "雨流计数", category: "mechanical", group: "阶次与寿命", description: "规划中，本轮不运行", planned: true}),
 
   tool({id: "stats.histogram", name: "直方图", category: "statistics", group: "分布", description: "自动或指定分箱", fields: [
-    en("binMode", "分箱", [{value: "auto", label: "自动"}, {value: "count", label: "指定数量"}], {default: "auto"}),
+    en("binMode", "分箱", [
+      {value: "auto", label: "自动"},
+      {value: "count", label: "指定数量"},
+      {value: "edges", label: "指定边界"},
+    ], {default: "auto"}),
     int("binCount", "箱数", {default: 10, when: {field: "binMode", equals: "count"}}),
+    text("edges", "边界", {description: "逗号分隔，例如 0,2,4", when: {field: "binMode", equals: "edges"}}),
   ]}),
   tool({id: "stats.features", name: "时域特征", category: "statistics", group: "分布", description: "峰值因数、偏度与峰度", fields: [
     en("varianceMode", "方差", [{value: "sample", label: "样本"}, {value: "population", label: "总体"}], {default: "sample"}),
     en("kurtosisMode", "峰度", [{value: "pearson", label: "Pearson"}, {value: "excess", label: "超额"}], {default: "pearson"}),
   ]}),
-  tool({id: "stats.changepoint", name: "变点检测", category: "statistics", group: "趋势", description: "均值、均方根或标准差跳变", fields: [
-    int("maxNumChanges", "最多变点", {default: 1}),
+  tool({id: "stats.changepoint", name: "变点检测", category: "statistics", group: "趋势", description: "均值、均方根、标准差或线性趋势跳变", fields: [
+    en("statistic", "统计量", [
+      {value: "mean", label: "均值"}, {value: "rms", label: "均方根"},
+      {value: "std", label: "标准差"}, {value: "linear", label: "线性趋势"},
+    ], {default: "mean"}),
+    int("maxNumChanges", "最多变点", {default: 1, description: "与最小改善量互斥", when: {field: "minThreshold", empty: true}}),
+    num("minThreshold", "最小改善量", {description: "每增加一个变点所需的最小总代价下降。填写后按阈值停止，不再提交最多变点"}),
     int("minDistanceSamples", "最小间隔", {default: 2, unit: "样本"}),
-    en("statistic", "统计量", [{value: "mean", label: "均值"}, {value: "rms", label: "均方根"}, {value: "std", label: "标准差"}], {default: "mean"}),
   ]}),
   tool({id: "stats.trend", name: "趋势窗", category: "statistics", group: "趋势", description: "滑动 RMS 与峰峰值", chart: "waveform", fields: [
     int("windowLengthSamples", "窗长", {default: 1024, unit: "样本"}),

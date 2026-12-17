@@ -29,7 +29,7 @@ function toolHint(tool: ToolDefinition): string {
   if (tool.presentation.createDerivedSignal) {
     return "左侧单击要处理的通道（名称），再点可取消；然后「生成派生」。勾选只控制图上显隐。";
   }
-  return "左侧单击通道名称选为分析对象，再点取消；勾选只控制图上显隐。";
+  return "左侧单击通道名称选为分析对象，再点取消。多选时每个通道单独出一组结果。勾选只控制图上显隐。";
 }
 
 const ROLE_LABEL: Record<string, string> = {
@@ -84,7 +84,7 @@ export function ParamsPane({
     () => (tool
       ? validateClient(tool.parametersSchema, draft, {
         rateHz: inspection?.rate_hz,
-        maxNfft: 8192,
+        maxNfft: 1048576,
       })
       : []),
     [draft, inspection?.rate_hz, tool],
@@ -125,11 +125,14 @@ export function ParamsPane({
       channelId,
       channelName: channelNames[index],
     })),
-    {operation: tool.operation, resource: tool.input.resource},
+    {operation: tool.operation, resource: tool.input.resource, inputOrder: String(draft.inputOrder || "xy")},
   );
   const targetName = roles[0]?.channelName || roles[0]?.channelId;
+  const batch = roles.length > 1 && roles.every(role => role.role === "primary");
   const targetSummary = tool.execution?.mode === "client"
     ? "本工具在本地计算，结果进入关键指标。"
+    : batch
+      ? `将对 ${roles.length} 个通道分别做${tool.name}，每路一组结果。`
     : tool.presentation.createDerivedSignal && targetName
     ? `将对「${targetName}」做${tool.name}，生成派生信号。`
     : !tool.presentation.createDerivedSignal && targetName && roles.length === 1

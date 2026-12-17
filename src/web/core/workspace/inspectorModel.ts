@@ -127,6 +127,7 @@ export interface DerivationSource {
     operation?: string;
     parameters?: Record<string, unknown>;
     source_refs?: Array<{dataset_id: string; channel_id: string; channel_name?: string}>;
+    details?: {parents?: Array<{channel_id?: string; channel_name?: string}>};
   };
 }
 
@@ -141,9 +142,12 @@ export function buildProvenanceChain(args: {
   operationLabel: (operation?: string | null) => string;
 }): ProvenanceNode[] {
   const derivation = args.source?.derivation;
-  const inputs = derivation?.source_refs?.length
-    ? derivation.source_refs.map(ref => ref.channel_name || "上游通道").join(" · ")
-    : "见父数据集";
+  const namedParents = derivation?.details?.parents?.filter(parent => parent.channel_name);
+  const inputs = namedParents?.length
+    ? namedParents.map(parent => parent.channel_name).join(" · ")
+    : derivation?.source_refs?.length
+      ? derivation.source_refs.map(ref => ref.channel_name || "上游通道").join(" · ")
+      : "见父数据集";
   const PARAM_LABEL: Record<string, string> = {
     cutoff_hz: "截止频率",
     order: "阶数",

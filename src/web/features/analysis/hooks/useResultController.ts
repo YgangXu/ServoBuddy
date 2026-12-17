@@ -161,7 +161,9 @@ export function useResultController(input: {
             ? (index: number) => `${(index * spacing).toPrecision(4)} Hz`
             : undefined;
           const seriesUnits = (rawArtifact?.metrics as {series_units?: string[]})?.series_units;
-          const amplitude = columnSeries(bins, 1, COLORS[1], "amplitude " + (seriesUnits?.[1] || ""));
+          const scale = String(metricMap(activeResult).scale || "");
+          const amplitudeTitle = scale === "rmsTone" ? "谱线 RMS" : scale === "powerPerBin" ? "谱线功率" : "幅度谱";
+          const amplitude = columnSeries(bins, 1, COLORS[1], amplitudeTitle + (seriesUnits?.[1] ? ` ${seriesUnits[1]}` : ""));
           const column = activeResult.parameters?.view === "psd" ? 2 : input.spectralColumn;
           const second = columnSeries(
             bins,
@@ -177,7 +179,7 @@ export function useResultController(input: {
             {
               id: "amplitude",
               kind: "waveform",
-              title: "幅度谱",
+              title: amplitudeTitle,
               frame: amplitude.frame,
               series: amplitude.series,
               axisLabel: axis,

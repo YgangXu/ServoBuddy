@@ -1,5 +1,6 @@
 attrs==26.1.0
 numpy==2.5.5
+scipy==1.18.1
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
 referencing==0.37.0

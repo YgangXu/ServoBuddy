@@ -365,14 +365,9 @@ def resample(signal: Signal, parameters: dict) -> ToolOutput:
     if np.any(~np.isfinite(values)):
         raise ToolFailure("NONFINITE", "重采样不接受 NaN/Inf")
     ratio = target / fs
-    from math import gcd
     p, q = _rational(ratio)
-    up = np.zeros(len(values) * p)
-    up[::p] = values
-    cutoff = min(fs, target) / 2 * 0.9
-    kernel = _window_sinc(min(64, max(8, integer(parameters, "filterOrder", 8) * 4 + 1)), cutoff, fs * p)
-    filtered = np.convolve(up, kernel, mode="same")
-    output = filtered[::q] * p
+    from scipy.signal import resample_poly
+    output = resample_poly(values, p, q, padtype="line")
     duration = (len(values) - 1) / fs
     out = _derived(signal, output, "time.resample", f"{signal.name}.resampled", rate=target)
     out.add_metric("p", p, "1")
@@ -411,15 +406,16 @@ def interpolate(signal: Signal, parameters: dict) -> ToolOutput:
 def align(reference: Signal, target: Signal, parameters: dict) -> ToolOutput:
     from .relate import cross_correlation
     result = cross_correlation(reference, target, {**parameters, "normalization": "coeff"})
-    delay = result.metrics.get("peak_lag_seconds") or 0
-    shifted = target.timestamps + delay if target.timestamps is not None else None
+    math_lag = float(result.metrics.get("peak_lag_seconds") or 0)
+    delay = -math_lag
+    shifted = target.timestamps + math_lag if target.timestamps is not None else None
     out = ToolOutput(algorithm_id="time.align", presentation="derived")
     out.derived.append({
         "values": target.values,
         "unit": target.unit,
         "name": f"{target.name}.aligned",
         "sample_rate_hz": target.sample_rate_hz,
-        "t0_seconds": target.t0_seconds + delay,
+        "t0_seconds": target.t0_seconds + math_lag,
         "timestamps": shifted,
     })
     out.add_metric("delay_seconds", delay, "s")

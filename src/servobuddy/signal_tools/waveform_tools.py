@@ -9,7 +9,7 @@ import operator
 import numpy as np
 
 from .core import Signal, ToolFailure, ToolOutput, choice, finite_slice, integer, number
-from .filters import apply_filter, sosfilt
+from .filters import apply_filter
 from .spectral import welch_psd, window_values
 from .time_domain import _derived
 
@@ -38,12 +38,18 @@ def pulse(signal: Signal, parameters: dict) -> ToolOutput:
     rises = np.where(edges == 1)[0] + 1
     falls = np.where(edges == -1)[0] + 1
     time = signal.time_seconds()[:len(values)]
+    starts = rises if polarity == "positive" else falls
+    ends = falls if polarity == "positive" else rises
     widths = []
-    pairs = list(zip(rises, falls)) if polarity == "positive" else list(zip(falls, rises))
-    for start, end in pairs:
-        if end <= start:
-            continue
-        widths.append(float(time[min(end, len(time) - 1)] - time[start]))
+    end_cursor = 0
+    for start in starts:
+        while end_cursor < len(ends) and ends[end_cursor] <= start:
+            end_cursor += 1
+        if end_cursor >= len(ends):
+            break
+        end = ends[end_cursor]
+        end_cursor += 1
+        widths.append(float(time[min(end, len(time) - 1)] - time[min(start, len(time) - 1)]))
     out = ToolOutput(algorithm_id="time.pulse", presentation="metrics")
     out.add_metric("pulse_count", len(widths), "1")
     if widths:
@@ -175,21 +181,32 @@ def cwt(signal: Signal, parameters: dict) -> ToolOutput:
     octaves = math.log2(f_max / f_min)
     count = max(2, int(math.ceil(octaves * voices)))
     freqs = f_min * 2 ** (np.arange(count) / voices)
+    if gamma <= 0 or tbp <= 0 or voices < 1:
+        raise ToolFailure("WAVELET", "γ、时间带宽积和声部数必须为正")
     beta = tbp * tbp / gamma
+    peak_w = (beta / gamma) ** (1 / gamma)
     nfft = int(2 ** np.ceil(np.log2(len(values) * 2)))
     spectrum = np.fft.fft(values, n=nfft)
     omega = np.fft.fftfreq(nfft, d=1 / fs) * 2 * np.pi
+    positive = omega > 0
     matrix = []
     for frequency in freqs:
-        scale = (beta / gamma) ** (1 / gamma) / (2 * np.pi * frequency)
-        wavelet = np.zeros(nfft, dtype=np.complex128)
-        positive = omega > 0
-        w = omega[positive] * scale
-        wavelet[positive] = (w ** beta) * np.exp(-w ** gamma)
-        wavelet[positive] /= np.max(np.abs(wavelet[positive])) or 1
+        wavelet = np.zeros(nfft, dtype=np.float64)
+        w = omega[positive] * (peak_w / (2 * np.pi * float(frequency)))
+        raw = np.full(w.shape, -np.inf)
+        valid = w > 0
+        raw[valid] = beta * np.log(w[valid]) - np.power(w[valid], gamma)
+        finite = np.isfinite(raw)
+        if np.any(finite):
+            raw[finite] -= np.max(raw[finite])
+            shaped = np.zeros(w.shape, dtype=np.float64)
+            shaped[finite] = np.exp(np.clip(raw[finite], -700, 0))
+            wavelet[positive] = shaped
         coeff = np.fft.ifft(spectrum * wavelet)[:len(values)]
         matrix.append(np.abs(coeff))
-    magnitude = np.array(matrix)
+    magnitude = np.asarray(matrix, dtype=np.float64)
+    nonfinite = int(np.count_nonzero(~np.isfinite(magnitude)))
+    magnitude = np.nan_to_num(magnitude, nan=0.0, posinf=0.0, neginf=0.0)
     out = ToolOutput(algorithm_id="timefreq.cwt", presentation="stft", series_kind="stft")
     time = signal.time_seconds()
     step = max(1, len(time) // 128)
@@ -198,37 +215,63 @@ def cwt(signal: Signal, parameters: dict) -> ToolOutput:
     out.add_metric("frame_count", len(out.bins), "1")
     out.add_metric("bin_count", int(len(freqs)), "1")
     out.add_metric("rate_hz", fs, "Hz")
+    out.add_metric("nonfinite_count", nonfinite, "1")
+    out.metrics["frequencies_hz"] = [float(item) for item in freqs]
+    out.resolved = {"sample_rate_hz": fs, "gamma": gamma, "time_bandwidth": tbp, "voices_per_octave": voices}
+    if nonfinite:
+        out.warn("CWT_NONFINITE", "小波系数出现非有限值，已记入 nonfinite_count")
     return out
 
 
+def _half_sample(values: np.ndarray, position: float) -> complex:
+    if position < 0 or position > len(values) - 1:
+        return 0j
+    index = int(math.floor(position))
+    fraction = position - index
+    if fraction == 0 or index + 1 >= len(values):
+        return complex(values[index])
+    return complex((1 - fraction) * values[index] + fraction * values[index + 1])
+
+
 def wvd(signal: Signal, parameters: dict) -> ToolOutput:
+    """Pseudo Wigner-Ville with half-sample lag so the axis is 0..Nyquist, not 2f.
+
+    Spec 11.3 keeps time and frequency smoothing off, so a window length is not a parameter.
+    """
     values = signal.values.astype(np.float64)
     fs = signal.require_uniform()
     if len(values) > 8192:
         raise ToolFailure("LENGTH_LIMIT", "Wigner-Ville 本轮限制 8192 点，请先截取")
-    if np.any(~np.isfinite(values)):
-        raise ToolFailure("NONFINITE", "WVD 不接受 NaN/Inf")
+    if len(values) < 16 or np.any(~np.isfinite(values)):
+        raise ToolFailure("NONFINITE", "WVD 需要至少 16 个有限样本")
     n = len(values)
     analytic = _analytic(values)
-    times = min(n, 128)
-    freqs = min(n, 128)
-    step_t = max(1, n // times)
+    nfft = 256 if n >= 256 else int(2 ** math.ceil(math.log2(max(n, 16))))
+    half = nfft // 2
+    step_t = max(1, n // min(n, 128))
     matrix = []
     time = signal.time_seconds()
     for index in range(0, n, step_t):
-        row = np.zeros(freqs)
-        for lag in range(freqs):
-            left = index - lag
-            right = index + lag
-            if 0 <= left < n and 0 <= right < n:
-                row[lag] = np.real(analytic[right] * np.conj(analytic[left]))
-        spectrum = np.fft.rfft(row, n=freqs * 2)
-        matrix.append([float(time[index]), [float(item) for item in np.real(spectrum)]])
+        kernel = np.zeros(nfft, dtype=np.complex128)
+        for lag in range(-half, half):
+            kernel[(lag + nfft) % nfft] = _half_sample(analytic, index + lag / 2) * np.conj(
+                _half_sample(analytic, index - lag / 2)
+            )
+        spectrum = np.real(np.fft.fft(kernel)[:half + 1])
+        matrix.append([float(time[index]), [float(item) for item in spectrum]])
     out = ToolOutput(algorithm_id="timefreq.wvd", presentation="stft", series_kind="stft")
     out.bins = matrix
     out.add_metric("frame_count", len(matrix), "1")
-    out.add_metric("bin_count", freqs + 1, "1")
+    out.add_metric("bin_count", half + 1, "1")
     out.add_metric("rate_hz", fs, "Hz")
+    out.add_metric("frequency_resolution_hz", float(fs / nfft), "Hz")
+    out.resolved = {
+        "sample_rate_hz": fs,
+        "mode": "pseudo_wvd",
+        "time_smoothing": False,
+        "frequency_smoothing": False,
+        "nfft": nfft,
+    }
     out.warn("WVD_CROSS_TERMS", "多分量信号会出现交叉项，本结果不是平滑伪 WVD")
     return out
 
@@ -317,7 +360,19 @@ def envelope(signal: Signal, parameters: dict) -> ToolOutput:
         "values": env, "unit": signal.unit, "name": f"{signal.name}.envelope",
         "sample_rate_hz": signal.sample_rate_hz, "t0_seconds": signal.t0_seconds,
     })
-    out.add_metric("dominant_frequency_hz", spectrum.metrics.get("shown_peak") and spectrum.metric_entries[0]["value"], "Hz")
+    frequencies = np.array([row[0] for row in spectrum.bins], dtype=np.float64)
+    density = np.array([row[2] for row in spectrum.bins], dtype=np.float64)
+    usable = np.where(frequencies >= 1)[0]
+    if usable.size:
+        peak = usable[int(np.argmax(density[usable]))]
+        out.add_metric("dominant_frequency_hz", float(frequencies[peak]), "Hz")
+        out.add_metric("envelope_peak_hz", float(frequencies[peak]), "Hz")
+    start = len(env) // 4
+    stop = max(start + 1, len(env) - start)
+    settled = env[start:stop]
+    alternating = settled - np.mean(settled)
+    out.add_metric("envelope_ac_peak", float(np.max(np.abs(alternating))) if alternating.size else None, signal.unit or "1")
+    out.resolved = {"sample_rate_hz": signal.sample_rate_hz, "envelope_mean_removed": bool(parameters.get("removeEnvelopeMean", True))}
     return out
 
 
@@ -367,21 +422,29 @@ def tsa(signals: list[Signal], parameters: dict) -> ToolOutput:
     vibration, pulses = signals[0], signals[1]
     pulse = rpm(pulses, parameters)
     times = [row["time"] for row in pulse.tables]
-    if len(times) < 3:
-        raise ToolFailure("REVOLUTIONS", "同步平均至少需要 2 转")
     samples = integer(parameters, "samplesPerRevolution", 256)
+    ppr = integer(parameters, "pulsesPerRevolution", 1)
+    if ppr < 1:
+        raise ToolFailure("PPR", "每转脉冲数必须为正整数")
+    if len(times) <= ppr:
+        raise ToolFailure("REVOLUTIONS", "同步平均至少需要一个完整机械转周期")
     phase = np.linspace(0, 2 * np.pi, samples, endpoint=False)
     stack = []
     vib_t = vibration.time_seconds()
-    for start, end in zip(times, times[1:]):
+    for start_index in range(0, len(times) - ppr, ppr):
+        start, end = times[start_index], times[start_index + ppr]
         grid = start + (phase / (2 * np.pi)) * (end - start)
         stack.append(np.interp(grid, vib_t, vibration.values, left=np.nan, right=np.nan))
+    if not stack:
+        raise ToolFailure("REVOLUTIONS", "没有完整的机械转周期")
     data = np.vstack(stack)
     average = np.nanmean(data, axis=0)
     out = ToolOutput(algorithm_id="mech.tsa", presentation="waveform", series_kind="waveform")
     out.bins = [[float(phase[i]), float(average[i])] for i in range(samples)]
     out.series_columns = ["phase_rad", "tsa"]
     out.add_metric("revolution_count", len(stack), "1")
+    out.add_metric("pulses_per_revolution", ppr, "1")
+    out.resolved = {"pulses_per_revolution": ppr, "samples_per_revolution": samples}
     return out
 
 
@@ -389,8 +452,16 @@ def histogram(signal: Signal, parameters: dict) -> ToolOutput:
     values = finite_slice(signal.values)
     if values.size == 0:
         raise ToolFailure("TOO_SHORT", "没有有效样本")
-    mode = choice(parameters, "binMode", ("auto", "count"), "auto")
-    if mode == "count":
+    mode = choice(parameters, "binMode", ("auto", "count", "edges"), "auto")
+    if mode == "edges":
+        try:
+            edges = [float(part) for part in str(parameters.get("edges") or "").split(",") if part.strip()]
+        except ValueError as exc:
+            raise ToolFailure("BINS", "边界必须是逗号分隔的数字") from exc
+        if len(edges) < 2 or any(edges[index] >= edges[index + 1] for index in range(len(edges) - 1)):
+            raise ToolFailure("BINS", "直方图边界至少两个且严格递增")
+        bins = edges
+    elif mode == "count":
         bins = integer(parameters, "binCount", 10)
     else:
         q75, q25 = np.percentile(values, [75, 25])
@@ -448,63 +519,205 @@ def features(signal: Signal, parameters: dict) -> ToolOutput:
     return out
 
 
+def _present(value) -> bool:
+    return value not in (None, "")
+
+
+def _prefix(values: np.ndarray) -> np.ndarray:
+    out = np.empty(values.size + 1, dtype=np.float64)
+    out[0] = 0.0
+    np.cumsum(values, out=out[1:])
+    return out
+
+
+def _changepoint_costs(series: np.ndarray, statistic: str):
+    """Return an O(1) segment-cost function of [start, end).
+
+    mean: residual sum of squares about the segment mean.
+    rms: residual sum of squares of instantaneous power about the segment mean power.
+    std: residual sum of squares of squared deviations about the segment variance.
+    linear: residual sum of squares about the segment least-squares line.
+    """
+    index = np.arange(series.size, dtype=np.float64)
+    px = _prefix(series)
+    px2 = _prefix(series * series)
+    px3 = _prefix(series ** 3) if statistic == "std" else None
+    px4 = _prefix(series ** 4) if statistic in ("rms", "std") else None
+    pix = _prefix(index * series) if statistic == "linear" else None
+
+    def cost(starts: np.ndarray, end: int) -> np.ndarray:
+        starts = np.asarray(starts, dtype=np.int64)
+        length = end - starts
+        length = np.maximum(length, 1)
+        if statistic == "mean":
+            sx = px[end] - px[starts]
+            sx2 = px2[end] - px2[starts]
+            return np.maximum(0.0, sx2 - sx * sx / length)
+        if statistic == "rms":
+            s2 = px2[end] - px2[starts]
+            s4 = px4[end] - px4[starts]
+            return np.maximum(0.0, s4 - s2 * s2 / length)
+        if statistic == "std":
+            sx = px[end] - px[starts]
+            sx2 = px2[end] - px2[starts]
+            sx3 = px3[end] - px3[starts]
+            sx4 = px4[end] - px4[starts]
+            mean = sx / length
+            sse = sx2 - sx * sx / length
+            fourth = sx4 - 4 * mean * sx3 + 6 * mean * mean * sx2 - 4 * (mean ** 3) * sx + length * (mean ** 4)
+            return np.maximum(0.0, fourth - sse * sse / length)
+        sy = px[end] - px[starts]
+        syy = px2[end] - px2[starts]
+        sxy = (pix[end] - pix[starts]) - starts * sy
+        sx = (length - 1) * length / 2.0
+        sxx = (length - 1) * length * (2 * length - 1) / 6.0
+        denom = length * sxx - sx * sx
+        safe = np.where(np.abs(denom) < 1e-18, 1.0, denom)
+        slope = np.where(np.abs(denom) < 1e-18, 0.0, (length * sxy - sx * sy) / safe)
+        intercept = (sy - slope * sx) / length
+        return np.maximum(0.0, syy - intercept * sy - slope * sxy)
+
+    return cost
+
+
+def _optimal_partitions(series: np.ndarray, statistic: str, max_changes: int, min_distance: int):
+    """Dynamic program. Returns the full-signal cost for 0..K changes and split argmins."""
+    n = len(series)
+    cost = _changepoint_costs(series, statistic)
+    base = float(cost(np.array([0]), n)[0]) if n else 0.0
+    if max_changes < 1 or n < 2 * min_distance:
+        return [base], []
+    previous = np.full(n + 1, np.inf)
+    previous[0] = 0.0
+    for end in range(min_distance, n + 1):
+        previous[end] = float(cost(np.array([0]), end)[0])
+    costs = [base]
+    args = []
+    for change in range(1, max_changes + 1):
+        layer = np.full(n + 1, np.inf)
+        arg = np.full(n + 1, -1, dtype=np.int32)
+        earliest = (change + 1) * min_distance
+        for end in range(earliest, n + 1):
+            starts = np.arange(change * min_distance, end - min_distance + 1)
+            if starts.size == 0:
+                continue
+            total = previous[starts] + cost(starts, end)
+            pick = int(np.argmin(total))
+            layer[end] = float(total[pick])
+            arg[end] = int(starts[pick])
+        if not np.isfinite(layer[n]):
+            break
+        costs.append(float(layer[n]))
+        args.append(arg)
+        previous = layer
+    return costs, args
+
+
+def _recover_splits(args: list[np.ndarray], changes: int, length: int) -> list[int]:
+    points = []
+    end = length
+    for layer in range(changes - 1, -1, -1):
+        split = int(args[layer][end])
+        if split < 0:
+            break
+        points.append(split)
+        end = split
+    return sorted(points)
+
+
+def _segment_value(series: np.ndarray, start: int, end: int, statistic: str) -> float:
+    chunk = series[start:end]
+    if chunk.size == 0:
+        return 0.0
+    if statistic == "mean":
+        return float(np.mean(chunk))
+    if statistic == "rms":
+        return float(np.sqrt(np.mean(chunk * chunk)))
+    if statistic == "std":
+        return float(np.std(chunk))
+    index = np.arange(chunk.size, dtype=np.float64)
+    slope = float(np.polyfit(index, chunk, 1)[0]) if chunk.size >= 2 else 0.0
+    return slope
+
+
 def changepoint(signal: Signal, parameters: dict) -> ToolOutput:
     values = signal.values.astype(np.float64)
+    if np.any(np.isinf(values)):
+        raise ToolFailure("NONFINITE", "输入含 Inf，不能静默替换")
     finite = np.isfinite(values)
-    if np.count_nonzero(finite) < 3:
+    count = int(np.count_nonzero(finite))
+    if count < 3:
         raise ToolFailure("TOO_SHORT", "变化点检测至少需要 3 个有效点")
-    if np.count_nonzero(finite) > 4096:
+    if count > 4096:
         raise ToolFailure("RANGE_LIMIT", "变化点检测单次区间限制为 4096 点，请缩短分析区间")
-    series = values[finite]
-    changes = integer(parameters, "maxNumChanges", 1)
+    statistic = choice(parameters, "statistic", ("mean", "rms", "std", "linear"), "mean")
     min_distance = integer(parameters, "minDistanceSamples", 2)
-    statistic = choice(parameters, "statistic", ("mean", "rms", "std"), "mean")
-    n = len(series)
-    prefix = np.cumsum(series)
-    prefix2 = np.cumsum(series ** 2)
+    if min_distance < 1:
+        raise ToolFailure("PARAM_RANGE", "最小间隔至少为 1 个样本")
+    has_threshold = _present(parameters.get("minThreshold"))
+    has_count = _present(parameters.get("maxNumChanges"))
+    if has_threshold and has_count:
+        raise ToolFailure("PARAM_CONFLICT", "maxNumChanges 与 minThreshold 互斥，只能填写一个")
+    if has_threshold:
+        threshold = number(parameters, "minThreshold", required=True)
+        if threshold < 0:
+            raise ToolFailure("PARAM_RANGE", "最小改善量不能为负")
+        requested = min(32, max(1, count // min_distance - 1))
+    else:
+        threshold = None
+        requested = max(0, integer(parameters, "maxNumChanges", 1))
+        requested = min(requested, max(0, count // min_distance - 1))
 
-    def cost(start, end):
-        length = end - start
-        if length < min_distance:
-            return 1e300
-        total = prefix[end - 1] - (prefix[start - 1] if start else 0)
-        total2 = prefix2[end - 1] - (prefix2[start - 1] if start else 0)
-        if statistic == "rms":
-            return total2 - (math.sqrt(total2 / length) ** 2) * 0 + (total2 / length) * 0 + abs(total2 / length - (total / length) ** 2)
-        mean = total / length
-        sse = total2 - 2 * mean * total + length * mean ** 2
-        return sse
-
-    k = max(0, changes)
-    dp = np.full((k + 1, n + 1), 1e300)
-    prev = np.full((k + 1, n + 1), -1, dtype=int)
-    dp[0, 0] = 0
-    for end in range(min_distance, n + 1):
-        dp[0, end] = cost(0, end)
-    for seg in range(1, k + 1):
-        for end in range((seg + 1) * min_distance, n + 1):
-            best, where = 1e300, -1
-            for mid in range(seg * min_distance, end - min_distance + 1):
-                value = dp[seg - 1, mid] + cost(mid, end)
-                if value < best:
-                    best, where = value, mid
-            dp[seg, end] = best
-            prev[seg, end] = where
-    chosen = int(np.argmin(dp[:, n]))
-    points = []
-    cursor, segs = n, chosen
-    while segs > 0 and cursor > 0:
-        cursor = int(prev[segs, cursor])
-        if cursor > 0:
-            points.append(cursor)
-        segs -= 1
-    points = sorted(points)
+    finite_index = np.flatnonzero(finite)
+    runs = np.split(finite_index, np.where(np.diff(finite_index) != 1)[0] + 1)
     time = signal.time_seconds()
-    finite_index = np.where(finite)[0]
+    points = []
+    segments = []
+    total_cost = 0.0
+    for run in runs:
+        series = values[run]
+        costs, args = _optimal_partitions(series, statistic, requested, min_distance)
+        chosen = 0
+        # Count mode keeps a split only when it explains a sustained change.
+        # A partial cycle at the record edge can shave a few percent off the
+        # mean cost without a level shift; require more than 8*ln(N)/N of the
+        # one-segment cost. minThreshold mode uses the caller's absolute drop.
+        base_cost = abs(costs[0])
+        sustained = 8.0 * math.log(max(len(series), 2)) / max(len(series), 1) * base_cost
+        for step in range(1, len(costs)):
+            drop = costs[step - 1] - costs[step]
+            if threshold is None:
+                keep = drop > max(1e-9, 1e-8 * base_cost, sustained)
+            else:
+                keep = drop >= threshold
+            if keep:
+                chosen = step
+            else:
+                break
+        local = _recover_splits(args, chosen, len(series))
+        bounds = [0, *local, len(series)]
+        for start, end in zip(bounds, bounds[1:]):
+            segments.append({
+                "start_index": int(run[start]),
+                "end_index": int(run[end - 1]) + 1,
+                "statistic": statistic,
+                "value": _segment_value(series, start, end, statistic),
+            })
+        points.extend(int(run[point]) for point in local)
+        total_cost += costs[chosen]
+    points = sorted(points)
     out = ToolOutput(algorithm_id="stats.changepoint", presentation="metrics")
-    out.tables = [{"index": int(finite_index[point]), "time": float(time[finite_index[point]])} for point in points if point < len(finite_index)]
+    out.tables = [{"index": point, "time": float(time[point])} for point in points]
+    out.metrics["segment_statistics"] = segments
     out.add_metric("change_count", len(out.tables), "1")
-    out.add_metric("total_cost", float(dp[chosen, n]), "1")
+    out.add_metric("statistic", statistic, None)
+    out.add_metric("total_cost", float(total_cost), None)
+    out.resolved = {
+        "statistic": statistic,
+        "max_num_changes": None if has_threshold else requested,
+        "min_threshold": threshold,
+        "min_distance_samples": min_distance,
+    }
     return out
 
 
@@ -542,8 +755,7 @@ def expression(signals: list[Signal], parameters: dict) -> ToolOutput:
     text = str(parameters.get("expression") or "").strip()
     if not text:
         raise ToolFailure("PARAM_REQUIRED", "需要表达式")
-    if any(len(item.values) != len(signals[0].values) for item in signals):
-        raise ToolFailure("SYNC", "公式运算的通道必须等长同步")
+    _require_aligned(signals)
     names = {f"x{index + 1}": item.values.astype(np.float64) for index, item in enumerate(signals)}
     try:
         tree = ast.parse(text, mode="eval")
@@ -560,8 +772,7 @@ def expression(signals: list[Signal], parameters: dict) -> ToolOutput:
 def combine(signals: list[Signal], parameters: dict) -> ToolOutput:
     if len(signals) < 2:
         raise ToolFailure("SECOND_CHANNEL", "组合运算至少需要两路信号")
-    if any(len(item.values) != len(signals[0].values) for item in signals):
-        raise ToolFailure("SYNC", "组合通道必须同步等长")
+    _require_aligned(signals)
     op = choice(parameters, "operation", ("sum", "mean", "difference", "vectorMagnitude", "weightedSum"), "sum")
     data = [item.values.astype(np.float64) for item in signals]
     if op == "sum":
@@ -571,9 +782,9 @@ def combine(signals: list[Signal], parameters: dict) -> ToolOutput:
     elif op == "difference":
         values = data[0] - data[1]
     elif op == "vectorMagnitude":
-        if len(data) != 3 or len({item.unit for item in signals}) != 1:
-            raise ToolFailure("VECTOR", "向量模长需要 3 路相同单位的信号")
-        values = np.sqrt(data[0] ** 2 + data[1] ** 2 + data[2] ** 2)
+        if len({item.unit for item in signals}) != 1:
+            raise ToolFailure("VECTOR", "向量模长需要相同单位的信号")
+        values = np.sqrt(np.sum(np.square(data), axis=0))
     else:
         weights = [float(part) for part in str(parameters.get("weights") or "").split(",") if part.strip()]
         if len(weights) != len(data):
@@ -590,7 +801,15 @@ _UNIT_SCALE = {
     ("rpm", "rad/s"): (2 * math.pi / 60, 0),
     ("rad/s", "rpm"): (60 / (2 * math.pi), 0),
     ("deg", "rad"): (math.pi / 180, 0),
+    ("°", "rad"): (math.pi / 180, 0),
     ("rad", "deg"): (180 / math.pi, 0),
+    ("rad", "°"): (180 / math.pi, 0),
+    ("C", "K"): (1, 273.15),
+    ("°C", "K"): (1, 273.15),
+    ("℃", "K"): (1, 273.15),
+    ("K", "C"): (1, -273.15),
+    ("K", "°C"): (1, -273.15),
+    ("K", "℃"): (1, -273.15),
     ("g", "m/s^2"): (9.80665, 0),
     ("m/s^2", "g"): (1 / 9.80665, 0),
 }
@@ -705,6 +924,17 @@ def _eval_expr(node, names):
         with np.errstate(divide="ignore", invalid="ignore"):
             return _FUNCS[node.func.id](*args)
     raise ToolFailure("EXPRESSION", "表达式只允许四则运算和白名单函数")
+
+
+def _require_aligned(signals: list[Signal]) -> None:
+    if any(len(item.values) != len(signals[0].values) for item in signals):
+        raise ToolFailure("SYNC", "多通道运算要求长度相同")
+    rates = [item.require_uniform() for item in signals]
+    if max(rates) <= 0 or (max(rates) - min(rates)) / max(rates) > 1e-6:
+        raise ToolFailure("SYNC", "多通道运算要求采样率一致")
+    starts = [item.t0_seconds for item in signals]
+    if max(starts) - min(starts) > 1.5 / rates[0]:
+        raise ToolFailure("SYNC", "多通道运算要求时间起点一致，不能只因为长度相同就相加")
 
 
 def _csv(value, label):

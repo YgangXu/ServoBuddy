@@ -25,7 +25,7 @@ const SOURCES: Record<string, string> = {
 type PyodideApi = {
   FS: {mkdirTree: (path: string) => void; writeFile: (path: string, data: string) => void};
   globals: {set: (name: string, value: unknown) => void};
-  loadPackage: (name: string) => Promise<void>;
+  loadPackage: (names: string | string[]) => Promise<void>;
   runPythonAsync: (code: string) => Promise<unknown>;
 };
 
@@ -58,7 +58,7 @@ async function loadEngine(): Promise<PyodideApi> {
         loadPyodide: (options: {indexURL: string}) => Promise<PyodideApi>;
       };
       const pyodide = await module.loadPyodide({indexURL: PYODIDE_INDEX});
-      await pyodide.loadPackage("numpy");
+      await pyodide.loadPackage(["numpy", "scipy"]);
       pyodide.FS.mkdirTree("/work/signal_tools");
       for (const [name, source] of Object.entries(SOURCES)) {
         pyodide.FS.writeFile(`/work/signal_tools/${name}`, source);
