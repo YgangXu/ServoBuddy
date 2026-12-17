@@ -105,6 +105,29 @@ test("composeWorkbenchPanels routes metrics/focus/stack/overlay", async () => {
   assert.equal(compose("overlay", time, result)[0].series.length, 2);
 });
 
+test("FFT schema marks advanced and conditional Welch fields", () => {
+  const catalog = readFileSync(
+    path.join(root, "src/web/core/tool-runtime/catalog.ts"),
+    "utf8",
+  );
+  const form = readFileSync(
+    path.join(root, "src/web/core/tool-runtime/ParameterForm.tsx"),
+    "utf8",
+  );
+  const inspector = readFileSync(
+    path.join(root, "src/web/features/analysis/ContextInspector.tsx"),
+    "utf8",
+  );
+  assert.match(catalog, /key: "peak_count"[\s\S]*?advanced: true/);
+  assert.match(catalog, /key: "segment_length"[\s\S]*?when: \{field: "method", equals: "welch"\}/);
+  assert.match(form, /schemaHasAdvanced/);
+  assert.match(form, /aria-label="算法参数表单"/);
+  assert.match(inspector, /展开高级参数/);
+  assert.match(inspector, /validateClient/);
+  assert.match(inspector, /context === "data"/);
+  assert.match(inspector, /context === "chart"/);
+});
+
 test("favorite and recent helper contracts exist", () => {
   const registrySource = readFileSync(
     path.join(root, "src/web/core/tool-runtime/registry.ts"),

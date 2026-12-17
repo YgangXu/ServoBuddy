@@ -805,6 +805,7 @@ export function AnalysisWorkbench() {
       <ContextInspector
         tool={tool}
         result={activeResult}
+        inspection={inspection}
         datasetLabel={inspection?.label || inspection?.dataset_id}
         onRunWorkflow={runWorkflow}
       />
