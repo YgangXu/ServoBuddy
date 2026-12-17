@@ -181,6 +181,19 @@ test("React workbench mounts layout splitters", () => {
   assert.match(css, /grid-area: vnav/);
 });
 
+test("Chart Workspace exposes layout templates and panel ops", () => {
+  const chart = readFileSync(
+    path.join(root, "src/web/features/analysis/ChartWorkspace.tsx"),
+    "utf8",
+  );
+  assert.match(chart, /aria-label="布局模板"/);
+  assert.match(chart, /最大化/);
+  assert.match(chart, /复制面板/);
+  assert.match(chart, /关闭面板（不删除数据）/);
+  assert.match(chart, /还原分屏/);
+  assert.match(chart, /exportPanelImage/);
+});
+
 test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
   const source = readFileSync(path.join(root, "src/web/core/workspace/chartTabs.ts"), "utf8");
   assert.match(source, /LIVE_CHART_TAB_ID/);

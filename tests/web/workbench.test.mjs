@@ -170,6 +170,44 @@ test("React workbench: tool library recent and favorite chips", {timeout: 90000}
   }
 });
 
+test("React workbench: chart panel maximize copy close and layout templates", {timeout: 120000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await importMotorCsv(page);
+
+    await pickTool(page, "常用工具", "FFT 频谱分析").click();
+    await clickRunAndWait(page);
+    await page.locator('.chart-panel[data-panel-id="amplitude"]').waitFor();
+
+    await page.getByRole("group", {name: "布局模板"}).getByRole("button", {name: "左右"}).click();
+    assert.ok(await page.locator(".chart-grid").evaluate(node => node.classList.contains("layout-split")));
+
+    await page.getByRole("button", {name: "最大化 幅度谱"}).evaluate(node => node.click());
+    assert.ok(await page.locator(".chart-grid").evaluate(node => node.classList.contains("is-maximized")));
+    await page.getByRole("button", {name: "还原分屏"}).click();
+    assert.equal(
+      await page.locator(".chart-grid").evaluate(node => node.classList.contains("is-maximized")),
+      false,
+    );
+
+    await page.getByRole("button", {name: "复制 幅度谱"}).evaluate(node => node.click());
+    await page.getByText("幅度谱（副本）").waitFor();
+
+    await page.getByRole("button", {name: "关闭 幅度谱（副本）"}).evaluate(node => node.click());
+    assert.equal(await page.getByText("幅度谱（副本）").count(), 0);
+
+    assert.deepEqual(errors, []);
+  } finally {
+    await shutdown(ctx);
+  }
+});
+
 test("React workbench: Schema Inspector advanced fold and Welch conditions", {timeout: 90000}, async () => {
   const ctx = await bootWorkbench();
   try {
@@ -244,7 +282,7 @@ test("React workbench: Task Center drawer opens and closes", {timeout: 60000}, a
     await page.getByRole("button", {name: "任务中心"}).click();
     await page.getByRole("dialog", {name: "任务中心"}).waitFor();
     await page.getByText("暂无后台任务").waitFor();
-    await page.getByRole("button", {name: "关闭"}).click();
+    await page.getByRole("dialog", {name: "任务中心"}).getByRole("button", {name: "关闭", exact: true}).click();
     await page.waitForFunction(() => {
       const drawer = document.getElementById("task-drawer");
       return drawer?.dataset.open === "false";

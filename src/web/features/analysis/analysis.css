@@ -138,8 +138,7 @@
 
 .nav-dock,
 .context-inspector,
-.result-inspector,
-.chart-workspace {
+.result-inspector {
   background: var(--sb-panel);
   min-height: 0;
   overflow: auto;
@@ -205,6 +204,9 @@
 
 .chart-workspace {
   grid-area: canvas;
+  background: var(--sb-panel);
+  min-height: 0;
+  overflow: hidden;
   padding: 0.75rem;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto auto;
@@ -346,7 +348,8 @@ button.linkish:hover {
 .chart-grid {
   display: grid;
   gap: 0.55rem;
-  min-height: 220px;
+  min-height: 160px;
+  overflow: auto;
 }
 
 .chart-grid.layout-single { grid-template-columns: 1fr; }
@@ -367,8 +370,27 @@ button.linkish:hover {
 .chart-panel-head {
   display: flex;
   justify-content: space-between;
+  gap: 0.5rem;
+  align-items: center;
   padding: 0.45rem 0.6rem;
   border-bottom: 1px solid var(--sb-line);
+}
+
+.chart-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.chart-panel-actions button {
+  font-size: 0.75rem;
+  padding: 0.15rem 0.4rem;
+}
+
+.chart-grid.is-maximized .chart-panel {
+  min-height: 280px;
 }
 
 .mode-pill {
