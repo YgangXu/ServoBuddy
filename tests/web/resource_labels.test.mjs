@@ -36,6 +36,15 @@ test("ResourceTree: checkbox=visibility, name click=select; no 全选通道", ()
   assert.match(tree, /Ctrl\/⌘/);
 });
 
+test("channel visibility checkbox does not steal row width from names", () => {
+  const css = readFileSync(
+    path.join(root, "src/web/features/analysis/analysis.css"),
+    "utf8",
+  );
+  assert.match(css, /\.channel-row \.channel-visible[\s\S]*?width:\s*auto/);
+  assert.match(css, /tokens\.css sets input\{width:100%\}/);
+});
+
 test("hydrateParameterDraft skips empty-default tools to avoid React #185", () => {
   const workbench = readFileSync(
     path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
