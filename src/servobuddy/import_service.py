@@ -13,7 +13,8 @@ from uuid import uuid4
 from .dataset import ensure_directory
 from .dataset_export import mapping_from_sidecar
 from .errors import AppError
-from .import_adapters import probe_file, read_table
+from .import_adapters import probe_file, read_grid, read_table
+from .import_layout import column_specs, looks_like_time_name, orient_grid, slice_data
 from .import_normalize import build_channel_samples, channel_defs_from_mapping
 from .task_engine import TaskEngine
 
@@ -95,14 +96,15 @@ class ImportService:
             probe = probe_file(path, filename=source["filename"])
         except ValueError as exc:
             message = str(exc)
-            if "MAT" in message.upper() or source["filename"].lower().endswith((".mat", ".npy", ".npz")):
+            lower = source["filename"].lower()
+            if lower.endswith((".npy", ".npz")) or "NPY/NPZ" in message.upper():
                 raise AppError(422, "IMPORT_FORMAT_UNSUPPORTED", "validation",
-                               "MAT/NPY/NPZ are deferred to A0.1") from exc
+                               "NPY/NPZ are deferred to A0.1") from exc
             raise AppError(422, "IMPORT_PROBE_FAILED", "validation", message) from exc
         lower = source["filename"].lower()
-        if lower.endswith((".mat", ".npy", ".npz")):
+        if lower.endswith((".npy", ".npz")):
             raise AppError(422, "IMPORT_FORMAT_UNSUPPORTED", "validation",
-                           "MAT/NPY/NPZ are deferred to A0.1")
+                           "NPY/NPZ are deferred to A0.1")
         with closing(sqlite3.connect(self.database)) as connection, connection:
             connection.execute(
                 "UPDATE import_sources SET probe_json=? WHERE source_id=?",
@@ -117,14 +119,24 @@ class ImportService:
             "probe": self._probe_json(source_id),
         }
         probe = probed["probe"]
-        mapping = mapping or _default_mapping(probe)
+        mapping = dict(mapping or _default_mapping(probe))
         path = self._contained(self._source(source_id)["relative_path"])
-        rows = read_table(path, probe, mapping)
+        try:
+            grid = read_grid(path, probe, mapping)
+            oriented = orient_grid(grid, str(mapping.get("orientation") or "columns"))
+            if mapping.pop("redetect_region", None):
+                mapping = _mapping_for_grid(probe, oriented, mapping)
+            rows = slice_data(oriented, mapping)
+            columns = column_specs(oriented, mapping.get("header_row"))
+        except ValueError as exc:
+            raise AppError(422, "IMPORT_MAPPING_INVALID", "validation", str(exc)) from exc
         return {
             "source_id": source_id,
             "mapping": mapping,
             "row_count_preview": len(rows),
             "preview_rows": rows[:32],
+            "grid_preview": oriented[:16],
+            "columns": columns,
             "probe": probe,
         }
 
@@ -171,6 +183,7 @@ class ImportService:
                 for name, series in normalized["channels"].items()
             },
             "ok_for_dataset": normalized["ok"],
+            "sampling": _sampling_label(normalized["timebase"]),
         }
         override = normalized.get("mapping_override")
         if override:
@@ -371,30 +384,84 @@ def _looks_like_index_column(name: str) -> bool:
     return _column_token(name) in _INDEX_NAME_EXACT
 
 
+def _is_time_column(item: dict) -> bool:
+    raw = str(item.get("name") or "")
+    parsed = str(item.get("channel_name") or raw)
+    return _looks_like_time_column(raw) or _looks_like_time_column(parsed) or looks_like_time_name(raw) or looks_like_time_name(parsed)
+
+
 def _default_mapping(probe: dict) -> dict:
     columns = probe.get("suggested_columns") or []
     if len(columns) < 2:
         raise AppError(422, "IMPORT_MAPPING_INVALID", "validation", "Need time and at least one channel")
     header_row = probe.get("header_row_suggestion")
+    data_start = probe.get("data_start_suggestion")
+    if data_start is None:
+        data_start = (header_row + 1) if header_row is not None else 0
     time_column = 0
+    time_unit = "s"
     for item in columns:
-        if _looks_like_time_column(item.get("name", "")):
+        if _is_time_column(item):
             time_column = int(item["index"])
+            hinted = item.get("unit")
+            if hinted in {"s", "ms", "us", "ns"}:
+                time_unit = hinted
             break
+    channels = []
+    for item in columns:
+        if int(item["index"]) == time_column or _looks_like_index_column(item.get("name", "")):
+            continue
+        if _looks_like_index_column(str(item.get("channel_name") or "")):
+            continue
+        unit = str(item.get("unit") or "1")
+        name = str(item.get("channel_name") or item.get("name") or f"col_{item['index']}")
+        channels.append({
+            "column": item["index"],
+            "name": name,
+            "unit": unit,
+            "source_unit": unit,
+        })
     return {
         "header_row": header_row,
-        "data_start_row": (header_row + 1) if header_row is not None else 0,
+        "data_start_row": data_start,
+        "orientation": "columns",
         "delimiter": probe.get("delimiter"),
         "sheet": probe.get("sheet_suggestion"),
         "time_column": time_column,
-        "time_unit": "s",
+        "time_unit": time_unit,
         "time_mode": "relative",
-        "channels": [
-            {"column": item["index"], "name": item["name"], "unit": "1"}
-            for item in columns
-            if int(item["index"]) != time_column and not _looks_like_index_column(item.get("name", ""))
-        ],
+        "channels": channels,
     }
+
+
+def _mapping_for_grid(probe: dict, grid: list, mapping: dict) -> dict:
+    from .import_layout import resolve_region
+    resolved = resolve_region(grid, {**mapping, "header_row": None, "data_start_row": None})
+    specs = column_specs(grid, resolved.get("header_row"))
+    built = _default_mapping({
+        **probe,
+        "suggested_columns": specs,
+        "header_row_suggestion": resolved.get("header_row"),
+        "data_start_suggestion": resolved.get("data_start_row"),
+    })
+    built["orientation"] = mapping.get("orientation") or "columns"
+    if mapping.get("delimiter"):
+        built["delimiter"] = mapping["delimiter"]
+    if mapping.get("sheet"):
+        built["sheet"] = mapping["sheet"]
+    return built
+
+
+def _sampling_label(timebase: dict) -> str:
+    if timebase.get("rebuilt_from"):
+        return "non_uniform_marked"
+    if timebase.get("kind") == "non_uniform":
+        return "non_uniform"
+    if timebase.get("source") == "declared_rate":
+        return "declared_rate"
+    if timebase.get("uniform"):
+        return "uniform"
+    return str(timebase.get("kind") or "invalid")
 
 
 def _count_qualities(qualities: list[int]) -> dict:

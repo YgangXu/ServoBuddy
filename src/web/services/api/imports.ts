@@ -11,6 +11,8 @@ export interface ImportSource {
 export interface ImportColumn {
   index: number;
   name: string;
+  channel_name?: string;
+  unit?: string;
 }
 
 export interface ImportProbe {
@@ -29,7 +31,7 @@ export interface ImportChannelMapping {
 }
 
 export interface ImportMapping {
-  time_column: number;
+  time_column: number | null;
   time_unit: string;
   channels: ImportChannelMapping[];
   /** column = use time column; declared_rate = synthesize uniform axis from sample_rate_hz */
@@ -43,7 +45,8 @@ export interface ImportMapping {
 export interface ImportValidateReport {
   sample_count: number;
   ok_for_dataset: boolean;
-  timebase?: {kind?: string; period_ns?: number; reason?: string; source?: string};
+  timebase?: {kind?: string; period_ns?: number; reason?: string; source?: string; rebuilt_from?: string};
+  sampling?: string;
   channel_warnings?: Record<string, string[]>;
   quality_counts?: Record<string, Record<string, number>>;
   import_asset?: {reason?: string};
@@ -95,7 +98,12 @@ export async function previewImportSource(
   projectId: string,
   sourceId: string,
   mapping?: ImportMapping,
-): Promise<{mapping: ImportMapping; preview_rows: unknown[][]}> {
+): Promise<{
+  mapping: ImportMapping;
+  preview_rows: unknown[][];
+  grid_preview?: unknown[][];
+  columns?: ImportColumn[];
+}> {
   return apiRequest(`/api/v1/projects/${projectId}/imports/sources/${sourceId}/preview`, {
     method: "POST",
     body: mapping ? {mapping} : {},

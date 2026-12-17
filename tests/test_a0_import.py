@@ -144,7 +144,7 @@ class A0ImportTests(unittest.TestCase):
         source = self.imports.register_source(filename="legacy.mat", content=b"MATLAB")
         with self.assertRaises(AppError) as raised:
             self.imports.probe(source["source_id"])
-        self.assertEqual(raised.exception.code, "IMPORT_FORMAT_UNSUPPORTED")
+        self.assertEqual(raised.exception.code, "IMPORT_PROBE_FAILED")
 
     def test_sb_m0_imp_001b_tab_delimited_txt_with_trailing_header_tab(self):
         # Instrument .txt exports are often TSV; header may end with a trailing tab.
@@ -456,6 +456,116 @@ class A0ImportTests(unittest.TestCase):
         self.assertEqual(finished["status"], "succeeded")
         content, _ = self.jobs.read_content(finished["artifact_id"])
         self.assertEqual(json.loads(content)["status"], "complete")
+
+    def test_import_region_units_transpose_rate_and_nonuniform_mark(self):
+        raw = "实验说明\n不要删\nt_ms,current(A)\n0,1\n1,2\n2,3\n".encode()
+        source = self.imports.register_source(filename="preamble.csv", content=raw)
+        preview = self.imports.preview(source["source_id"])
+        mapping = preview["mapping"]
+        self.assertEqual(mapping["header_row"], 2)
+        self.assertEqual(mapping["data_start_row"], 3)
+        self.assertEqual(mapping["time_column"], 0)
+        self.assertEqual(mapping["time_unit"], "ms")
+        self.assertEqual(mapping["channels"][0]["name"], "current")
+        self.assertEqual(mapping["channels"][0]["unit"], "A")
+        self.assertEqual(preview["preview_rows"][0], ["0", "1"])
+        self.assertEqual(preview["grid_preview"][0], ["实验说明"])
+        report = self.imports.validate(source["source_id"], mapping)
+        self.assertTrue(report["ok_for_dataset"])
+        self.assertEqual(report["timebase"]["period_ns"], 1_000_000)
+
+        bare = self.imports.register_source(filename="bare.csv", content=b"1,10\n2,20\n3,30\n")
+        bare_preview = self.imports.preview(bare["source_id"])
+        self.assertIsNone(bare_preview["mapping"]["header_row"])
+        self.assertEqual(bare_preview["mapping"]["channels"][0]["name"], "col_1")
+        declared = {
+            "header_row": None,
+            "data_start_row": 0,
+            "time_column": None,
+            "time_axis_mode": "declared_rate",
+            "sample_rate_hz": 10,
+            "time_unit": "s",
+            "time_mode": "relative",
+            "channels": [
+                {"column": 0, "name": "a", "unit": "1"},
+                {"column": 1, "name": "b", "unit": "V"},
+            ],
+        }
+        declared_report = self.imports.validate(bare["source_id"], declared)
+        self.assertTrue(declared_report["ok_for_dataset"])
+        self.assertEqual(declared_report["timebase"]["source"], "declared_rate")
+        self.assertEqual(declared_report["timebase"]["period_ns"], 100_000_000)
+        self.assertEqual(declared_report["sample_count"], 3)
+        with self.assertRaises(AppError) as missing_rate:
+            self.imports.validate(bare["source_id"], {**declared, "time_axis_mode": "column"})
+        self.assertEqual(missing_rate.exception.code, "IMPORT_TIME_COLUMN_REQUIRED")
+
+        flipped = self.imports.register_source(
+            filename="flip.csv",
+            content=b"t,0,0.001,0.002\ncurrent,1,2,3\n",
+        )
+        transposed = {
+            "orientation": "rows",
+            "header_row": 0,
+            "data_start_row": 1,
+            "time_column": 0,
+            "time_unit": "s",
+            "time_mode": "relative",
+            "channels": [{"column": 1, "name": "current", "unit": "A"}],
+        }
+        flipped_preview = self.imports.preview(flipped["source_id"], transposed)
+        self.assertEqual(flipped_preview["preview_rows"][0], ["0", "1"])
+        self.assertEqual(len(flipped_preview["preview_rows"]), 3)
+        flipped_report = self.imports.validate(flipped["source_id"], transposed)
+        self.assertTrue(flipped_report["ok_for_dataset"])
+        self.assertEqual(flipped_report["timebase"]["period_ns"], 1_000_000)
+
+        self.assertEqual(time_cell_to_ns("5", mode="relative", unit="μs")[0], 5_000)
+        self.assertEqual(time_cell_to_ns("5", mode="relative", unit="µs")[0], 5_000)
+
+        uneven = self.imports.register_source(
+            filename="uneven.csv",
+            content=b"t,v\n0,1\n0.001,2\n0.004,3\n",
+        )
+        strict = {
+            "header_row": 0,
+            "data_start_row": 1,
+            "time_column": 0,
+            "time_unit": "s",
+            "time_mode": "relative",
+            "auto_declared_rate": False,
+            "channels": [{"column": 1, "name": "v", "unit": "1"}],
+        }
+        marked = self.imports.validate(uneven["source_id"], strict)
+        self.assertFalse(marked["ok_for_dataset"])
+        self.assertEqual(marked["timebase"]["kind"], "non_uniform")
+        self.assertEqual(marked["sampling"], "non_uniform")
+
+    def test_mat_v7_roundtrip_and_reject_hdf5_and_npy(self):
+        import numpy as np
+        from scipy.io import savemat
+
+        buffer = io.BytesIO()
+        savemat(buffer, {"t": np.array([0.0, 0.001, 0.002]), "current": np.array([1.0, 2.0, 3.0])})
+        source = self.imports.register_source(filename="run.mat", content=buffer.getvalue())
+        preview = self.imports.preview(source["source_id"])
+        self.assertEqual(preview["probe"]["adapter_name"], "mat")
+        self.assertEqual(preview["mapping"]["time_column"], 0)
+        self.assertEqual(preview["mapping"]["channels"][0]["name"], "current")
+        report = self.imports.validate(source["source_id"], preview["mapping"])
+        self.assertTrue(report["ok_for_dataset"])
+        self.assertEqual(report["timebase"]["period_ns"], 1_000_000)
+
+        hdf = self.imports.register_source(filename="new.mat", content=b"\x89HDF\r\n\x1a\n")
+        with self.assertRaises(AppError) as raised:
+            self.imports.probe(hdf["source_id"])
+        self.assertEqual(raised.exception.code, "IMPORT_PROBE_FAILED")
+        self.assertIn("v7.3", str(raised.exception))
+
+        npy = self.imports.register_source(filename="data.npy", content=b"\x93NUMPY")
+        with self.assertRaises(AppError) as raised_npy:
+            self.imports.probe(npy["source_id"])
+        self.assertEqual(raised_npy.exception.code, "IMPORT_FORMAT_UNSUPPORTED")
 
     def test_import_commit_under_deep_windows_like_workspace(self):
         # Repro WinError 3 from Downloads\\ServoBuddy-… (2)\\workspace\\…\\artifacts\\.staging\\…
