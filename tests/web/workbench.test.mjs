@@ -82,9 +82,17 @@ async function importMotorCsv(page, {units = false} = {}) {
   await page.getByLabel("分析工具库").waitFor();
 }
 
-function pickTool(page, sectionHeading, toolName) {
-  return page.getByRole("heading", {name: sectionHeading}).locator("..")
-    .getByRole("button", {name: toolName, exact: true});
+async function toolControl(page, categoryLabel, toolName) {
+  const menu = page.getByRole("menu", {name: categoryLabel});
+  if (!(await menu.count())) {
+    await page.getByRole("button", {name: categoryLabel, exact: true}).click();
+  }
+  return page.getByRole("menu", {name: categoryLabel})
+    .getByRole("menuitem", {name: toolName, exact: true});
+}
+
+async function pickTool(page, categoryLabel, toolName) {
+  await (await toolControl(page, categoryLabel, toolName)).click();
 }
 
 async function clickRunAndWait(page, buttonName = "运行分析", {doneText = "分析完成"} = {}) {
@@ -130,7 +138,7 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
 
     await importMotorCsv(page);
 
-    await pickTool(page, "常用工具", "FFT 频谱分析").click();
+    await pickTool(page, "频域分析", "FFT 频谱分析");
     await page.getByText("当前：FFT 频谱分析").waitFor();
     await clickRunAndWait(page);
     await page.getByRole("tab", {name: "结果表"}).click();
@@ -146,7 +154,7 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
   }
 });
 
-test("React workbench: tool library recent and favorite chips", {timeout: 90000}, async () => {
+test("React workbench: category menus list tools without search/favorites rails", {timeout: 90000}, async () => {
   const ctx = await bootWorkbench();
   try {
     const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
@@ -156,13 +164,12 @@ test("React workbench: tool library recent and favorite chips", {timeout: 90000}
     await page.goto(`${ctx.origin}/workbench/`);
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
+    assert.equal(await page.getByLabel("搜索分析工具").count(), 0);
+    assert.equal(await page.getByRole("heading", {name: "常用工具"}).count(), 0);
+    assert.equal(await page.getByRole("heading", {name: "最近使用"}).count(), 0);
 
-    await pickTool(page, "频域分析", "STFT 时频分析").click();
-    await page.getByRole("heading", {name: "最近使用"}).waitFor();
-    await pickTool(page, "最近使用", "STFT 时频分析").waitFor();
-
-    await pickTool(page, "频域分析", "STFT 时频分析").locator("..").getByLabel("收藏", {exact: true}).click();
-    await pickTool(page, "常用工具", "STFT 时频分析").waitFor();
+    await pickTool(page, "频域分析", "STFT 时频分析");
+    await page.getByText("当前：STFT 时频分析").waitFor();
 
     assert.deepEqual(errors, []);
   } finally {
@@ -209,7 +216,7 @@ test("React workbench: chart panel reorder with move buttons", {timeout: 120000}
     await page.goto(`${ctx.origin}/workbench/`);
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await importMotorCsv(page);
-    await pickTool(page, "常用工具", "FFT 频谱分析").click();
+    await pickTool(page, "频域分析", "FFT 频谱分析");
     await clickRunAndWait(page);
     await page.getByRole("group", {name: "布局模板"}).getByRole("button", {name: "左右"}).click();
     await page.locator('.chart-panel[data-panel-id="amplitude"]').waitFor();
@@ -243,7 +250,7 @@ test("React workbench: chart panel maximize copy close and layout templates", {t
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await importMotorCsv(page);
 
-    await pickTool(page, "常用工具", "FFT 频谱分析").click();
+    await pickTool(page, "频域分析", "FFT 频谱分析");
     await clickRunAndWait(page);
     await page.locator('.chart-panel[data-panel-id="amplitude"]').waitFor();
 
@@ -281,7 +288,7 @@ test("React workbench: Schema Inspector advanced fold and Welch conditions", {ti
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
 
-    await pickTool(page, "常用工具", "FFT 频谱分析").click();
+    await pickTool(page, "频域分析", "FFT 频谱分析");
     await page.getByText("当前：FFT 频谱分析").waitFor();
     await page.getByLabel("算法参数表单").waitFor();
     assert.equal(await page.getByLabel("峰值数量").count(), 0);
@@ -314,11 +321,11 @@ test("React workbench: chart tabs open on successive runs and close back to live
     await page.getByLabel("分析工具库").waitFor();
     await importMotorCsv(page);
 
-    await pickTool(page, "常用工具", "基础统计").click();
+    await pickTool(page, "时域分析", "基础统计");
     await clickRunAndWait(page);
     await page.getByRole("tablist", {name: "分析页签"}).getByRole("tab").nth(1).waitFor();
 
-    await pickTool(page, "常用工具", "FFT 频谱分析").click();
+    await pickTool(page, "频域分析", "FFT 频谱分析");
     await clickRunAndWait(page);
     const tabs = page.getByRole("tablist", {name: "分析页签"}).getByRole("tab");
     assert.ok(await tabs.count() >= 3); // live + statistics + fft
@@ -367,7 +374,7 @@ test("React workbench: STFT spectrogram panel smoke", {timeout: 120000}, async (
     await page.getByLabel("分析工具库").waitFor();
     await importMotorCsv(page);
 
-    await pickTool(page, "频域分析", "STFT 时频分析").click();
+    await pickTool(page, "频域分析", "STFT 时频分析");
     await page.getByText("当前：STFT 时频分析").waitFor();
     await clickRunAndWait(page);
     await page.getByLabel("时频图 (STFT)").first().waitFor({timeout: 15000});
@@ -390,7 +397,7 @@ test("React workbench: lowpass derived signal smoke", {timeout: 120000}, async (
     await page.getByLabel("分析工具库").waitFor();
     await importMotorCsv(page);
 
-    await pickTool(page, "常用工具", "低通滤波").click();
+    await pickTool(page, "信号处理", "低通滤波");
     await page.getByText("当前：低通滤波").waitFor();
     await clickRunAndWait(page, "生成派生");
     await page.getByRole("button", {name: "打开派生数据集"}).click();
@@ -436,14 +443,14 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     assert.equal(await page.locator('.channel-primary[aria-current="true"]').innerText(), "current");
 
     // A1 statistics + crest factor
-    await pickTool(page, "常用工具", "基础统计").click();
+    await pickTool(page, "时域分析", "基础统计");
     await page.getByText("当前：基础统计").waitFor();
     await page.getByRole("tab", {name: "结果表"}).click();
     await clickRunAndWait(page);
     await page.locator(".result-body").getByText("峰值因数", {exact: true}).waitFor();
 
     // A2 FFT with flattop + bands + features + ASD
-    await pickTool(page, "常用工具", "FFT 频谱分析").click();
+    await pickTool(page, "频域分析", "FFT 频谱分析");
     await page.getByText("当前：FFT 频谱分析").waitFor();
     await page.getByLabel("NFFT").fill("1024");
     await page.getByLabel("窗函数").selectOption("flattop");
@@ -476,7 +483,7 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     });
 
     // Welch — re-select tool so parameter form is visible
-    await pickTool(page, "常用工具", "FFT 频谱分析").click();
+    await pickTool(page, "频域分析", "FFT 频谱分析");
     await page.getByText("当前：FFT 频谱分析").waitFor();
     await page.getByLabel("频谱方法").selectOption("welch");
     await page.getByLabel("NFFT").fill("256");
@@ -486,7 +493,7 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     await page.locator(".result-body").getByText("分段数", {exact: true}).waitFor();
 
     // A3 derived filter
-    await pickTool(page, "常用工具", "低通滤波").click();
+    await pickTool(page, "信号处理", "低通滤波");
     await page.getByText("当前：低通滤波").waitFor();
     await page.getByLabel("输出名称").fill("current_lp80");
     await clickRunAndWait(page, "生成派生");
@@ -494,14 +501,14 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     await page.getByText(/派生/).first().waitFor();
 
     // A2 STFT on derived
-    await pickTool(page, "频域分析", "STFT 时频分析").click();
+    await pickTool(page, "频域分析", "STFT 时频分析");
     await page.getByLabel("样本数量").fill("1000");
     await clickRunAndWait(page);
     await page.getByLabel("时频图 (STFT)").first().waitFor({timeout: 15000});
     await page.locator(".spectrogram-note").getByText(/帧/).waitFor({state: "attached", timeout: 15000});
 
     // A3 autocorrelation
-    await pickTool(page, "数据比较", "相关分析").click();
+    await pickTool(page, "数据比较", "相关分析");
     await page.getByLabel("最大滞后").fill("60");
     await page.getByRole("tab", {name: "结果表"}).click();
     await clickRunAndWait(page);
@@ -516,7 +523,7 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
       .locator("button.resource-item").first().click();
     await page.getByRole("tab", {name: "数据集信息"}).click();
     await page.getByText("已校验完成", {exact: true}).waitFor();
-    await pickTool(page, "常用工具", "基础统计").click();
+    await pickTool(page, "时域分析", "基础统计");
     await page.getByLabel("样本数量").fill("1000");
     await page.getByLabel("派生步骤 JSON").fill(JSON.stringify([
       {operation: "detrend", parameters: {mode: "linear"}},

@@ -68,59 +68,69 @@
 }
 
 .tool-library {
-  display: grid;
-  gap: 0.55rem;
+  display: block;
 }
 
-.tool-library h3 {
-  margin: 0 0 0.35rem;
-  font-size: 0.78rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--sb-muted);
-}
-
-.tool-library-search {
-  max-width: 280px;
-}
-
-.tool-chip-row {
+.tool-menu-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
+  align-items: center;
 }
 
-.tool-chip {
+.tool-menu {
+  position: relative;
+}
+
+.tool-menu-trigger {
   display: inline-flex;
-  align-items: stretch;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 1.85rem;
+  padding: 0.2rem 0.55rem;
   border: 1px solid var(--sb-line);
   border-radius: 6px;
-  overflow: hidden;
   background: color-mix(in srgb, var(--sb-panel) 88%, #eef3f9);
-}
-
-.tool-chip > button {
-  border: 0;
-  background: transparent;
-  padding: 0.25rem 0.55rem;
   font: inherit;
   cursor: pointer;
 }
 
-.tool-chip-star {
-  border-left: 1px solid var(--sb-line) !important;
-  color: var(--sb-muted, #667);
-  min-width: 1.6rem;
-  padding-inline: 0.3rem !important;
-}
-
-.tool-chip.is-selected {
+.tool-menu.has-selection .tool-menu-trigger,
+.tool-menu.is-open .tool-menu-trigger {
   border-color: color-mix(in srgb, var(--sb-accent, #3b82f6) 55%, var(--sb-line));
   background: color-mix(in srgb, var(--sb-accent, #3b82f6) 12%, var(--sb-panel));
 }
 
-.tool-chip.is-favorite .tool-chip-star {
-  color: #c58b00;
+.tool-menu-panel {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 12.5rem;
+  max-height: 16rem;
+  overflow: auto;
+  padding: 0.3rem;
+  border: 1px solid var(--sb-line);
+  border-radius: 8px;
+  background: var(--sb-panel, #fff);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+.tool-menu-entry {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tool-menu-entry:hover,
+.tool-menu-entry.is-selected {
+  background: color-mix(in srgb, var(--sb-accent, #3b82f6) 12%, transparent);
 }
 
 .run-row {
