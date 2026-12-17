@@ -24,9 +24,9 @@ function toolHint(tool: ToolDefinition): string {
     return "左侧单击主通道，Ctrl/⌘ 单击第二个通道。勾选只控制图上显隐，不决定分析对象。";
   }
   if (tool.presentation.createDerivedSignal) {
-    return "左侧单击要处理的通道（名称），再点「生成派生」。勾选只控制图上显隐。";
+    return "左侧单击要处理的通道（名称），再点可取消；然后「生成派生」。勾选只控制图上显隐。";
   }
-  return "左侧单击通道名称选为分析对象；勾选只控制图上显隐。";
+  return "左侧单击通道名称选为分析对象，再点取消；勾选只控制图上显隐。";
 }
 
 const ROLE_LABEL: Record<string, string> = {

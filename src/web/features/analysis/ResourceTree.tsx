@@ -154,7 +154,7 @@ export function ResourceTree({
                                 title={[
                                   child.label,
                                   child.meta,
-                                  "单击选为分析输入；Ctrl/⌘ 多选；勾选控制曲线显隐",
+                                  "单击选为分析输入，再点取消；Ctrl/⌘ 多选；勾选控制曲线显隐",
                                 ].filter(Boolean).join(" · ")}
                                 aria-label={child.label}
                                 aria-pressed={selected}

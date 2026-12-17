@@ -85,17 +85,27 @@ async function importMotorCsv(page, {units = false} = {}) {
   await page.getByRole("button", {name: "提交导入"}).click();
   await page.getByText(/导入完成/).waitFor({timeout: 30000});
   await page.getByLabel("分析工具库").waitFor();
-  // Product requires an explicit channel click before analysis can run.
+  // Ensure analysis selection is on (click again would clear a light-blue selection).
   const channel = page.locator(".channel-list").getByRole("button", {name: "current", exact: true});
   await channel.waitFor({timeout: 15000});
-  await channel.click();
+  if (await channel.getAttribute("aria-pressed") !== "true") {
+    await channel.click();
+  }
+  assert.equal(await channel.getAttribute("aria-pressed"), "true");
 }
 
 async function selectChannel(page, name, {multi = false} = {}) {
   const channel = page.locator(".channel-list").getByRole("button", {name, exact: true});
   await channel.waitFor({timeout: 15000});
-  if (multi) await channel.click({modifiers: ["ControlOrMeta"]});
-  else await channel.click();
+  if (multi) {
+    await channel.click({modifiers: ["ControlOrMeta"]});
+    return;
+  }
+  // Plain select is idempotent — a second click clears light-blue selection.
+  if (await channel.getAttribute("aria-pressed") !== "true") {
+    await channel.click();
+  }
+  assert.equal(await channel.getAttribute("aria-pressed"), "true");
 }
 
 async function expectCurrentTool(page, label) {
@@ -233,9 +243,12 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
       await page.locator(".channel-select[aria-current=true] .channel-name").innerText(),
       "current",
     );
+    // Sole selected channel: click again clears analysis selection.
     await current.click();
-    assert.equal(await voltage.getAttribute("aria-pressed"),"false");
-    assert.equal(await current.getAttribute("aria-pressed"),"true");
+    assert.equal(await current.getAttribute("aria-pressed"), "false");
+    assert.equal(await voltage.getAttribute("aria-pressed"), "false");
+    await current.click();
+    assert.equal(await current.getAttribute("aria-pressed"), "true");
     await page.getByLabel("当前图表").selectOption("1");
     await page.locator(".result-body").getByText("主频", {exact:true}).waitFor();
     const frequency=await page.locator(".result-body tr").filter({has:page.getByText("主频",{exact:true})}).locator("td").nth(1).innerText();

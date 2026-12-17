@@ -463,6 +463,9 @@ export function AnalysisWorkbench() {
       selected = current.includes(channelId)
         ? current.filter(id => id !== channelId)
         : [...current, channelId];
+    } else if (current.length === 1 && current[0] === channelId) {
+      // Light-blue selected row: click again clears analysis selection.
+      selected = [];
     } else {
       selected = [channelId];
     }
