@@ -118,7 +118,7 @@ export function ContextInspector({
                 {inspection?.channels.filter(c=>c.channel_id!==primaryChannel).map(c=>
                   <option key={c.channel_id} value={c.channel_id}>{c.name || c.channel_id}</option>)}
               </select>
-            </label>
+            </label>}
             <p className="muted">范围：样本 {range.first} · 数量 {range.count}</p>
             <label className="field">
               <span>质量策略</span>
