@@ -84,6 +84,7 @@ class ToolOutput:
     bins: list | None = None
     derived: list = field(default_factory=list)
     presentation: str = "metrics"
+    resolved: dict = field(default_factory=dict)
 
     def warn(self, code: str, message: str):
         self.warnings.append({"code": code, "message": message})
@@ -111,6 +112,7 @@ class ToolOutput:
             "bins": _jsonify(self.bins),
             "derived": [_jsonify(item) for item in self.derived],
             "presentation": self.presentation,
+            "resolved": _jsonify(self.resolved),
         }
 
 

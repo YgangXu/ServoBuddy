@@ -168,7 +168,7 @@ export interface WorkspaceState {
 }
 
 export function toolSampleLimit(toolId: string): number {
-  return ["spectral.fft", "spectral.psd", "spectral.asd", "spectral.frf"].includes(toolId) ? 8192 : 32768;
+  return ["spectral.fft", "spectral.psd", "spectral.asd", "spectral.frf", "spectral.csd", "spectral.coherence"].includes(toolId) ? 1048576 : 32768;
 }
 
 function captureUndoable(state: WorkspaceState): UndoableSnapshot {

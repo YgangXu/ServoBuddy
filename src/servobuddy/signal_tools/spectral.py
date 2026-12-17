@@ -7,6 +7,9 @@ import numpy as np
 from .core import Signal, ToolFailure, ToolOutput, choice, integer, number
 
 
+MAX_TRANSFORM = 1_048_576
+
+
 def window_values(name: str, length: int) -> np.ndarray:
     if length < 2:
         raise ToolFailure("WINDOW", "窗长至少为 2")
@@ -61,9 +64,9 @@ def fft_spectrum(signal: Signal, parameters: dict) -> ToolOutput:
     n = len(values)
     nfft = integer(parameters, "nfft", default=int(2 ** np.ceil(np.log2(max(n, 2)))))
     if nfft < n:
-        raise ToolFailure("NFFT", "nfft 不得小于样本数")
-    if nfft > 8192:
-        raise ToolFailure("NFFT", "nfft 不得超过 8192")
+        raise ToolFailure("NFFT", "nfft 不得小于样本数，零填充不能代替被截掉的样本")
+    if nfft > MAX_TRANSFORM:
+        raise ToolFailure("NFFT", f"nfft 不得超过 {MAX_TRANSFORM}")
     sided = choice(parameters, "spectrum", ("singleSided", "doubleSided"), "singleSided")
     scale = choice(parameters, "scale", ("peakAmplitude", "rmsTone", "powerPerBin"), "peakAmplitude")
     series = values.copy()
@@ -93,17 +96,29 @@ def fft_spectrum(signal: Signal, parameters: dict) -> ToolOutput:
     asd = np.sqrt(np.maximum(psd, 0))
     out.series_units = ["Hz", signal.unit or "1", f"{signal.unit or '1'}²/Hz", f"{signal.unit or '1'}/√Hz", "rad"]
     out.bins = [
-        [float(freqs[i]), float(amplitude[i]), float(psd[i]), float(asd[i]), None if not np.isfinite(phase[i]) else float(phase[i])]
+        [float(freqs[i]), float(shown[i]), float(psd[i]), float(asd[i]), None if not np.isfinite(phase[i]) else float(phase[i])]
         for i in range(len(freqs))
     ]
     peak_index = int(np.argmax(amplitude[1:])) + 1 if len(amplitude) > 1 else 0
     out.add_metric("dominant_frequency_hz", float(freqs[peak_index]), "Hz")
-    out.add_metric("dominant_amplitude", float(amplitude[peak_index]), signal.unit or "1")
+    out.add_metric("dominant_amplitude", float(shown[peak_index]), signal.unit or "1")
+    out.add_metric("dominant_peak_amplitude", float(amplitude[peak_index]), signal.unit or "1")
     out.add_metric("frequency_resolution_hz", float(fs / nfft), "Hz")
     out.add_metric("enbw_hz", enbw, "Hz")
     out.add_metric("window_coherent_gain", coherent, "1")
     out.add_metric("nfft", nfft, "1")
     out.metrics["scale"] = scale
+    out.resolved = {
+        "sample_rate_hz": fs,
+        "nfft": nfft,
+        "window": window_name,
+        "spectrum": sided,
+        "scale": scale,
+        "remove_mean": remove_mean,
+        "detrend": detrend,
+        "coherent_gain": coherent,
+        "sample_count": n,
+    }
     return out
 
 
@@ -139,6 +154,8 @@ def welch_psd(signal: Signal, parameters: dict) -> ToolOutput:
     nfft = integer(parameters, "nfft", default=max(256, int(2 ** np.ceil(np.log2(segment)))))
     if nfft < segment:
         raise ToolFailure("NFFT", "nfft 不得小于段长")
+    if nfft > MAX_TRANSFORM:
+        raise ToolFailure("NFFT", f"nfft 不得超过 {MAX_TRANSFORM}")
     detrend = choice(parameters, "detrend", ("none", "constant", "linear"), "constant")
     output = choice(parameters, "output", ("PSD", "powerSpectrum"), "PSD")
     window = window_values(window_name, segment)
@@ -182,21 +199,58 @@ def welch_psd(signal: Signal, parameters: dict) -> ToolOutput:
     out.metrics["frequencies_hz"] = freqs
     out.metrics["output"] = output
     out.metrics["shown_peak"] = float(np.max(shown))
+    out.resolved = {
+        "sample_rate_hz": fs,
+        "nfft": nfft,
+        "segment_length": segment,
+        "overlap_ratio": overlap if method == "welch" else 0,
+        "window": window_name,
+        "detrend": detrend,
+        "method": method,
+        "output": output,
+        "sample_count": n,
+    }
+    return out
+
+
+def _asd_output(freqs, psd, unit: str, source: str, source_id) -> ToolOutput:
+    psd = np.maximum(np.asarray(psd, dtype=np.float64), 0)
+    asd = np.sqrt(psd)
+    density = unit if unit.endswith("/√Hz") else f"{unit}/√Hz"
+    power_unit = unit[:-4] + "²/Hz" if unit.endswith("/√Hz") else f"{unit}²/Hz"
+    out = ToolOutput(algorithm_id="spectral.asd", presentation="fft", series_kind="spectrum")
+    out.series_columns = ["frequency_hz", "asd", "psd"]
+    out.series_units = ["Hz", density, power_unit]
+    out.bins = [[float(freqs[i]), float(asd[i]), float(psd[i])] for i in range(len(freqs))]
+    out.add_metric("source", source, None)
+    if source_id:
+        out.add_metric("source_result_id", str(source_id), None)
+    out.resolved = {"source": source, "source_result_id": source_id, "bin_count": int(len(freqs))}
     return out
 
 
 def asd_from_psd(signal: Signal, parameters: dict) -> ToolOutput:
+    freqs = parameters.get("psdFrequenciesHz")
+    values = parameters.get("psdValues")
+    if isinstance(freqs, (list, tuple)) and isinstance(values, (list, tuple)):
+        if len(freqs) != len(values) or len(freqs) < 2:
+            raise ToolFailure("PSD_SOURCE", "PSD 结果的频率和功率数组长度必须一致且至少 2 点")
+        frequency = np.asarray(freqs, dtype=np.float64)
+        power = np.asarray(values, dtype=np.float64)
+        if np.any(~np.isfinite(frequency)) or np.any(~np.isfinite(power)) or np.any(np.diff(frequency) <= 0):
+            raise ToolFailure("PSD_SOURCE", "PSD 频率必须有限且严格递增，功率必须有限")
+        unit = str(parameters.get("psdUnit") or signal.unit or "1")
+        out = _asd_output(frequency, power, unit, "psd_result", parameters.get("sourceResultId"))
+        out.add_metric("asd_at_first_bin", float(out.bins[0][1]), out.series_units[1])
+        return out
     psd = welch_psd(signal, {**parameters, "method": "welch", "output": "PSD"})
-    out = ToolOutput(algorithm_id="spectral.asd", presentation="fft", series_kind="spectrum")
-    out.series_columns = psd.series_columns
-    out.series_units = psd.series_units
-    out.bins = psd.bins
-    out.add_metric("source", "internal_welch_psd", None)
-    out.warn("ASD_FROM_INTERNAL_PSD", "工作台没有独立 PSD 对象，本次按 4.2 默认 Welch 计算 PSD 后再开方")
-    for entry in psd.metric_entries:
-        if entry["name"] != "source":
-            out.metric_entries.append(entry)
-            out.metrics[entry["name"]] = entry["value"]
+    frequencies = np.array([row[0] for row in psd.bins], dtype=np.float64)
+    power = np.array([row[2] for row in psd.bins], dtype=np.float64)
+    unit = signal.unit or "1"
+    out = _asd_output(frequencies, power, unit, "time_shortcut", None)
+    out.warn("ASD_TIME_SHORTCUT", "未提供 PSD 结果，已由当前时域通道重新估计 Welch PSD 后再开方")
+    out.add_metric("integrated_mean_square", psd.metrics.get("integrated_mean_square"), f"{unit}²")
+    out.resolved = {**psd.resolved, "source": "time_shortcut"}
     return out
 
 
@@ -205,6 +259,8 @@ def _cross_spectra(x: np.ndarray, y: np.ndarray, fs: float, parameters: dict):
     segment = integer(parameters, "segmentLength", default=min(n, max(256, n // 4)))
     overlap = number(parameters, "overlapRatio", 0.5)
     nfft = integer(parameters, "nfft", default=max(256, int(2 ** np.ceil(np.log2(segment)))))
+    if nfft > MAX_TRANSFORM:
+        raise ToolFailure("NFFT", f"nfft 不得超过 {MAX_TRANSFORM}")
     window = window_values(choice(parameters, "window", ("hann", "hamming", "blackman", "rectangular"), "hamming"), segment)
     detrend = choice(parameters, "detrend", ("none", "constant", "linear"), "constant")
     scale = fs * float(np.sum(window ** 2))
@@ -270,6 +326,13 @@ def frf(x: Signal, y: Signal, parameters: dict) -> ToolOutput:
     out.series_columns = ["frequency_hz", "magnitude_db", "phase_deg", "real", "imag"]
     out.add_metric("estimator", estimator, None)
     out.add_metric("frequency_resolution_hz", float(freqs[1] - freqs[0]) if len(freqs) > 1 else 0, "Hz")
+    out.resolved = {
+        "sample_rate_hz": fs,
+        "estimator": estimator,
+        "nfft": int(parameters.get("nfft") or len(freqs) and (len(freqs) - 1) * 2),
+        "input": x.name,
+        "output": y.name,
+    }
     out.metrics["coherence"] = coherence
     valid = np.isfinite(magnitude)
     if np.any(valid):
@@ -343,8 +406,11 @@ def thd(signal: Signal, parameters: dict) -> ToolOutput:
     out.tables = rows
     out.add_metric("fundamental_hz", rows[0]["frequencyHz"], "Hz")
     out.add_metric("fundamental_rms", fundamental, signal.unit or "1")
-    out.add_metric("thd_percent", float(100 * extra / fundamental), "%")
+    ratio = float(extra / fundamental)
+    out.add_metric("thd_percent", float(100 * ratio), "%")
+    out.add_metric("thd_db", float(20 * np.log10(ratio)) if ratio > 0 else None, "dB")
     out.add_metric("valid_harmonic_count", counted - 1, "1")
+    out.resolved = {"sample_rate_hz": fs, "nfft": nfft, "fundamental_hz": rows[0]["frequencyHz"], "window": "hann"}
     return out
 
 
@@ -355,18 +421,33 @@ def spectral_peaks(signal: Signal, parameters: dict) -> ToolOutput:
     level = np.array([row[1] if source == "spectrum" else row[2] for row in measured.bins], dtype=np.float64)
     max_peaks = integer(parameters, "maxPeaks", 10)
     min_prom_db = number(parameters, "minProminenceDb", 3)
+    min_distance = number(parameters, "minPeakDistanceHz", 0)
+    ceiling = float(np.max(level)) if level.size else 0.0
     peaks = []
     for index in range(1, len(level) - 1):
         if not (level[index] > level[index - 1] and level[index] >= level[index + 1]):
             continue
-        baseline = min(level[index - 1], level[index + 1])
-        if baseline <= 0 or level[index] <= 0:
+        if ceiling <= 0 or level[index] < ceiling * 1e-4:
+            continue
+        left = index - 1
+        while left > 0 and level[left] <= level[index]:
+            left -= 1
+        right = index + 1
+        while right < len(level) - 1 and level[right] <= level[index]:
+            right += 1
+        baseline = max(float(np.min(level[left:index + 1])), float(np.min(level[index:right + 1])), ceiling * 1e-12)
+        if level[index] <= 0:
             continue
         prom = 20 * np.log10(level[index] / baseline) if source == "spectrum" else 10 * np.log10(level[index] / baseline)
         if prom < min_prom_db:
             continue
         peaks.append({"frequencyHz": float(freqs[index]), "amplitude": float(level[index]), "prominenceDb": float(prom)})
     peaks.sort(key=lambda item: item["prominenceDb"], reverse=True)
+    kept = []
+    for peak in peaks:
+        if all(abs(peak["frequencyHz"] - other["frequencyHz"]) >= min_distance for other in kept):
+            kept.append(peak)
+    peaks = kept
     if max_peaks:
         peaks = peaks[:max_peaks]
     peaks.sort(key=lambda item: item["frequencyHz"])

@@ -462,11 +462,9 @@ test("React workbench: Schema Inspector advanced fold and Welch conditions", {ti
     await pickTool(page, "频域分析", "FFT 频谱分析");
     await expectCurrentTool(page, "FFT 频谱分析");
     await page.getByLabel("算法参数表单").waitFor();
-    assert.equal(await page.getByLabel("频谱范围").count(), 0);
-    await page.getByRole("button", {name: "展开高级参数"}).click();
     await page.getByLabel("频谱范围").waitFor();
-    await page.getByRole("button", {name: "收起高级参数"}).click();
-    assert.equal(await page.getByLabel("频谱范围").count(), 0);
+    await page.getByLabel("幅度刻度").waitFor();
+    assert.equal(await page.getByRole("button", {name: "展开高级参数"}).count(), 0);
 
     await pickTool(page, "频域分析", "功率谱密度 PSD");
     await page.getByLabel("估计方法").selectOption("periodogram");

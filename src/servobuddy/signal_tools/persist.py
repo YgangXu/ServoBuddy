@@ -36,7 +36,9 @@ def execute_v15(workbench, options, sources, pair_sets, quality_policy, result_i
         raise AnalysisError(exc.code, exc.message) from exc
     derived_meta = []
     for item in outcome.get("derived") or []:
-        derived_meta.append(_write_derived(workbench, sources[0], item, options["algorithm"]))
+        derived_meta.append(_write_derived(
+            workbench, sources, item, options["algorithm"], options.get("v15_parameters") or {},
+        ))
     presentation = outcome.get("presentation") or "metrics"
     tool_name = _PRESENTATION_TOOL.get(presentation, "statistics")
     metrics = dict(outcome.get("metrics") or {})
@@ -60,6 +62,7 @@ def execute_v15(workbench, options, sources, pair_sets, quality_policy, result_i
         "algorithm_version": outcome["algorithm_version"],
         "request": {"tool": "v15", "algorithm": options["algorithm"], "parameters": options.get("v15_parameters") or {}},
         "parameters": options.get("v15_parameters") or {},
+        "resolved_parameters": outcome.get("resolved") or {},
         "metrics": metrics,
         "metric_entries": outcome.get("metric_entries") or [],
         "warnings": warnings,
@@ -131,7 +134,8 @@ def _rows(source, pairs):
     return rows
 
 
-def _write_derived(workbench, source, item, algorithm):
+def _write_derived(workbench, sources, item, algorithm, parameters):
+    source = sources[0]
     manifest = workbench.store.open_replay(source["dataset_id"]).manifest
     period = source["time_base"]["period_ns"]
     if item.get("sample_rate_hz"):
@@ -140,6 +144,19 @@ def _write_derived(workbench, source, item, algorithm):
     channel_id = str(uuid4())
     name = item.get("name") or f"{source.get('channel_name') or 'signal'}.{algorithm}"
     channel = {"channel_id": channel_id, "name": name, "unit": item.get("unit") or source.get("unit") or "1"}
+    # Dataset source_refs allow only the five identity fields and at most two parents.
+    # The full parent list, including names, stays in details for the provenance pane.
+    parents = [{
+        "dataset_id": parent["dataset_id"],
+        "manifest_hash": parent["manifest_hash"],
+        "channel_id": parent["channel_id"],
+        "from_sample_index": int(parent["first"]),
+        "sample_count": int(parent["count"]),
+    } for parent in sources]
+    parent_details = [{
+        **ref,
+        "channel_name": parent.get("channel_name"),
+    } for ref, parent in zip(parents, sources)]
     writer = workbench.store.begin_derived(
         project_id=manifest["project_id"],
         channels=[channel],
@@ -152,14 +169,9 @@ def _write_derived(workbench, source, item, algorithm):
                 "derived_signal_id": str(uuid4()),
                 "operation": algorithm,
                 "operation_version": "sb-signal-v15.1",
-                "parameters": {},
-                "source_refs": [{
-                    "dataset_id": source["dataset_id"],
-                    "manifest_hash": source["manifest_hash"],
-                    "channel_id": source["channel_id"],
-                    "from_sample_index": int(source["first"]),
-                    "sample_count": int(source["count"]),
-                }],
+                "parameters": parameters,
+                "source_refs": parents[:2],
+                "details": {"parents": parent_details},
                 "unit_rule": "preserve",
                 "time_axis": {"t0_ns": t0, "period_ns": period},
             },

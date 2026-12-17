@@ -128,7 +128,7 @@ const BINARY_OPS = new Set(["add", "subtract", "multiply", "divide"]);
 export function rolesForTool(
   backendTool: string | undefined,
   channels: Array<{channelId: string; channelName?: string}>,
-  options?: {operation?: string; resource?: string},
+  options?: {operation?: string; resource?: string; inputOrder?: string},
 ): ChannelRole[] {
   if (!channels.length) return [];
   if (backendTool === "response") {
@@ -147,13 +147,13 @@ export function rolesForTool(
     || BINARY_OPS.has(options?.operation || "")
     || backendTool === "compare"
     || backendTool === "correlation";
-  // Single-input tools (filter / FFT / stats / …) only consume the primary
-  // selection — extra Ctrl-selected channels stay observe-only.
   if (twoChannel && channels.length >= 2) {
+    const pair = options?.inputOrder === "yx" ? [channels[1], channels[0]] : [channels[0], channels[1]];
     return [
-      {role: "primary", ...channels[0]},
-      {role: "secondary", ...channels[1]},
+      {role: "x", ...pair[0]},
+      {role: "y", ...pair[1]},
     ];
   }
-  return [{role: "primary", ...channels[0]}];
+  // Single-input tools run once per selected channel. Display checkboxes stay independent.
+  return channels.map(channel => ({role: "primary" as const, ...channel}));
 }

@@ -313,8 +313,8 @@ class AnalysisWorkbench:
         algorithm = body.get("algorithm")
         if not isinstance(algorithm, str) or not algorithm:
             raise ValueError("v15 request requires algorithm")
-        if type(count) is not int or not 1 <= count <= MAX_SAMPLES:
-            raise ValueError(f"sample count must be an integer from 1 to {MAX_SAMPLES}")
+        if type(count) is not int or not 1 <= count <= 1_048_576:
+            raise ValueError("sample count must be an integer from 1 to 1048576")
         primary = Selection.parse(body.get("input"))
         parameters = body.get("parameters") if isinstance(body.get("parameters"), dict) else {}
         channel_ids = body.get("channel_ids") if isinstance(body.get("channel_ids"), list) else []

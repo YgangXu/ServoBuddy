@@ -230,6 +230,7 @@ export function AnalysisWorkbench() {
     setRawArtifact,
     setArtifactByResult,
     activeResult,
+    rawArtifact,
   });
   const {canRunAnalysis, runMutation, rerunMutation, runProcessChain, chainPending, chainCutoffHz} = execution;
   const selectedRaw = rawArtifact;

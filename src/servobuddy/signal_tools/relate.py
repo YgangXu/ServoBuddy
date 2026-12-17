@@ -80,6 +80,11 @@ def delay(reference: Signal, target: Signal, parameters: dict) -> ToolOutput:
     for entry in corr.metric_entries:
         out.metric_entries.append(entry)
         out.metrics[entry["name"]] = entry["value"]
+    math_lag = float(out.metrics.get("peak_lag_seconds") or 0)
+    # Rxy[k] = sum x[n] y[n-k] peaks at a negative lag when y arrives later.
+    # The reported delay is positive when the target arrives after the reference.
+    out.add_metric("delay_seconds", -math_lag, "s")
+    out.add_metric("delay_samples", -float(out.metrics.get("best_lag_samples") or 0), "1")
     peak = out.metrics.get("correlation_peak") or 0
     out.add_metric("confidence", abs(peak), "1")
     if abs(peak) < 0.1:

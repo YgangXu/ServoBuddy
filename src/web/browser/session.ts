@@ -353,8 +353,9 @@ function storeResult(
 ) {
   const resultId = newId();
   const presentation = String(result.presentation || "metrics");
+  const parentIds = ((request.channel_ids as string[] | undefined) || [channelId]);
   const derivedMeta = ((result.derived as Array<Record<string, unknown>> | undefined) || []).map(item => (
-    writeDerived(dataset, channelId, String(request.algorithm || "derived"), item)
+    writeDerived(dataset, parentIds, String(request.algorithm || "derived"), item, (request.parameters as Record<string, unknown>) || {})
   ));
   const metrics = {...(result.metrics as Record<string, unknown> || {})};
   metrics.metric_entries = result.metric_entries || [];
@@ -372,17 +373,18 @@ function storeResult(
     algorithm_version: result.algorithm_version,
     request,
     parameters: request.parameters || {},
+    resolved_parameters: result.resolved || {},
     metrics,
     metric_entries: result.metric_entries || [],
     warnings: ((result.warnings as Array<{message?: string} | string> | undefined) || []).map(item => (
       typeof item === "string" ? item : item.message || ""
     )),
     tables: result.tables || [],
-    sources: [{
+    sources: ((request.channel_ids as string[] | undefined) || [channelId]).map(id => ({
       dataset_id: dataset.dataset_id,
-      channel_id: channelId,
-      channel_name: dataset.channels.find(channel => channel.channel_id === channelId)?.name,
-    }],
+      channel_id: id,
+      channel_name: dataset.channels.find(channel => channel.channel_id === id)?.name,
+    })),
     series_ref: bins && bins.length ? `/api/v1/workbench/runs/${resultId}/series` : null,
     series_count: bins?.length || 0,
     bins,
@@ -402,9 +404,10 @@ function storeResult(
 
 function writeDerived(
   parent: DatasetRecord,
-  channelId: string,
+  channelIds: string[],
   algorithm: string,
   item: Record<string, unknown>,
+  parameters: Record<string, unknown>,
 ) {
   const values = Float64Array.from((item.values as Array<number | null>) || [], value => (
     value === null || value === undefined ? Number.NaN : Number(value)
@@ -427,7 +430,12 @@ function writeDerived(
       type: "derived",
       derivation: {
         operation: algorithm,
-        source_refs: [{dataset_id: parent.dataset_id, channel_id: channelId}],
+        parameters,
+        source_refs: channelIds.map(id => ({
+          dataset_id: parent.dataset_id,
+          channel_id: id,
+          channel_name: parent.channels.find(channel => channel.channel_id === id)?.name,
+        })),
       },
     },
   };

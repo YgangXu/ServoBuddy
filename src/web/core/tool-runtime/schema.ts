@@ -16,6 +16,8 @@ export interface FieldCondition {
   field: string;
   equals?: string | boolean | number;
   oneOf?: Array<string | boolean | number>;
+  /** Match when the sibling is unset or blank. */
+  empty?: boolean;
   also?: FieldCondition;
 }
 
@@ -73,9 +75,11 @@ export function defaultValues(schema: ParameterSchema): Record<string, unknown> 
 
 function conditionMatches(condition: FieldCondition, values: Record<string, unknown>): boolean {
   const current = values[condition.field];
-  const matched = condition.oneOf
-    ? condition.oneOf.includes(current as string | boolean | number)
-    : current === condition.equals;
+  const matched = condition.empty
+    ? current === undefined || current === null || current === ""
+    : condition.oneOf
+      ? condition.oneOf.includes(current as string | boolean | number)
+      : current === condition.equals;
   if (!matched) return false;
   return condition.also ? conditionMatches(condition.also, values) : true;
 }
@@ -138,6 +142,14 @@ export function validateClient(
       }
       if (context?.maxNfft !== undefined && field.key === "nfft" && number > context.maxNfft) {
         errors.push(`${field.label}不能大于 ${context.maxNfft}`);
+      }
+      if (context?.rateHz && context.rateHz > 0 && /cutoff|centerFrequency|frequencyMax|lowCut|highCut|fundamentalHz/.test(field.key)) {
+        if (number <= 0 || number >= context.rateHz / 2) {
+          errors.push(`${field.label}必须大于 0 且小于奈奎斯特频率 ${context.rateHz / 2} Hz`);
+        }
+      }
+      if (context?.sampleCount && /^(windowLength|windowLengthSamples|segmentLength)$/.test(field.key) && number > context.sampleCount) {
+        errors.push(`${field.label}不能大于当前分析样本数 ${context.sampleCount}`);
       }
     }
 

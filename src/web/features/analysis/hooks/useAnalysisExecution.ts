@@ -16,6 +16,12 @@ import {
 import type {AnalysisResultView} from "@/shared/types/analysis";
 import {toResultView} from "../resultModel";
 
+function signalUnit(raw: Record<string, unknown> | null): string {
+  const units = (raw?.metrics as {series_units?: string[]} | undefined)?.series_units;
+  const power = units?.[2] || "";
+  return power.endsWith("²/Hz") ? power.slice(0, -"²/Hz".length) : "1";
+}
+
 function needsComparison(tool: ToolDefinition | undefined, draft: Record<string, unknown>): boolean {
   if (!tool) return false;
   if (tool.capabilities?.requiresSecondChannel) return true;
@@ -67,6 +73,7 @@ export function useAnalysisExecution(input: {
   setRawArtifact: (raw: Record<string, unknown> | null) => void;
   setArtifactByResult: (update: (prev: Record<string, string>) => Record<string, string>) => void;
   activeResult: AnalysisResultView | null;
+  rawArtifact: Record<string, unknown> | null;
 }) {
   const queryClient = useQueryClient();
   const draft = useWorkspaceStore(state => state.parameterDraft);
@@ -79,10 +86,10 @@ export function useAnalysisExecution(input: {
   const validationContext = useMemo<ValidationContext>(() => ({
     rateHz: input.inspection?.rate_hz,
     sampleCount: analysisRange.count,
-    maxNfft: 8192,
+    maxNfft: 1048576,
   }), [analysisRange.count, input.inspection?.rate_hz]);
 
-  const buildRunBody = useCallback(async () => {
+  const buildRunBody = useCallback(async (primaryId?: string) => {
     const tool = input.tool;
     if (!tool) throw new Error("未选择工具");
     if (isClientTool(tool)) {
@@ -97,7 +104,13 @@ export function useAnalysisExecution(input: {
     }
     const inspection = input.inspection;
     if (!inspection) throw new Error("请先打开数据集");
-    const channelId = selectedChannelIds[0];
+    const chosen = selectedChannelIds.filter(id => inspection.channels.some(channel => channel.channel_id === id));
+    let channelId = primaryId || chosen[0];
+    let pairedId = chosen.find(id => id !== channelId);
+    if (!primaryId && draft.inputOrder === "yx" && pairedId) {
+      channelId = pairedId;
+      pairedId = chosen[0];
+    }
     if (!channelId) throw new Error("请先点击选择要分析的通道");
     if (!inspection.channels.some(channel => channel.channel_id === channelId)) {
       throw new Error("请先点击选择当前数据集中的通道");
@@ -112,7 +125,7 @@ export function useAnalysisExecution(input: {
       }
       if (!draftForRequest.compare_channel_id) {
         if (draftForRequest.compare_dataset_id === inspection.dataset_id) {
-          const other = selectedChannelIds.find(id => id !== channelId);
+          const other = pairedId;
           if (!other) throw new Error("该分析需要两个通道：先选主通道，再 Ctrl/⌘ 单击叠加第二个通道");
           draftForRequest.compare_channel_id = other;
         }
@@ -131,6 +144,19 @@ export function useAnalysisExecution(input: {
       context: validationContext,
     });
     if (!prepared.ok) throw new Error(formatToolError(prepared.error));
+    if (tool.id === "spectral.asd" && draft.psdSource === "activeResult") {
+      const bins = input.rawArtifact?.bins;
+      const algorithm = String(input.rawArtifact?.algorithm || "");
+      if (algorithm !== "spectral.psd" || !Array.isArray(bins) || bins.length < 2) {
+        throw new Error("请先计算并打开一份 PSD 结果，再选择“使用当前 PSD 结果”");
+      }
+      const parameters = {...(prepared.request.parameters as Record<string, unknown> || {})};
+      parameters.psdFrequenciesHz = bins.map(row => Number((row as number[])[0]));
+      parameters.psdValues = bins.map(row => Number((row as number[])[2]));
+      parameters.sourceResultId = input.rawArtifact?.analysis_result_id;
+      parameters.psdUnit = signalUnit(input.rawArtifact);
+      prepared.request.parameters = parameters;
+    }
     const body: Record<string, unknown> = {
       ...prepared.request,
       count: analysisRange.count,
@@ -154,15 +180,17 @@ export function useAnalysisExecution(input: {
       if (!body.alignment) body.alignment = draftForRequest.alignment || "offset";
     }
     if (tool.execution.handler === "v15") {
-      body.channel_ids = selectedChannelIds.filter(id => (
-        inspection.channels.some(channel => channel.channel_id === id)
-      ));
+      const used = [channelId];
+      const comparison = body.comparison as {channel_id?: string} | undefined;
+      if (comparison?.channel_id && comparison.channel_id !== channelId) used.push(String(comparison.channel_id));
+      body.channel_ids = used;
     }
     return {kind: "server" as const, body, prepared};
   }, [
     analysisRange,
     draft,
     input.inspection,
+    input.rawArtifact,
     input.tool,
     qualityPolicyMode,
     selectedChannelIds,
@@ -188,6 +216,21 @@ export function useAnalysisExecution(input: {
 
   const runMutation = useMutation({
     mutationFn: async () => {
+      const tool = input.tool;
+      const inspection = input.inspection;
+      const batchIds = !tool || isClientTool(tool) || !inspection || needsComparison(tool, draft)
+        ? []
+        : selectedChannelIds.filter(id => inspection.channels.some(channel => channel.channel_id === id));
+      if (batchIds.length > 1) {
+        if (!input.projectId) throw new Error("未找到项目");
+        const tasks = [];
+        for (const channelId of batchIds) {
+          const built = await buildRunBody(channelId);
+          if (built.kind !== "server") throw new Error("批量通道只用于数据集分析");
+          tasks.push(await createAnalysisRun(input.projectId, built.body));
+        }
+        return {kind: "batch" as const, tasks, datasetSequence: input.openSequence.current};
+      }
       const built = await buildRunBody();
       if (built.kind === "client") {
         return {kind: "client" as const, prepared: built.prepared, datasetSequence: input.openSequence.current};
@@ -200,6 +243,43 @@ export function useAnalysisExecution(input: {
       setMessage(isClientTool(input.tool) ? "计算中…" : "分析运行中…");
     },
     onSuccess: async (payload) => {
+      if (payload.kind === "batch") {
+        await queryClient.invalidateQueries({queryKey: ["datasets"]});
+        await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
+        if (payload.datasetSequence !== input.openSequence.current) {
+          setMessage("数据集已切换，本次结果未显示");
+          return;
+        }
+        let lastDerived = "";
+        for (const task of payload.tasks) {
+          const artifactId = String(task.artifact_id || "");
+          if (!artifactId) continue;
+          if (input.tool?.presentation.createDerivedSignal) {
+            const raw = await readArtifactContent(artifactId);
+            if (payload.datasetSequence !== input.openSequence.current) {
+              setMessage("数据集已切换，本次结果未显示");
+              return;
+            }
+            const derivedId = toResultView(raw).derivedSignalRefs?.[0];
+            if (derivedId) lastDerived = derivedId;
+          } else {
+            await input.presentArtifact(artifactId);
+          }
+        }
+        if (lastDerived) {
+          await input.datasetsRefetch();
+          if (payload.datasetSequence !== input.openSequence.current) {
+            setMessage("数据集已切换，本次结果未显示");
+            return;
+          }
+          await input.openDataset(lastDerived);
+          setMessage(`已分别计算 ${payload.tasks.length} 个通道，每路一组结果。派生数据已生成，可继续做 FFT / Bode 等分析`);
+          return;
+        }
+        setBottomTab("metrics");
+        setMessage(`已分别计算 ${payload.tasks.length} 个通道，每路一组结果。分析完成`);
+        return;
+      }
       if (payload.kind === "client") {
         const result = payload.prepared.record.result || {};
         const view = toResultView({

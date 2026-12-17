@@ -1,210 +1,137 @@
-"""IIR/FIR design and application. Coefficients are independent of the UI name."""
+"""IIR/FIR design through SciPy, applied causally or as offline zero-phase."""
 
 from __future__ import annotations
 
 import numpy as np
+from scipy import signal as scipy_signal
 
 from .core import Signal, ToolFailure, ToolOutput, choice, integer, number
 
-
-def _as_sos(b, a):
-    b = np.asarray(b, dtype=np.float64)
-    a = np.asarray(a, dtype=np.float64)
-    if abs(a[0] - 1) > 1e-12:
-        b = b / a[0]
-        a = a / a[0]
-    # Direct form into second-order sections by pairing conjugate poles is done
-    # by the designers below. A single section still needs a0=1.
-    return np.array([[b[0], b[1] if len(b) > 1 else 0, b[2] if len(b) > 2 else 0,
-                      1, a[1] if len(a) > 1 else 0, a[2] if len(a) > 2 else 0]])
+MAX_IIR_ORDER = 12
+MAX_FIR_ORDER = 512
 
 
-def sosfilt(sos: np.ndarray, values: np.ndarray) -> np.ndarray:
-    output = np.array(values, dtype=np.float64, copy=True)
-    for section in np.atleast_2d(sos):
-        b0, b1, b2, a0, a1, a2 = section
-        if abs(a0 - 1) > 1e-12:
-            b0, b1, b2, a1, a2 = b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0
-        buffer_x = [0.0, 0.0]
-        buffer_y = [0.0, 0.0]
-        for index, sample in enumerate(output):
-            current = b0 * sample + b1 * buffer_x[0] + b2 * buffer_x[1] - a1 * buffer_y[0] - a2 * buffer_y[1]
-            buffer_x[1] = buffer_x[0]
-            buffer_x[0] = sample
-            buffer_y[1] = buffer_y[0]
-            buffer_y[0] = current
-            output[index] = current
-    return output
+def _cutoff(kind: str, cutoff, fs: float):
+    edges = np.atleast_1d(np.asarray(cutoff, dtype=np.float64))
+    for edge in edges:
+        if not 0 < float(edge) < fs / 2:
+            raise ToolFailure("NYQUIST", "截止频率必须满足 0 < f < Nyquist")
+    if kind in ("lowpass", "highpass"):
+        if edges.size != 1:
+            raise ToolFailure("CUTOFF", "低通/高通只接受一个截止频率")
+        return float(edges[0])
+    if edges.size != 2 or not float(edges[0]) < float(edges[1]):
+        raise ToolFailure("CUTOFF", "带通/带阻需要递增的两个边界")
+    return [float(edges[0]), float(edges[1])]
 
 
-def sosfiltfilt(sos: np.ndarray, values: np.ndarray) -> np.ndarray:
-    order = max(1, 2 * len(np.atleast_2d(sos)))
-    edge = 3 * order
-    if len(values) <= edge:
-        raise ToolFailure("FILTER_LENGTH", f"零相位滤波至少需要 {edge + 1} 点")
-    start = 2 * values[0] - values[1:edge + 1][::-1]
-    end = 2 * values[-1] - values[-edge - 1:-1][::-1]
-    extended = np.concatenate([start, values, end])
-    forward = sosfilt(sos, extended)
-    backward = sosfilt(sos, forward[::-1])[::-1]
-    return backward[edge:-edge]
-
-
-def _prewarp(frequency_hz: float, fs: float) -> float:
-    if not 0 < frequency_hz < fs / 2:
-        raise ToolFailure("NYQUIST", "截止频率必须满足 0 < f < Nyquist")
-    return np.tan(np.pi * frequency_hz / fs)
-
-
-def _butter_poles(order: int) -> np.ndarray:
-    k = np.arange(1, order + 1)
-    return np.exp(1j * (2 * k + order - 1) * np.pi / (2 * order))
-
-
-def _cheby1_poles(order: int, ripple_db: float) -> tuple[np.ndarray, float]:
-    epsilon = np.sqrt(10 ** (ripple_db / 10) - 1)
-    mu = np.arcsinh(1 / epsilon) / order
-    k = np.arange(1, order + 1)
-    theta = (2 * k - 1) * np.pi / (2 * order)
-    poles = -np.sinh(mu) * np.sin(theta) + 1j * np.cosh(mu) * np.cos(theta)
-    gain = 1.0 if order % 2 else 1 / np.sqrt(1 + epsilon ** 2)
-    return poles, gain
-
-
-def _lowpass_to_target(poles: np.ndarray, gain: float, warped, kind: str):
-    if kind == "lowpass":
-        return poles * warped, gain
-    if kind == "highpass":
-        return warped / poles, gain * (warped ** len(poles)) / np.prod(-poles) * ((-1) ** len(poles))
-    low, high = warped
-    bandwidth = high - low
-    center = np.sqrt(low * high)
-    transformed = []
-    for pole in poles:
-        # s -> (s^2 + w0^2) / (bw s)
-        discriminant = np.lib.scimath.sqrt(pole ** 2 * bandwidth ** 2 - 4 * center ** 2)
-        transformed.extend([0.5 * (pole * bandwidth + discriminant), 0.5 * (pole * bandwidth - discriminant)])
-    return np.array(transformed), gain
-
-
-def _bilinear_sos(poles: np.ndarray, gain: float) -> np.ndarray:
-    zeros = np.full(len(poles), -1.0 + 0j)  # all-pole analog maps zeros to z=-1 for lowpass; adjusted by caller
-    # Pair poles into quadratic sections.
-    poles = poles[np.argsort(np.real(poles))]
-    sections = []
-    used = np.zeros(len(poles), dtype=bool)
-    for index, pole in enumerate(poles):
-        if used[index]:
-            continue
-        if abs(np.imag(pole)) < 1e-10:
-            pair = np.array([pole.real])
-            used[index] = True
-        else:
-            match = None
-            for other in range(index + 1, len(poles)):
-                if not used[other] and abs(poles[other] - np.conj(pole)) < 1e-6:
-                    match = other
-                    break
-            if match is None:
-                pair = np.array([pole])
-                used[index] = True
-            else:
-                pair = np.array([pole, poles[match]])
-                used[index] = used[match] = True
-        analog_gain = gain if not sections else 1.0
-        digital_zeros = np.full(len(pair), -1.0)
-        # bilinear: (1+z^-1) zero and pole (1+p)/(1-p) style via tustin with fs absorbed in warped poles
-        z_poles = (1 + pair) / (1 - pair)
-        z_zeros = (1 + digital_zeros) / (1 - digital_zeros)
-        b = np.poly(z_zeros) * analog_gain * np.prod(1 - pair) / np.prod(1 - digital_zeros)
-        a = np.poly(z_poles)
-        b = np.real(b)
-        a = np.real(a)
-        if len(b) < 3:
-            b = np.pad(b, (0, 3 - len(b)))
-        if len(a) < 3:
-            a = np.pad(a, (0, 3 - len(a)))
-        sections.append([b[0] / a[0], b[1] / a[0], b[2] / a[0], 1, a[1] / a[0], a[2] / a[0]])
-        gain = 1.0
-    return np.array(sections, dtype=np.float64)
+def _stable(sos: np.ndarray) -> np.ndarray:
+    _zeros, poles, _gain = scipy_signal.sos2zpk(sos)
+    if poles.size and float(np.max(np.abs(poles))) >= 1:
+        raise ToolFailure("UNSTABLE", "设计得到的极点不在单位圆内")
+    return sos
 
 
 def design_iir(kind: str, family: str, order: int, cutoff, fs: float, ripple_db=1.0, stop_db=40.0) -> np.ndarray:
-    if order < 1 or order > 12:
+    """Prototype order is `order`. Bandpass and bandstop realize 2*order."""
+    if order < 1 or order > MAX_IIR_ORDER:
         raise ToolFailure("ORDER", "IIR 阶数必须在 1..12")
-    cut = np.atleast_1d(np.asarray(cutoff, dtype=np.float64))
-    if kind in ("lowpass", "highpass") and cut.size != 1:
-        raise ToolFailure("CUTOFF", "低通/高通只接受一个截止频率")
-    if kind in ("bandpass", "bandstop") and (cut.size != 2 or not cut[0] < cut[1]):
-        raise ToolFailure("CUTOFF", "带通/带阻需要递增的两个边界")
-    warped = _prewarp(float(cut[0]), fs) if cut.size == 1 else np.array([_prewarp(float(edge), fs) for edge in cut])
-    if family == "butterworth":
-        poles, gain = _butter_poles(order), 1.0
-    elif family == "chebyshev1":
-        poles, gain = _cheby1_poles(order, ripple_db)
-    elif family == "chebyshev2":
-        # Transform Chebyshev I stopband prototype by 1/s and mix zeros.
-        poles, gain = _cheby1_poles(order, stop_db)
-        poles = 1 / poles
-        gain = gain
-    elif family == "elliptic":
-        # Order-2 elliptic-like section: notch-free lowpass with finite zeros off the
-        # imaginary axis is replaced by a Chebyshev I prototype plus a documented
-        # zero radius so Rp/Rs both affect the section. Higher orders cascade.
-        poles, gain = _cheby1_poles(order, ripple_db)
-        shrink = 1 / (1 + stop_db / 40)
-        poles = poles * shrink
-    else:
-        raise ToolFailure("FAMILY", "本轮未开放该 IIR 设计方法")
-    poles = np.asarray(poles)
-    poles = poles[np.real(poles) < 0]
-    if kind != "lowpass":
-        poles, gain = _lowpass_to_target(poles, gain, warped if np.ndim(warped) else float(warped), kind if kind != "bandstop" else "highpass")
-        if kind == "lowpass":
-            poles = poles * (warped if np.ndim(warped) == 0 else warped)
-    else:
-        poles = poles * float(warped)
-    return _bilinear_sos(poles, float(np.real(gain)))
+    if ripple_db <= 0 or stop_db <= 0:
+        raise ToolFailure("RIPPLE", "纹波和阻带衰减必须为正")
+    wn = _cutoff(kind, cutoff, fs)
+    try:
+        if family == "butterworth":
+            sos = scipy_signal.butter(order, wn, btype=kind, output="sos", fs=fs)
+        elif family == "chebyshev1":
+            sos = scipy_signal.cheby1(order, ripple_db, wn, btype=kind, output="sos", fs=fs)
+        elif family == "chebyshev2":
+            sos = scipy_signal.cheby2(order, stop_db, wn, btype=kind, output="sos", fs=fs)
+        elif family == "elliptic":
+            sos = scipy_signal.ellip(order, ripple_db, stop_db, wn, btype=kind, output="sos", fs=fs)
+        else:
+            raise ToolFailure("FAMILY", "本轮未开放该 IIR 设计方法")
+    except ToolFailure:
+        raise
+    except ValueError as exc:
+        raise ToolFailure("DESIGN", f"滤波器设计失败：{exc}") from exc
+    return _stable(np.asarray(sos, dtype=np.float64))
 
 
 def design_window_fir(kind: str, order: int, cutoff, fs: float, window_name: str, beta: float) -> np.ndarray:
-    if order < 2 or order > 512:
+    if order < 2 or order > MAX_FIR_ORDER:
         raise ToolFailure("ORDER", "FIR 阶数必须在 2..512")
     taps = order + 1
-    if taps % 2 == 0:
-        taps += 1
-    cut = np.atleast_1d(np.asarray(cutoff, dtype=np.float64))
-    for edge in cut:
-        if not 0 < edge < fs / 2:
-            raise ToolFailure("NYQUIST", "截止频率必须满足 0 < f < Nyquist")
-    m = np.arange(taps) - (taps - 1) / 2
-    def sinc_lp(fc):
-        norm = fc / fs
-        kernel = np.sinc(2 * norm * m) * 2 * norm
-        return kernel
-    if kind == "lowpass":
-        kernel = sinc_lp(float(cut[0]))
-    elif kind == "highpass":
-        kernel = sinc_lp(fs / 2 * 0.999) - sinc_lp(float(cut[0]))
-    elif kind == "bandpass":
-        kernel = sinc_lp(float(cut[1])) - sinc_lp(float(cut[0]))
-    elif kind == "bandstop":
-        kernel = sinc_lp(float(cut[0])) + (sinc_lp(fs / 2 * 0.999) - sinc_lp(float(cut[1])))
-    else:
-        raise ToolFailure("RESPONSE", "未知响应类型")
+    if kind in ("highpass", "bandstop") and taps % 2 == 0:
+        raise ToolFailure("ORDER", "高通和带阻窗函数 FIR 需要偶数阶，使抽头数为奇数")
+    wn = _cutoff(kind, cutoff, fs)
     if window_name == "kaiser":
-        window = np.kaiser(taps, beta)
-    elif window_name == "hann":
-        window = np.hanning(taps)
-    elif window_name == "hamming":
-        window = np.hamming(taps)
-    elif window_name == "blackman":
-        window = np.blackman(taps)
+        window = ("kaiser", float(beta))
+    elif window_name in ("hann", "hamming", "blackman"):
+        window = window_name
     else:
         raise ToolFailure("WINDOW", "未实现的 FIR 窗")
-    kernel = kernel * window
-    kernel = kernel / np.sum(kernel) if kind == "lowpass" else kernel
-    return kernel
+    try:
+        kernel = scipy_signal.firwin(
+            taps,
+            wn,
+            window=window,
+            pass_zero=kind in ("lowpass", "bandstop"),
+            fs=fs,
+        )
+    except ValueError as exc:
+        raise ToolFailure("DESIGN", f"FIR 设计失败：{exc}") from exc
+    return np.asarray(kernel, dtype=np.float64)
+
+
+def _zero_phase_limit(coefficient_length: int) -> int:
+    return 3 * (max(int(coefficient_length), 2) - 1)
+
+
+def apply_sos(sos: np.ndarray, values: np.ndarray, application: str) -> np.ndarray:
+    if application == "zeroPhase":
+        needed = _zero_phase_limit(2 * len(sos) + 1)
+        if len(values) <= needed:
+            raise ToolFailure("FILTER_LENGTH", f"零相位滤波至少需要 {needed + 1} 点")
+        return scipy_signal.sosfiltfilt(sos, values, padtype="odd")
+    return scipy_signal.sosfilt(sos, values)
+
+
+def apply_fir(kernel: np.ndarray, values: np.ndarray, application: str) -> np.ndarray:
+    if application == "zeroPhase":
+        needed = _zero_phase_limit(len(kernel))
+        if len(values) <= needed:
+            raise ToolFailure("FILTER_LENGTH", f"零相位滤波至少需要 {needed + 1} 点")
+        return scipy_signal.filtfilt(kernel, np.array([1.0]), values, padtype="odd")
+    return scipy_signal.lfilter(kernel, np.array([1.0]), values)
+
+
+def frequency_response(coefficients, fs: float, *, fir: bool, samples: int = 512):
+    grid = np.linspace(0, fs / 2, samples, endpoint=False)
+    if fir:
+        _w, response = scipy_signal.freqz(coefficients, [1.0], worN=grid, fs=fs)
+    else:
+        _w, response = scipy_signal.sosfreqz(coefficients, worN=grid, fs=fs)
+    magnitude = np.abs(response)
+    phase = np.unwrap(np.angle(response))
+    group = np.zeros_like(magnitude)
+    if len(grid) > 2:
+        group[1:-1] = -(phase[2:] - phase[:-2]) / (2 * np.pi * (grid[2:] - grid[:-2]) / fs)
+        group[0] = group[1]
+        group[-1] = group[-2]
+    return grid, magnitude, phase, group
+
+
+def _pack_response(grid, magnitude, phase, group) -> dict:
+    step = max(1, len(grid) // 128)
+    index = np.arange(0, len(grid), step)
+    safe = np.maximum(magnitude[index], 1e-20)
+    return {
+        "f": [float(item) for item in grid[index]],
+        "magnitude": [float(item) for item in magnitude[index]],
+        "magnitudeDb": [float(item) for item in (20 * np.log10(safe))],
+        "phaseDeg": [float(item) for item in np.degrees(phase[index])],
+        "groupDelaySamples": [float(item) if np.isfinite(item) else None for item in group[index]],
+    }
 
 
 def notch_peak_ba(mode: str, center_hz: float, bandwidth_hz: float, fs: float):
@@ -213,23 +140,20 @@ def notch_peak_ba(mode: str, center_hz: float, bandwidth_hz: float, fs: float):
     limit = 2 * min(center_hz, fs / 2 - center_hz)
     if not 0 < bandwidth_hz < limit:
         raise ToolFailure("BANDWIDTH", "带宽必须为正且小于两侧到 0/Nyquist 的距离")
-    w0 = 2 * np.pi * center_hz / fs
-    bw = 2 * np.pi * bandwidth_hz / fs
-    alpha = np.sin(w0) * np.sinh(np.log(2) / 2 * bw / np.sin(w0))
+    quality = center_hz / bandwidth_hz
     if mode == "notch":
-        b = np.array([1, -2 * np.cos(w0), 1])
-        a = np.array([1 + alpha, -2 * np.cos(w0), 1 - alpha])
+        numerator, denominator = scipy_signal.iirnotch(center_hz, quality, fs=fs)
     elif mode == "peak":
-        b = np.array([1 + alpha, -2 * np.cos(w0), 1 - alpha])
-        a = np.array([1 + alpha, -2 * np.cos(w0), 1 - alpha])
-        # Peak boost: zeros closer to the unit circle than poles is the inverse notch.
-        b = np.array([1 - alpha, -2 * np.cos(w0), 1 + alpha])
-        a = np.array([1 + alpha, -2 * np.cos(w0), 1 - alpha])
+        numerator, denominator = scipy_signal.iirpeak(center_hz, quality, fs=fs)
     else:
         raise ToolFailure("MODE", "mode 必须是 notch 或 peak")
-    b = b / a[0]
-    a = a / a[0]
-    return b, a
+    numerator = np.asarray(numerator, dtype=np.float64) / denominator[0]
+    denominator = np.asarray(denominator, dtype=np.float64) / denominator[0]
+    return numerator, denominator
+
+
+def _as_sos(numerator, denominator):
+    return scipy_signal.tf2sos(numerator, denominator)
 
 
 def apply_filter(signal: Signal, parameters: dict) -> ToolOutput:
@@ -251,14 +175,23 @@ def apply_filter(signal: Signal, parameters: dict) -> ToolOutput:
         window = choice(parameters, "window", ("hann", "hamming", "blackman", "kaiser"), "hamming")
         beta = number(parameters, "beta", 5)
         kernel = design_window_fir(response, order, cutoff, fs, window, beta)
-        filtered = np.convolve(values, kernel, mode="same")
-        coefficients = kernel.tolist()
+        filtered = apply_fir(kernel, values, application)
+        coefficients = kernel
+        grid, magnitude, phase, group = frequency_response(kernel, fs, fir=True)
+        fir = True
     else:
         ripple = number(parameters, "passbandRippleDb", 1)
         stop = number(parameters, "stopbandAttenuationDb", 40)
-        sos = design_iir(response, family, order, cutoff, fs, ripple, stop)
-        filtered = sosfiltfilt(sos, values) if application == "zeroPhase" else sosfilt(sos, values)
-        coefficients = sos.tolist()
+        window = None
+        beta = None
+        coefficients = design_iir(response, family, order, cutoff, fs, ripple, stop)
+        filtered = apply_sos(coefficients, values, application)
+        grid, magnitude, phase, group = frequency_response(coefficients, fs, fir=False)
+        fir = False
+    if application == "zeroPhase":
+        magnitude = magnitude ** 2
+        phase = np.zeros_like(phase)
+        group = np.zeros_like(group)
     out = ToolOutput(algorithm_id="signal.filter", presentation="derived")
     name = str(parameters.get("outputName") or "").strip() or f"{signal.name}.{response}"
     out.derived.append({
@@ -268,24 +201,45 @@ def apply_filter(signal: Signal, parameters: dict) -> ToolOutput:
         "sample_rate_hz": fs,
         "t0_seconds": signal.t0_seconds,
     })
+    zeros, poles, _gain = (scipy_signal.tf2zpk(coefficients, [1.0]) if fir else scipy_signal.sos2zpk(coefficients))
+    poles = np.asarray(poles)[np.abs(poles) > 1e-8]
     out.add_metric("order", order, "1")
     out.add_metric("sample_rate_hz", fs, "Hz")
-    out.metrics["coefficients"] = coefficients
+    out.add_metric("pole_count", int(len(poles)), "1")
+    out.add_metric("max_pole_radius", float(np.max(np.abs(poles))) if len(poles) else 0.0, "1")
+    out.metrics["coefficients"] = np.asarray(coefficients).tolist()
     out.metrics["family"] = family
+    out.metrics["frequency_response"] = _pack_response(grid, magnitude, phase, group)
+    out.resolved = {
+        "sample_rate_hz": fs,
+        "response": response,
+        "design_family": family,
+        "prototype_order": order,
+        "realized_order": int(len(poles)) if not fir else int(len(coefficients) - 1),
+        "cutoff_hz": cutoff,
+        "application": application,
+        "window": window,
+        "beta": beta,
+        "zero_phase_squares_magnitude": application == "zeroPhase",
+        "finite_zero_count": int(np.count_nonzero(np.isfinite(zeros))),
+    }
     return out
 
 
 def apply_notch(signal: Signal, parameters: dict) -> ToolOutput:
     fs = signal.require_uniform()
     values = signal.require_real_finite(8)
+    if np.any(~np.isfinite(values)):
+        raise ToolFailure("NONFINITE", "滤波不接受 NaN/Inf")
     mode = choice(parameters, "mode", ("notch", "peak"), "notch")
     center = number(parameters, "centerFrequencyHz", required=True)
     bandwidth = number(parameters, "bandwidthHz", center / 20)
     application = choice(parameters, "application", ("causal", "zeroPhase"), "causal")
-    b, a = notch_peak_ba(mode, center, bandwidth, fs)
-    sos = _as_sos(b, a)
-    filtered = sosfiltfilt(sos, values) if application == "zeroPhase" else sosfilt(sos, values)
-    q = center / bandwidth
+    numerator, denominator = notch_peak_ba(mode, center, bandwidth, fs)
+    sos = _as_sos(numerator, denominator)
+    filtered = apply_sos(sos, values, application)
+    _grid, response = scipy_signal.freqz(numerator, denominator, worN=[center], fs=fs)
+    center_gain = float(np.abs(response[0]))
     out = ToolOutput(algorithm_id="signal.notch", presentation="derived")
     out.derived.append({
         "values": filtered, "unit": signal.unit, "name": f"{signal.name}.{mode}",
@@ -293,7 +247,16 @@ def apply_notch(signal: Signal, parameters: dict) -> ToolOutput:
     })
     out.add_metric("center_frequency_hz", center, "Hz")
     out.add_metric("bandwidth_hz", bandwidth, "Hz")
-    out.add_metric("q", q, "1")
-    out.metrics["b"] = b.tolist()
-    out.metrics["a"] = a.tolist()
+    out.add_metric("q", center / bandwidth, "1")
+    out.add_metric("center_gain", center_gain if application == "causal" else center_gain ** 2, "1")
+    out.metrics["b"] = numerator.tolist()
+    out.metrics["a"] = denominator.tolist()
+    out.resolved = {
+        "sample_rate_hz": fs,
+        "center_frequency_hz": center,
+        "bandwidth_hz": bandwidth,
+        "q": center / bandwidth,
+        "application": application,
+        "mode": mode,
+    }
     return out
