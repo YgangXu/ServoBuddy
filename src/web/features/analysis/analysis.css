@@ -3,15 +3,38 @@
   --insp: 300px;
   --dock: 220px;
   display: grid;
-  grid-template-columns: var(--nav) minmax(0, 1fr) var(--insp);
-  grid-template-rows: auto minmax(0, 1fr) var(--dock);
+  grid-template-columns: var(--nav) 5px minmax(0, 1fr) 5px var(--insp);
+  grid-template-rows: auto minmax(0, 1fr) 5px var(--dock);
   grid-template-areas:
-    "top top top"
-    "nav canvas insp"
-    "nav dock insp";
+    "top top top top top"
+    "nav vnav canvas vinsp insp"
+    "nav vnav hsplit hsplit hsplit"
+    "nav vnav dock dock dock";
   height: 100%;
   gap: 0;
   min-height: 0;
+}
+
+.split-v {
+  grid-area: vnav;
+  background: var(--sb-line);
+  cursor: col-resize;
+  position: relative;
+}
+
+.split-v[data-resize="insp"] {
+  grid-area: vinsp;
+}
+
+.split-h {
+  grid-area: hsplit;
+  background: var(--sb-line);
+  cursor: row-resize;
+}
+
+.split-v:hover,
+.split-h:hover {
+  background: color-mix(in srgb, var(--sb-accent, #3b82f6) 35%, var(--sb-line));
 }
 
 .workbench-top {
@@ -353,5 +376,10 @@
       "insp"
       "dock";
     height: auto;
+  }
+
+  .split-v,
+  .split-h {
+    display: none;
   }
 }

@@ -268,7 +268,7 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     assert.ok(await page.locator(".result-body table tbody tr").count() >= 1);
     // presentArtifact leaves inspector on "result"; column control is available there for FFT.
     await page.getByLabel("第二频谱列").selectOption("3");
-    await page.getByRole("button", {name: "上下"}).click();
+    await page.getByRole("button", {name: "主图切换"}).click();
     await page.locator(".chart-panel-head strong", {hasText: "幅值谱密度"}).waitFor();
     // Range strip can intercept Playwright hit-testing; dispatch a canvas click directly.
     await page.evaluate(() => {
