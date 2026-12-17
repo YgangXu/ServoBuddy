@@ -135,7 +135,7 @@ test("FFT schema marks advanced and conditional Welch fields", () => {
   assert.match(paramsPane, /validateClient/);
 });
 
-test("Property inspector selection model drives 参数/图形/来源", () => {
+test("Context-driven model separates selection, activation, and display", () => {
   const model = readFileSync(
     path.join(root, "src/web/core/workspace/inspectorModel.ts"),
     "utf8",
@@ -148,24 +148,41 @@ test("Property inspector selection model drives 参数/图形/来源", () => {
     path.join(root, "src/web/core/workspace/store.ts"),
     "utf8",
   );
-  assert.match(model, /export function defaultInspectorPane/);
+  const workbench = readFileSync(
+    path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
+    "utf8",
+  );
+  assert.match(model, /export function resolveActivation/);
   assert.match(model, /export function resolveResourceSelection/);
   assert.match(model, /export function resolveChannelSelection/);
   assert.match(model, /export function buildProvenanceChain/);
+  assert.match(model, /Selection/);
+  assert.match(model, /Activation/);
+  assert.match(model, /Display/);
   assert.match(model, /INSPECTOR_PANES/);
   assert.match(shell, /属性检查器/);
-  assert.match(shell, /INSPECTOR_PANES/);
   assert.match(shell, /ParamsPane/);
   assert.match(shell, /ChartPane/);
   assert.match(shell, /SourcePane/);
   assert.match(store, /from "\.\/inspectorModel"/);
-  assert.match(store, /inspectorPane: defaultInspectorPane/);
+  assert.match(store, /resolveActivation/);
+  assert.match(workbench, /focusLive/);
+  assert.match(workbench, /do not force-close result chart tabs|do not steal display/);
 
-  // Pure selection routing — keep in sync with inspectorModel.ts
-  function defaultInspectorPane(context) {
-    if (context === "chart") return "chart";
-    if (context === "data" || context === "derived" || context === "result") return "source";
-    return "params";
+  // Pure activation routing — keep in sync with inspectorModel.ts
+  function resolveActivation(context) {
+    switch (context) {
+      case "tool":
+        return {inspectorPane: "params", bottomTab: "metrics"};
+      case "chart":
+        return {inspectorPane: "chart", bottomTab: "metrics"};
+      case "derived":
+        return {inspectorPane: "source", bottomTab: "data"};
+      case "result":
+        return {inspectorPane: "source", bottomTab: "metrics"};
+      default:
+        return {inspectorPane: "source", bottomTab: "data"};
+    }
   }
   function resolveResourceSelection({kind, toolId}) {
     if (kind === "derived_signal") return "derived";
@@ -176,10 +193,11 @@ test("Property inspector selection model drives 参数/图形/来源", () => {
     if (isDerived) return "derived";
     return toolId ? "tool" : "data";
   }
-  assert.equal(defaultInspectorPane("tool"), "params");
-  assert.equal(defaultInspectorPane("chart"), "chart");
-  assert.equal(defaultInspectorPane("derived"), "source");
-  assert.equal(defaultInspectorPane("result"), "source");
+  assert.equal(resolveActivation("tool").inspectorPane, "params");
+  assert.equal(resolveActivation("chart").inspectorPane, "chart");
+  assert.equal(resolveActivation("derived").inspectorPane, "source");
+  assert.equal(resolveActivation("derived").bottomTab, "data");
+  assert.equal(resolveActivation("result").bottomTab, "metrics");
   assert.equal(resolveResourceSelection({kind: "derived_signal"}), "derived");
   assert.equal(resolveResourceSelection({kind: "dataset", toolId: "analysis.fft"}), "tool");
   assert.equal(resolveResourceSelection({kind: "dataset"}), "data");

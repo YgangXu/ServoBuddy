@@ -331,23 +331,33 @@ export function AnalysisWorkbench() {
     });
   }, [setAnalysisRange, toolId]);
 
-  const openDataset = useCallback(async (datasetId: string, options?: {preserveChannels?: boolean}) => {
+  const openDataset = useCallback(async (
+    datasetId: string,
+    options?: {preserveChannels?: boolean; focusLive?: boolean},
+  ) => {
+    // Selection of an already-open dataset updates selection only — do not steal display.
     if (
       selectedDatasetId === datasetId
       && inspection?.dataset_id === datasetId
     ) {
-      setActiveTab(LIVE_CHART_TAB_ID);
+      if (options?.focusLive) setActiveTab(LIVE_CHART_TAB_ID);
       return inspection;
     }
     const seq=++openSequence.current;
     const next = await inspectDataset(datasetId);
     if (seq!==openSequence.current) return;
-    artifactSequence.current++;
-    setResultPanels([]);
     setParentPreview(null);
-    setActiveTab(LIVE_CHART_TAB_ID);
-    setActiveResult(null);
-    setRawArtifact(null);
+    // Display vs selection: only clear live overlays when focusing the live tab.
+    // Open result chart tabs stay in the workspace.
+    const onLive = useWorkspaceStore.getState().activeChartTabId === LIVE_CHART_TAB_ID
+      || Boolean(options?.focusLive);
+    if (onLive) {
+      artifactSequence.current++;
+      setResultPanels([]);
+      setActiveResult(null);
+      setRawArtifact(null);
+      setActiveTab(LIVE_CHART_TAB_ID);
+    }
     setGridRequested(false);
     setOverviewMode(false);
     // Keep chart layout stable when switching datasets — avoid single↔stack thrash.
@@ -405,10 +415,9 @@ export function AnalysisWorkbench() {
 
   const activateChannel = useCallback(async (datasetId: string, channelId: string, multi: boolean) => {
     let next = inspection;
+    // Channel pick = selection/activation only; do not force-close result chart tabs.
     if (inspection?.dataset_id !== datasetId) {
       next = await openDataset(datasetId, {preserveChannels: true}) || null;
-    } else {
-      setActiveTab(LIVE_CHART_TAB_ID);
     }
     if (!next || next.dataset_id !== datasetId) return;
     const known = new Set(next.channels.map(channel => channel.channel_id));
@@ -427,7 +436,7 @@ export function AnalysisWorkbench() {
       isDerived: (next.source as {type?: string} | undefined)?.type === "derived",
       toolId: useWorkspaceStore.getState().toolId,
     }));
-  }, [inspection, openDataset, setActiveTab, setInspector, setSelectedChannelIds]);
+  }, [inspection, openDataset, setInspector, setSelectedChannelIds]);
 
   useEffect(() => {
     const items = datasetsQuery.data || [];
@@ -471,14 +480,23 @@ export function AnalysisWorkbench() {
     if (!selectedResultId) return;
     const artifactId = artifactByResult[selectedResultId];
     if (!artifactId || presentedArtifactId.current === artifactId) return;
+    // On live tab: only auto-present a *new* result (no chart tab yet).
+    // Residual selectedResultId while browsing live must not steal the canvas.
+    if (activeChartTabId === LIVE_CHART_TAB_ID) {
+      const hasTab = useWorkspaceStore.getState().chartTabs.some(
+        tab => tab.kind === "result" && tab.resultId === selectedResultId,
+      );
+      if (hasTab) return;
+    }
     presentedArtifactId.current=null;
     setResultPanels([]);
     setActiveResult(null);
     setRawArtifact(null);
     void presentArtifact(artifactId,selectedResultId)
       .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
-  }, [selectedResultId, artifactByResult, presentArtifact, setMessage]);
+  }, [selectedResultId, artifactByResult, presentArtifact, setMessage, activeChartTabId]);
 
+  // Switching to the live tab clears live overlays only — chart tabs remain.
   useEffect(() => {
     if (activeChartTabId !== LIVE_CHART_TAB_ID) return;
     setResultPanels([]);
@@ -1152,7 +1170,7 @@ export function AnalysisWorkbench() {
         pending={boardVisible && board.dirty[board.selected]}
         result={displayed}
         inspection={resultDataset}
-        onOpenDerived={id => void openDataset(id)}
+        onOpenDerived={id => void openDataset(id, {focusLive: true})}
         rangeBounds={rangeBounds}
         onSelectFullRange={inspection ? () => applyFullRange(inspection, composite ? "analysis.statistics" : toolId) : undefined}
         onUseCurrentView={() => viewActionsRef.current?.useCurrentView()}

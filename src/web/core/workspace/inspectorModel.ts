@@ -1,15 +1,22 @@
 /**
- * Context Inspector selection model (PRD §3.12.7 / §7.12.6.6).
+ * Context-driven workbench model (PRD §3.12.7 / §7.12.6.6).
  *
- * Core rule — selection drives everything:
- *   what is selected → which pane opens
- *                    → which parameters appear
- *                    → which data characteristics / provenance appear
+ * Core principle (ServoBuddy UI):
+ *   选择驱动功能激活 → 功能驱动参数展示 → 分析结果驱动指标展示
+ *
+ * Three coordinated states — never collapse into one:
+ *   1. Selection  — which object is under inspection right now
+ *   2. Activation — which capabilities that selection unlocks
+ *   3. Display    — which charts / result tabs remain on the canvas
+ *
+ * Selection and activation must not wipe unrelated display
+ * (open chart tabs, prior AnalysisResult views stay until closed).
  *
  * Right = property inspector (参数 / 图形 / 来源).
- * Bottom Result Inspector = analysis outputs. Center = charts.
+ * Bottom = Result Inspector (指标 / 数据 / 消息).
+ * Center = Chart Workspace.
  *
- * Do not scatter ad-hoc pane switches in UI handlers; use resolve* helpers.
+ * Callers: use resolve* helpers — do not invent ad-hoc pane switches.
  */
 
 export type InspectorContext =
@@ -22,6 +29,9 @@ export type InspectorContext =
 export type InspectorPane = "params" | "chart" | "source";
 
 export type ChartLayoutTemplate = "single" | "stack" | "split" | "grid";
+
+/** What the bottom dock emphasizes for a selection (activation, not display wipe). */
+export type BottomEmphasis = "metrics" | "data" | "messages";
 
 export const INSPECTOR_PANES: ReadonlyArray<{id: InspectorPane; label: string}> = [
   {id: "params", label: "参数"},
@@ -37,15 +47,37 @@ export const LAYOUT_LABELS: Record<ChartLayoutTemplate, string> = {
 };
 
 /**
- * What the right inspector should emphasize for a selection.
- * - params: algorithm / quality configuration for the active tool
- * - chart: display attributes of the selected chart
- * - source: provenance, data traits, analysis-record lineage
+ * Activation map: selection → which inspector / dock surfaces light up.
+ * Does not describe canvas display — that is independent chart-tab state.
  */
+export interface WorkbenchActivation {
+  /** Right inspector default pane. */
+  inspectorPane: InspectorPane;
+  /** Bottom dock preferred tab. */
+  bottomTab: BottomEmphasis;
+  /** Short capability label for UI affordances. */
+  capability: string;
+}
+
+export function resolveActivation(context: InspectorContext): WorkbenchActivation {
+  switch (context) {
+    case "tool":
+      return {inspectorPane: "params", bottomTab: "metrics", capability: "工具参数与运行"};
+    case "chart":
+      return {inspectorPane: "chart", bottomTab: "metrics", capability: "图形属性"};
+    case "derived":
+      return {inspectorPane: "source", bottomTab: "data", capability: "处理参数与来源"};
+    case "result":
+      return {inspectorPane: "source", bottomTab: "metrics", capability: "结果追溯"};
+    case "data":
+    default:
+      return {inspectorPane: "source", bottomTab: "data", capability: "数据属性"};
+  }
+}
+
+/** @deprecated Prefer resolveActivation(context).inspectorPane */
 export function defaultInspectorPane(context: InspectorContext): InspectorPane {
-  if (context === "chart") return "chart";
-  if (context === "data" || context === "derived" || context === "result") return "source";
-  return "params";
+  return resolveActivation(context).inspectorPane;
 }
 
 /**
@@ -63,8 +95,9 @@ export function resolveResourceSelection(args: {
 }
 
 /**
- * Channel activation → selection context.
+ * Channel pick → selection context.
  * Same policy: derived → 来源; otherwise keep tool params when configuring.
+ * Must not force-clear chart tabs or result views.
  */
 export function resolveChannelSelection(args: {
   isDerived: boolean;

@@ -19,7 +19,7 @@ import {
   undoHistory,
 } from "./history";
 import {
-  defaultInspectorPane,
+  resolveActivation,
   type ChartLayoutTemplate,
   type InspectorContext,
   type InspectorPane,
@@ -29,10 +29,12 @@ export type {
   ChartLayoutTemplate,
   InspectorContext,
   InspectorPane,
+  WorkbenchActivation,
 } from "./inspectorModel";
 export {
   LAYOUT_LABELS,
   defaultInspectorPane,
+  resolveActivation,
   resolveChannelSelection,
   resolveResourceSelection,
 } from "./inspectorModel";
@@ -193,11 +195,16 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       spectralColumn: 2,
       message: "",
       history: {past: [], future: []},
-      setToolId: toolId => set({
-        toolId,
-        inspectorContext: "tool",
-        inspectorPane: "params",
-      }),
+      // Selection of a tool activates 参数 — does not clear chart tabs / results.
+      setToolId: toolId => {
+        const activation = resolveActivation("tool");
+        set({
+          toolId,
+          inspectorContext: "tool",
+          inspectorPane: activation.inspectorPane,
+          bottomTab: activation.bottomTab,
+        });
+      },
       setToolQuery: toolQuery => set({toolQuery}),
       setParameterDraft: parameterDraft => set(state => withHistory(state, {parameterDraft})),
       hydrateParameterDraft: parameterDraft => set({parameterDraft}),
@@ -205,10 +212,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         parameterDraft: {...state.parameterDraft, ...patch},
       })),
       setPresentationOverride: presentationOverride => set(state => withHistory(state, {presentationOverride})),
-      setInspectorContext: inspectorContext => set({
-        inspectorContext,
-        inspectorPane: defaultInspectorPane(inspectorContext),
-      }),
+      // Selection only updates inspection context + activation; display tabs stay.
+      setInspectorContext: inspectorContext => {
+        const activation = resolveActivation(inspectorContext);
+        set({
+          inspectorContext,
+          inspectorPane: activation.inspectorPane,
+          bottomTab: activation.bottomTab,
+        });
+      },
       setInspectorPane: inspectorPane => set({inspectorPane}),
       setLeftTab: leftTab => set({leftTab}),
       setBottomTab: bottomTab => set({bottomTab}),
@@ -219,44 +231,51 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setChartLayout: chartLayout => set(state => withHistory(state, {chartLayout})),
       openOrFocusChartTab: next => set(state => {
         const routed = openOrFocusChartTabPure(state.chartTabs, next);
+        const activation = resolveActivation("result");
         return {
           chartTabs: routed.tabs,
           activeChartTabId: routed.activeChartTabId,
           selectedResultId: next.resultId,
           inspectorContext: "result",
-          inspectorPane: "source",
-          bottomTab: "metrics",
+          inspectorPane: activation.inspectorPane,
+          bottomTab: activation.bottomTab,
         };
       }),
       setActiveChartTab: tabId => set(state => {
         const tab = state.chartTabs.find(item => item.id === tabId);
         if (!tab) return state;
         if (tab.kind === "live") {
+          const activation = resolveActivation("data");
           return {
             activeChartTabId: tabId,
-            selectedResultId: undefined,
+            // Keep selectedResultId so history stays reachable via its chart tab;
+            // live tab just changes selection/activation, not the stored result set.
             inspectorContext: "data",
-            inspectorPane: "source",
+            inspectorPane: activation.inspectorPane,
+            bottomTab: activation.bottomTab,
           };
         }
+        const activation = resolveActivation("result");
         return {
           activeChartTabId: tabId,
           selectedResultId: tab.resultId,
           inspectorContext: "result",
-          inspectorPane: "source",
-          bottomTab: "metrics",
+          inspectorPane: activation.inspectorPane,
+          bottomTab: activation.bottomTab,
         };
       }),
       closeChartTab: tabId => set(state => {
         const routed = closeChartTabPure(state.chartTabs, state.activeChartTabId, tabId);
         const active = routed.tabs.find(item => item.id === routed.activeChartTabId);
         const inspectorContext = active?.kind === "result" ? "result" as const : "data" as const;
+        const activation = resolveActivation(inspectorContext);
         return {
           chartTabs: routed.tabs,
           activeChartTabId: routed.activeChartTabId,
-          selectedResultId: active?.kind === "result" ? active.resultId : undefined,
+          selectedResultId: active?.kind === "result" ? active.resultId : state.selectedResultId,
           inspectorContext,
-          inspectorPane: defaultInspectorPane(inspectorContext),
+          inspectorPane: activation.inspectorPane,
+          bottomTab: activation.bottomTab,
         };
       }),
       toggleFavoriteTool: (toolId, catalogFavorite) => set(state => {
@@ -285,11 +304,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setSelectedResultId: selectedResultId => set(state => {
         if (state.selectedResultId === selectedResultId) return state;
         const inspectorContext = selectedResultId ? "result" as const : "tool" as const;
+        const activation = resolveActivation(inspectorContext);
         return {
           selectedResultId,
           inspectorContext,
-          inspectorPane: defaultInspectorPane(inspectorContext),
-          bottomTab: "metrics",
+          inspectorPane: activation.inspectorPane,
+          bottomTab: activation.bottomTab,
         };
       }),
       setAnalysisRange: analysisRange => set(state => withHistory(state, {analysisRange})),
