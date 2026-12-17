@@ -446,7 +446,7 @@ test("React workbench: chart tabs open on successive runs and close back to live
     await clickRunAndWait(page);
     const tabs = page.getByRole("tablist", {name: "分析页签"}).getByRole("tab");
     assert.ok(await tabs.count() >= 3); // live + statistics + fft
-    await page.getByRole("tab", {name: "实时波形"}).click();
+    await page.getByRole("tab", {name: "数据观察"}).click();
     assert.equal(await page.getByRole("button", {name: "仅计算指标"}).count(), 0);
     await page.getByLabel("分析摘要").waitFor();
     await page.getByLabel("分析页签").getByRole("button", {name: /关闭/}).first().click();

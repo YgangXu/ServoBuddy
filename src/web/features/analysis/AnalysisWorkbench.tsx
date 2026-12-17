@@ -12,10 +12,13 @@ import {ensureCatalogLoaded, getTool} from "@/core/tool-runtime/registry";
 import {defaultValues, validateClient} from "@/core/tool-runtime/schema";
 import {
   COLLAPSED_RAIL,
-  chartLayoutForMode,
-  composeWorkbenchPanels,
   resolvePresentation,
 } from "@/core/tool-runtime/presentation";
+import {
+  defaultGroupLayout,
+  panelsForActiveGroup,
+  resultGroupLabel,
+} from "@/core/workspace/analysisGroups";
 import {LIVE_CHART_TAB_ID} from "@/core/workspace/chartTabs";
 import {ChromeMoreMenu} from "./ChromeMoreMenu";
 import {LayoutSplitters} from "./LayoutSplitters";
@@ -463,7 +466,20 @@ export function AnalysisWorkbench() {
     if (requestedResult && useWorkspaceStore.getState().selectedResultId!==requestedResult) return;
     setResultPanels([]);
     const view = toResultView(raw);
-    if (["compare","transform"].includes(view.analysisType)) setChartLayout("stack");
+    const sources = (raw.sources as Array<{channel_name?: string; channel_id?: string}> | undefined) || [];
+    const channelNames = sources
+      .map(source => source.channel_name || source.channel_id || "")
+      .filter(Boolean);
+    const groupLayout = defaultGroupLayout(
+      view.analysisType,
+      String(view.parameters?.view || ""),
+    );
+    // Result group owns its layout — linked charts stack; observe stays on the live tab.
+    if (groupLayout === "linked-stack" || groupLayout === "process-stack") {
+      setChartLayout("stack");
+    } else {
+      setChartLayout("single");
+    }
     presentedArtifactId.current = artifactId;
     setRawArtifact(raw);
     setActiveResult(view);
@@ -471,10 +487,14 @@ export function AnalysisWorkbench() {
     if (view.analysisResultId) {
       openOrFocusChartTab({
         resultId: view.analysisResultId,
-        label: resultNames[view.analysisType] || view.analysisType,
+        label: resultGroupLabel({
+          analysisType: view.analysisType,
+          channelNames,
+          view: String(view.parameters?.view || ""),
+        }),
       });
     }
-  }, [openOrFocusChartTab,setChartLayout]);
+  }, [openOrFocusChartTab, setChartLayout]);
 
   useEffect(() => {
     if (!selectedResultId) return;
@@ -850,9 +870,10 @@ export function AnalysisWorkbench() {
   }, [boardVisible, setChartLayout]);
 
   const panels = useMemo(() => {
-    const timePanels: PanelSpec[] = [];
+    // Layer 1 — 数据观察: multi-channel overlay only (never dump analysis charts here).
+    const observePanels: PanelSpec[] = [];
     if (parentPreview) {
-      timePanels.push({
+      observePanels.push({
         id: "parent",
         kind: "waveform",
         title: parentPreview.title,
@@ -861,41 +882,75 @@ export function AnalysisWorkbench() {
       });
     }
     if (timeFrame && timeSeries.length) {
-      timePanels.push({
+      observePanels.push({
         id: "time",
         kind: "waveform",
-        title: parentPreview ? "派生 · 当前数据集" : (
-          timeSeries.length > 0
-            ? `时域 · ${timeSeries.map(item => item.name).join(" + ")}`
-            : "时域"
-        ),
+        title: parentPreview
+          ? "派生 · 当前数据集"
+          : `时域 · ${timeSeries.map(item => item.name).join(" + ")}`,
         frame: timeFrame,
         series: timeSeries,
       });
     }
-    const preview = rawArtifact && !live ? previewPanel(rawArtifact) : undefined;
-    if (preview && rawArtifact) {
-      timePanels.splice(0,timePanels.length,preview);
-      const second=previewPanel(rawArtifact,1);
-      if (second && activeResult?.analysisType!=="response" && activeResult?.analysisType!=="scatter") {
-        timePanels.push(second);
+
+    // Layer 3 — process previews belong to the result group (transform/compare), not live.
+    const processPanels: PanelSpec[] = [];
+    if (!live && rawArtifact) {
+      const preview = previewPanel(rawArtifact);
+      if (preview) processPanels.push(preview);
+      const second = previewPanel(rawArtifact, 1);
+      if (
+        second
+        && activeResult?.analysisType !== "response"
+        && activeResult?.analysisType !== "scatter"
+      ) {
+        processPanels.push(second);
       }
     }
-    if (!live && ["response","scatter"].includes(activeResult?.analysisType || "")) return resultPanels;
-    const resultsForTab = activeChartTabId === LIVE_CHART_TAB_ID ? [] : resultPanels;
-    if (activeResult?.analysisType==="compare" && timePanels.length===2) {
-      if (presentation==="overlay" && timePanels[0].kind==="waveform" && timePanels[1].kind==="waveform") {
-        const [a,b]=timePanels;
-        const offset=(a.frame?.first_sample_index || 0)-(b.frame?.first_sample_index || 0);
-        return [{...a,title:"对比 · "+a.title+" / "+b.title,series:[...a.series,
-          ...b.series.map(line=>({...line,points:line.points.map(p=>({...p,sample_index:p.sample_index+offset}))}))]}];
-      }
-      return [...timePanels,...resultPanels];
+
+    if (
+      !live
+      && activeResult?.analysisType === "compare"
+      && processPanels.length === 2
+      && presentation === "overlay"
+      && processPanels[0].kind === "waveform"
+      && processPanels[1].kind === "waveform"
+    ) {
+      const [a, b] = processPanels;
+      const offset = (a.frame?.first_sample_index || 0) - (b.frame?.first_sample_index || 0);
+      return [{
+        ...a,
+        title: `对比 · ${a.title} / ${b.title}`,
+        series: [
+          ...a.series,
+          ...b.series.map(line => ({
+            ...line,
+            points: line.points.map(point => ({
+              ...point,
+              sample_index: point.sample_index + offset,
+            })),
+          })),
+        ],
+      }];
     }
-    const modeForTab = live ? "metrics" : resultPanels.length && presentation==="metrics"
-      && activeResult?.analysisType!==tool?.backendTool ? "focus" : presentation;
-    return composeWorkbenchPanels(modeForTab, timePanels, resultsForTab);
-  }, [activeChartTabId, parentPreview, presentation, resultPanels, timeFrame, timeSeries, rawArtifact,live,activeResult,tool]);
+
+    return panelsForActiveGroup({
+      kind: live ? "live" : "result",
+      observePanels,
+      resultPanels,
+      processPanels,
+      analysisType: activeResult?.analysisType,
+    });
+  }, [
+    activeResult,
+    live,
+    parentPreview,
+    presentation,
+    resultPanels,
+    rawArtifact,
+    timeFrame,
+    timeSeries,
+  ]);
 
   const boardPanels = useMemo<PanelSpec[]>(()=>{
     if (!boardVisible || !timeFrame || !timeSeries.length) return board.panels;

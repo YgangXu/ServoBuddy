@@ -412,6 +412,7 @@ test("workspace history supports undo and redo of view snapshots", () => {
 test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
   const source = readFileSync(path.join(root, "src/web/core/workspace/chartTabs.ts"), "utf8");
   assert.match(source, /LIVE_CHART_TAB_ID/);
+  assert.match(source, /数据观察/);
   assert.match(source, /openOrFocusChartTab/);
   assert.match(source, /closeChartTab/);
   assert.match(source, /resultId === next\.resultId/);
@@ -427,11 +428,11 @@ test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
     if (tabId === "live") return {tabs, activeChartTabId: active};
     const next = tabs.filter(t => t.id !== tabId);
     return {
-      tabs: next.length ? next : [{id: "live", kind: "live", label: "实时波形"}],
+      tabs: next.length ? next : [{id: "live", kind: "live", label: "数据观察"}],
       activeChartTabId: active === tabId ? "live" : active,
     };
   }
-  const live = [{id: "live", kind: "live", label: "实时波形"}];
+  const live = [{id: "live", kind: "live", label: "数据观察"}];
   const first = openOrFocus(live, {resultId: "r1", label: "fft"});
   const again = openOrFocus(first.tabs, {resultId: "r1", label: "fft"});
   assert.equal(again.tabs.length, 2);
@@ -439,6 +440,71 @@ test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
   const closed = closeTab(again.tabs, again.activeChartTabId, again.activeChartTabId);
   assert.equal(closed.tabs.some(t => t.id === "live"), true);
   assert.equal(closeTab(closed.tabs, "live", "live").tabs.length, closed.tabs.length);
+});
+
+test("Analysis result groups keep observe and analysis canvases separate", () => {
+  const source = readFileSync(
+    path.join(root, "src/web/core/workspace/analysisGroups.ts"),
+    "utf8",
+  );
+  const workbench = readFileSync(
+    path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
+    "utf8",
+  );
+  assert.match(source, /export function panelsForActiveGroup/);
+  assert.match(source, /export function defaultGroupLayout/);
+  assert.match(source, /export function resultGroupLabel/);
+  assert.match(source, /linked-stack/);
+  assert.match(workbench, /panelsForActiveGroup/);
+  assert.match(workbench, /resultGroupLabel/);
+  assert.doesNotMatch(workbench, /composeWorkbenchPanels/);
+
+  function panelsForActiveGroup({kind, observePanels, resultPanels, processPanels = [], analysisType}) {
+    if (kind === "live") return observePanels;
+    const process = ["transform", "compare"].includes(analysisType || "") ? processPanels : [];
+    if (process.length && resultPanels.length) return [...process, ...resultPanels];
+    if (resultPanels.length) return resultPanels;
+    return process;
+  }
+  function defaultGroupLayout(analysisType, view) {
+    if (analysisType === "response") return view === "nyquist" ? "single" : "linked-stack";
+    if (analysisType === "fft") return "linked-stack";
+    return "single";
+  }
+  function resultGroupLabel({analysisType, channelNames = [], view}) {
+    if (analysisType === "response" && view !== "nyquist" && channelNames.length >= 2) {
+      return `Bode · ${channelNames[0]}→${channelNames[1]}`;
+    }
+    if (analysisType === "fft" && channelNames[0]) return `FFT · ${channelNames[0]}`;
+    return analysisType;
+  }
+  assert.deepEqual(
+    panelsForActiveGroup({
+      kind: "live",
+      observePanels: ["time"],
+      resultPanels: ["fft"],
+    }),
+    ["time"],
+  );
+  assert.deepEqual(
+    panelsForActiveGroup({
+      kind: "result",
+      observePanels: ["time"],
+      resultPanels: ["mag", "phase"],
+      analysisType: "fft",
+    }),
+    ["mag", "phase"],
+  );
+  assert.equal(defaultGroupLayout("response"), "linked-stack");
+  assert.equal(defaultGroupLayout("fft"), "linked-stack");
+  assert.equal(
+    resultGroupLabel({analysisType: "fft", channelNames: ["current_A"]}),
+    "FFT · current_A",
+  );
+  assert.equal(
+    resultGroupLabel({analysisType: "response", channelNames: ["cmd", "speed"]}),
+    "Bode · cmd→speed",
+  );
 });
 
 test("React workbench entry and package scripts exist", () => {

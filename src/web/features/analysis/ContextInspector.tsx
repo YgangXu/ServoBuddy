@@ -135,6 +135,7 @@ export function ContextInspector({
             datasets={datasets}
             inspection={inspection}
             channelNames={channelNames}
+            channelIds={selectedChannelIds}
           />
         ) : null}
         {pane === "chart" ? <ChartPane tool={tool} result={result} /> : null}

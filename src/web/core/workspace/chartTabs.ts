@@ -1,4 +1,10 @@
-/** Pure Chart Workspace tab helpers (V1.14 Q23 — do not auto-flood the canvas). */
+/**
+ * Chart Workspace tabs = workspace views.
+ *   live   → 数据观察 (raw multi-channel overlay)
+ *   result → one Analysis Result Group (linked charts of a single task)
+ *
+ * V1.14 Q23 — do not auto-flood the canvas with every run.
+ */
 
 export const LIVE_CHART_TAB_ID = "live";
 
@@ -6,11 +12,11 @@ export type ChartTab = {
   id: string;
   kind: "live" | "result";
   label: string;
-  /** AnalysisResult id when kind === "result". */
+  /** AnalysisResult id when kind === "result" (the result group identity). */
   resultId?: string;
 };
 
-export function createLiveChartTab(label = "实时波形"): ChartTab {
+export function createLiveChartTab(label = "数据观察"): ChartTab {
   return {id: LIVE_CHART_TAB_ID, kind: "live", label};
 }
 

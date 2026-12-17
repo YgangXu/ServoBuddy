@@ -4,6 +4,7 @@ import {ParameterForm, schemaHasAdvanced} from "@/core/tool-runtime/ParameterFor
 import type {ToolDefinition} from "@/core/tool-runtime/registry";
 import {validateClient} from "@/core/tool-runtime/schema";
 import {inspectDataset, type DatasetInspection, type DatasetSummary} from "@/services/api/datasets";
+import {rolesForTool} from "@/core/workspace/analysisGroups";
 import {QUALITY_POLICIES, useWorkspaceStore} from "@/core/workspace/store";
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
   datasets?: DatasetSummary[];
   inspection?: DatasetInspection | null;
   channelNames: string[];
+  channelIds?: string[];
 }
 
 function toolHint(tool: ToolDefinition): string {
@@ -24,8 +26,24 @@ function toolHint(tool: ToolDefinition): string {
   return "左侧选通道，底部调样本范围。";
 }
 
+const ROLE_LABEL: Record<string, string> = {
+  input: "输入",
+  output: "输出",
+  x: "X",
+  y: "Y",
+  primary: "主通道",
+  secondary: "对照",
+  observe: "观察",
+};
+
 /** 参数：schema-driven config for the active tool only — never stack every tool. */
-export function ParamsPane({tool, datasets = [], inspection, channelNames}: Props) {
+export function ParamsPane({
+  tool,
+  datasets = [],
+  inspection,
+  channelNames,
+  channelIds = [],
+}: Props) {
   const draft = useWorkspaceStore(state => state.parameterDraft);
   const setParameterDraft = useWorkspaceStore(state => state.setParameterDraft);
   const qualityPolicyMode = useWorkspaceStore(state => state.qualityPolicyMode);
@@ -90,19 +108,34 @@ export function ParamsPane({tool, datasets = [], inspection, channelNames}: Prop
     return <p className="muted">请先在上方选择分析工具，这里会显示该工具的参数。</p>;
   }
 
+  const roles = rolesForTool(
+    tool.backendTool || tool.operation,
+    channelIds.map((channelId, index) => ({
+      channelId,
+      channelName: channelNames[index],
+    })),
+  );
+
   return (
     <>
       <p className="muted">{toolHint(tool)}</p>
       <section>
-        <h3>算法参数</h3>
-        {channelNames.length ? (
-          <p className="inspector-io muted">
-            输入：{channelNames.join(" + ")}
-            {channelNames.length >= 2 ? "（多通道）" : ""}
-          </p>
+        <h3>当前分析输入</h3>
+        {roles.length ? (
+          <dl className="inspector-facts" aria-label="分析输入角色">
+            {roles.map(role => (
+              <div key={`${role.role}-${role.channelId}`}>
+                <dt>{ROLE_LABEL[role.role] || role.role}</dt>
+                <dd>{role.channelName || role.channelId}</dd>
+              </div>
+            ))}
+          </dl>
         ) : (
-          <p className="muted">尚未选择通道 — 请在左侧点击信号。</p>
+          <p className="muted">尚未选择通道 — 请在左侧点击信号（与图表显隐分开：这里配置分析输入）。</p>
         )}
+      </section>
+      <section>
+        <h3>算法参数</h3>
         <ParameterForm
           choices={compareChoices}
           schema={tool.parametersSchema}
