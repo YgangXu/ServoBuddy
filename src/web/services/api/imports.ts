@@ -35,17 +35,20 @@ export interface ImportMapping {
   /** column = use time column; declared_rate = synthesize uniform axis from sample_rate_hz */
   time_axis_mode?: "column" | "declared_rate";
   sample_rate_hz?: number;
+  /** When column time fails, rebuild from median Δt (explicit rate stored in snapshot). */
+  auto_declared_rate?: boolean;
   [key: string]: unknown;
 }
 
 export interface ImportValidateReport {
   sample_count: number;
   ok_for_dataset: boolean;
-  timebase?: {kind?: string; period_ns?: number; reason?: string};
+  timebase?: {kind?: string; period_ns?: number; reason?: string; source?: string};
   channel_warnings?: Record<string, string[]>;
   quality_counts?: Record<string, Record<string, number>>;
   import_asset?: {reason?: string};
   suggested_sample_rate_hz?: number;
+  mapping_override?: Partial<ImportMapping>;
 }
 
 function safeFilename(name: string): string {

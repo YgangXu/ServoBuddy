@@ -39,9 +39,11 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
   const [mappingBase, setMappingBase] = useState<ImportMapping | null>(null);
   const [timeColumn, setTimeColumn] = useState(0);
   const [timeUnit, setTimeUnit] = useState("s");
-  const [useDeclaredRate, setUseDeclaredRate] = useState(false);
-  const [sampleRateHz, setSampleRateHz] = useState("1000");
+  /** When true (default), uneven time columns rebuild from suggested Hz. */
+  const [autoDeclaredRate, setAutoDeclaredRate] = useState(true);
+  const [sampleRateHz, setSampleRateHz] = useState("");
   const [suggestedRateHz, setSuggestedRateHz] = useState<number | null>(null);
+  const [forceStrictColumn, setForceStrictColumn] = useState(false);
   const [channels, setChannels] = useState<ChannelDraft[]>([]);
   const [previewRows, setPreviewRows] = useState<unknown[][]>([]);
   const [report, setReport] = useState("");
@@ -82,15 +84,20 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
       time_unit: timeUnit,
       channels: selected,
     };
-    if (useDeclaredRate) {
-      const rate = Number(sampleRateHz);
-      if (!Number.isFinite(rate) || rate <= 0) {
-        throw new Error("请填写有效的采样率 (Hz)");
-      }
-      mapping.time_axis_mode = "declared_rate";
-      mapping.sample_rate_hz = rate;
-    } else {
+    const explicitRate = Number(sampleRateHz);
+    const hasExplicitRate = sampleRateHz.trim() !== "" && Number.isFinite(explicitRate) && explicitRate > 0;
+    if (forceStrictColumn) {
       mapping.time_axis_mode = "column";
+      mapping.auto_declared_rate = false;
+      delete mapping.sample_rate_hz;
+    } else if (hasExplicitRate) {
+      mapping.time_axis_mode = "declared_rate";
+      mapping.sample_rate_hz = explicitRate;
+      mapping.auto_declared_rate = false;
+    } else {
+      // Default: try the time column; if uneven, backend rebuilds from median Δt.
+      mapping.time_axis_mode = "column";
+      mapping.auto_declared_rate = autoDeclaredRate;
       delete mapping.sample_rate_hz;
     }
     return mapping;
@@ -109,65 +116,29 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
     }
   };
 
-  const uploadAndProbe = () => run(async () => {
-    if (!projectId) throw new Error("未找到项目");
-    if (!file) throw new Error("请先选择文件");
-    const registered = await registerImportSource(projectId, file);
-    const probed = await probeImportSource(projectId, registered.source_id);
-    const preview = await previewImportSource(projectId, registered.source_id);
-    const columns = probed.probe.suggested_columns || [];
-    setSource(registered);
-    setProbe(probed.probe);
-    setMappingBase(preview.mapping);
-    setTimeColumn(Number(preview.mapping.time_column));
-    setTimeUnit(String(preview.mapping.time_unit || "s"));
-    setUseDeclaredRate(false);
-    setSuggestedRateHz(null);
-    setSampleRateHz("1000");
-    setChannels(columns.map(column => {
-      const mapped = preview.mapping.channels.find(item => item.column === column.index);
-      return {
-        column: column.index,
-        name: mapped?.name || column.name,
-        unit: mapped?.unit || "1",
-        include: Boolean(mapped),
-      };
-    }));
-    setPreviewRows(preview.preview_rows || []);
-    setReport("请确认时间列、通道名称与单位，然后点击“预览与校验”。");
-    setValidated(null);
-    setOkForDataset(false);
-  });
-
-  const validateWith = async (forceDeclaredRate?: {rateHz: number}) => {
-    if (!projectId || !source) throw new Error("请先上传并探测文件");
-    if (forceDeclaredRate) {
-      setUseDeclaredRate(true);
-      setSampleRateHz(String(forceDeclaredRate.rateHz));
-    }
-    const mapping = buildMapping();
-    if (forceDeclaredRate) {
-      mapping.time_axis_mode = "declared_rate";
-      mapping.sample_rate_hz = forceDeclaredRate.rateHz;
-    }
-    const mapped = await mapImportSource(projectId, source.source_id, mapping);
-    setPreviewRows(mapped.preview_rows || []);
-    const result: ImportValidateReport = await validateImportSource(
-      projectId,
-      source.source_id,
-      mapping,
-    );
+  const applyValidateResult = (
+    mapping: ImportMapping,
+    result: ImportValidateReport,
+  ): ImportMapping => {
+    const override = result.mapping_override;
+    const effective: ImportMapping = override
+      ? {...mapping, ...override, auto_declared_rate: false}
+      : mapping;
     setOkForDataset(Boolean(result.ok_for_dataset));
-    setValidated(result.ok_for_dataset ? mapping : null);
-    const timebase = result.timebase || {};
+    setValidated(result.ok_for_dataset ? effective : null);
     const suggested = typeof result.suggested_sample_rate_hz === "number"
       && result.suggested_sample_rate_hz > 0
       ? Math.round(result.suggested_sample_rate_hz * 1000) / 1000
-      : null;
+      : (typeof override?.sample_rate_hz === "number" ? override.sample_rate_hz : null);
     if (suggested != null) {
       setSuggestedRateHz(suggested);
-      if (!useDeclaredRate && !forceDeclaredRate) setSampleRateHz(String(suggested));
+      if (!sampleRateHz.trim()) setSampleRateHz(String(suggested));
     }
+    if (override?.time_axis_mode === "declared_rate") {
+      setAutoDeclaredRate(true);
+      setForceStrictColumn(false);
+    }
+    const timebase = result.timebase || {};
     const warnings = Object.entries(result.channel_warnings || {})
       .flatMap(([name, list]) => list.map(item => `${name}: ${item}`));
     const qualityText = Object.entries(result.quality_counts || {}).map(([name, counts]) =>
@@ -178,38 +149,92 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
       : reason === "spacing_exceeds_tolerance"
         ? "时间间隔不均匀（仪器导出常见）"
         : reason;
-    // First failure with a suggested rate: auto-arm declared-rate and re-validate once.
-    if (!result.ok_for_dataset && suggested != null && !useDeclaredRate && !forceDeclaredRate) {
-      setUseDeclaredRate(true);
-      setSampleRateHz(String(suggested));
-      setReport(
-        `${result.sample_count} 行 · ${reasonHint}。已自动勾选声明采样率 ${suggested} Hz，正在重新校验…`,
-      );
-      await validateWith({rateHz: suggested});
-      return;
-    }
+    const rebuilt = timebase.source === "declared_rate" || Boolean(override);
     setReport([
       `${result.sample_count} 行 · 时间轴 ${timebase.kind || ""}`
         + `${timebase.period_ns ? ` · 周期 ${timebase.period_ns} ns` : ""}`,
       result.ok_for_dataset
-        ? (mapping.time_axis_mode === "declared_rate"
-          ? `可导入为数据集（已按声明采样率 ${mapping.sample_rate_hz} Hz 重建均匀时间轴）`
+        ? (rebuilt
+          ? `可导入为数据集（已按 ${effective.sample_rate_hz ?? suggested ?? "?"} Hz 重建均匀时间轴）`
           : "可导入为数据集")
-        : `不能生成数据集：${reasonHint}。请勾选“按声明采样率重建均匀时间轴”，确认采样率后再次点预览与校验。`,
+        : `不能生成数据集：${reasonHint}。可填写采样率 Hz 后再次校验，或取消“仅用时间列（严格）”。`,
       ...qualityText,
       ...warnings,
     ].join(" · "));
+    return effective;
   };
 
+  const validateMapping = async (mapping: ImportMapping) => {
+    if (!projectId || !source) throw new Error("请先上传并探测文件");
+    const mapped = await mapImportSource(projectId, source.source_id, mapping);
+    setPreviewRows(mapped.preview_rows || []);
+    const result = await validateImportSource(projectId, source.source_id, mapping);
+    return applyValidateResult(mapping, result);
+  };
+
+  const uploadAndProbe = () => run(async () => {
+    if (!projectId) throw new Error("未找到项目");
+    if (!file) throw new Error("请先选择文件");
+    const registered = await registerImportSource(projectId, file);
+    const probed = await probeImportSource(projectId, registered.source_id);
+    const preview = await previewImportSource(projectId, registered.source_id);
+    setSource(registered);
+    setProbe(probed.probe);
+    setMappingBase(preview.mapping);
+    setTimeColumn(Number(preview.mapping.time_column));
+    setTimeUnit(String(preview.mapping.time_unit || "s"));
+    setAutoDeclaredRate(true);
+    setForceStrictColumn(false);
+    setSuggestedRateHz(null);
+    setSampleRateHz("");
+    const columns = probed.probe.suggested_columns || [];
+    setChannels(columns.map(column => {
+      const mapped = preview.mapping.channels.find(item => item.column === column.index);
+      return {
+        column: column.index,
+        name: mapped?.name || column.name,
+        unit: mapped?.unit || "1",
+        include: Boolean(mapped),
+      };
+    }));
+    setPreviewRows(preview.preview_rows || []);
+    setValidated(null);
+    setOkForDataset(false);
+    setReport("正在自动校验时间轴…");
+    // Auto-validate so instrument CSVs land on a green “可导入” without extra clicks.
+    const mapping: ImportMapping = {
+      ...preview.mapping,
+      time_column: Number(preview.mapping.time_column),
+      time_unit: String(preview.mapping.time_unit || "s"),
+      time_axis_mode: "column",
+      auto_declared_rate: true,
+      channels: (preview.mapping.channels || []).map(channel => ({
+        column: channel.column,
+        name: String(channel.name || "").trim(),
+        unit: String(channel.unit || "1").trim() || "1",
+        source_unit: String(channel.source_unit || channel.unit || "1").trim() || "1",
+      })),
+    };
+    delete mapping.sample_rate_hz;
+    setSource(registered);
+    await validateMapping(mapping);
+  });
+
   const validate = () => run(async () => {
-    await validateWith();
+    await validateMapping(buildMapping());
   });
 
   const commit = () => run(async () => {
-    if (!projectId || !source || !validated || !okForDataset) {
-      throw new Error("请先通过预览与校验（时间轴须可用）");
+    if (!projectId || !source) throw new Error("请先上传并探测文件");
+    // Re-validate so auto_declared_rate / typed Hz apply even if the user skipped
+    // “预览与校验”, then commit the effective mapping (with declared rate if rebuilt).
+    const draft = validated && okForDataset ? validated : buildMapping();
+    const check = await validateImportSource(projectId, source.source_id, draft);
+    const effective = applyValidateResult(draft, check);
+    if (!check.ok_for_dataset) {
+      throw new Error("时间轴仍不可用，无法生成数据集。请填写采样率后重试。");
     }
-    const task = await commitImportSource(projectId, source.source_id, validated);
+    const task = await commitImportSource(projectId, source.source_id, effective);
     const outcome = await readArtifactContent(String(task.artifact_id || ""));
     if (!outcome.dataset_id) {
       setReport("已保存为导入资产（时间轴不兼容，未生成可分析数据集）。");
@@ -228,7 +253,7 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
       <div className="import-modal-panel">
         <header className="import-modal-head">
           <h2 id="import-title">导入数据</h2>
-          <button type="button" onClick={onClose}>关闭</button>
+          <button type="button" className="ghost" onClick={onClose} aria-label="关闭">×</button>
         </header>
 
         <section className="import-step">
@@ -238,12 +263,12 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
               type="file"
               accept=".csv,.txt,.tsv,.xlsx"
               onChange={event => {
-                const next = event.target.files?.[0] || null;
-                setFile(next);
+                setFile(event.target.files?.[0] || null);
                 setSource(null);
                 setProbe(null);
-                setValidated(null);
+                setMappingBase(null);
                 setReport("");
+                resetCommit();
               }}
             />
           </label>
@@ -286,33 +311,34 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
                 <option value="ns">纳秒 ns</option>
               </select>
             </label>
-            <label className="field import-rate-toggle">
+            <label className="field">
+              <span>采样率 Hz{suggestedRateHz ? `（建议 ${suggestedRateHz}）` : "（时间列不齐时用于重建）"}</span>
               <input
-                type="checkbox"
-                checked={useDeclaredRate}
+                type="number"
+                min={0}
+                step="any"
+                value={sampleRateHz}
+                placeholder={suggestedRateHz ? String(suggestedRateHz) : "自动从时间列推算"}
+                aria-label="采样率 Hz"
                 onChange={event => {
-                  setUseDeclaredRate(event.target.checked);
+                  setSampleRateHz(event.target.value);
                   resetCommit();
                 }}
               />
-              <span>按声明采样率重建均匀时间轴（时间列不齐/有重复时用）</span>
             </label>
-            {useDeclaredRate ? (
-              <label className="field">
-                <span>采样率 Hz{suggestedRateHz ? `（建议 ${suggestedRateHz}）` : ""}</span>
-                <input
-                  type="number"
-                  min={0}
-                  step="any"
-                  value={sampleRateHz}
-                  aria-label="采样率 Hz"
-                  onChange={event => {
-                    setSampleRateHz(event.target.value);
-                    resetCommit();
-                  }}
-                />
-              </label>
-            ) : null}
+            <label className="field import-rate-toggle">
+              <input
+                type="checkbox"
+                checked={forceStrictColumn}
+                onChange={event => {
+                  setForceStrictColumn(event.target.checked);
+                  if (event.target.checked) setAutoDeclaredRate(false);
+                  else setAutoDeclaredRate(true);
+                  resetCommit();
+                }}
+              />
+              <span>仅用时间列（严格，不自动重建）</span>
+            </label>
             <div className="import-channels">
               {channels.map((channel, index) => (
                 <div className="import-channel" key={channel.column}>
@@ -357,22 +383,11 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
               <button
                 type="button"
                 className="primary"
-                disabled={busy || !validated || !okForDataset}
+                disabled={busy || !source}
                 onClick={commit}
               >
                 提交导入
               </button>
-              {suggestedRateHz && !okForDataset ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => run(async () => {
-                    await validateWith({rateHz: suggestedRateHz});
-                  })}
-                >
-                  按 {suggestedRateHz} Hz 重建并校验
-                </button>
-              ) : null}
             </div>
             {report ? <div className="import-report">{report}</div> : null}
             <div className="import-preview">

@@ -171,6 +171,10 @@ class ImportService:
             },
             "ok_for_dataset": normalized["ok"],
         }
+        override = normalized.get("mapping_override")
+        if override:
+            report["mapping_override"] = override
+            report["suggested_sample_rate_hz"] = override.get("sample_rate_hz")
         if not normalized["ok"]:
             report["import_asset"] = {
                 "status": "profile_incompatible",
@@ -186,6 +190,12 @@ class ImportService:
         if self.tasks is None:
             raise AppError(500, "IMPORT_TASK_UNAVAILABLE", "internal", "Task engine is not configured")
         report = self.validate(source_id, mapping)
+        # Persist the rate rebuild that made the Dataset valid (idempotent snapshot).
+        effective_mapping = dict(mapping)
+        override = report.get("mapping_override")
+        if override:
+            effective_mapping.update(override)
+            effective_mapping.pop("auto_declared_rate", None)
         source = self._source(source_id)
         probe = self._probe_json(source_id)
         snapshot = {
@@ -193,7 +203,7 @@ class ImportService:
             "content_sha256": source["content_sha256"],
             "filename": source["filename"],
             "relative_path": source["relative_path"],
-            "mapping": mapping,
+            "mapping": effective_mapping,
             "adapter_name": probe["adapter_name"],
             "adapter_version": probe["adapter_version"],
             "validation": {
@@ -202,7 +212,7 @@ class ImportService:
                 "ok_for_dataset": report["ok_for_dataset"],
             },
         }
-        request = {"source_id": source_id, "mapping": mapping}
+        request = {"source_id": source_id, "mapping": effective_mapping}
         acceptance = self.tasks.create(
             task_type="dataset.import",
             snapshot=snapshot,
@@ -216,7 +226,7 @@ class ImportService:
                 """INSERT INTO import_jobs
                    (job_id, source_id, status, mapping_json, report_json, dataset_id, task_id, created_at)
                    VALUES (?, ?, ?, ?, ?, NULL, ?, ?)""",
-                (str(uuid4()), source_id, "queued", json.dumps(mapping), json.dumps(report),
+                (str(uuid4()), source_id, "queued", json.dumps(effective_mapping), json.dumps(report),
                  acceptance["task_id"], utc_now()),
             )
         return acceptance

@@ -325,6 +325,11 @@ class A0ImportTests(unittest.TestCase):
         self.assertTrue(report["ok_for_dataset"], report["timebase"])
         self.assertEqual(report["timebase"]["source"], "declared_rate")
 
+        auto = self.imports.validate(source["source_id"], {**mapping, "auto_declared_rate": True})
+        self.assertTrue(auto["ok_for_dataset"], auto["timebase"])
+        self.assertEqual(auto["mapping_override"]["time_axis_mode"], "declared_rate")
+        self.assertAlmostEqual(auto["mapping_override"]["sample_rate_hz"], 1000.0)
+
     def test_user_files_81307_csv_and_81306_txt_import_with_declared_rate(self):
         uploads = Path("/home/ubuntu/.cursor/projects/agent-repos-ServoBuddy/uploads")
         csv_path = uploads / "81307_9130.csv"
@@ -337,7 +342,7 @@ class A0ImportTests(unittest.TestCase):
         )
         csv_map = {
             "header_row": 0, "data_start_row": 1, "time_column": 0, "time_unit": "s",
-            "time_mode": "relative", "time_axis_mode": "declared_rate", "sample_rate_hz": 1000,
+            "time_mode": "relative", "auto_declared_rate": True,
             "channels": [
                 {"column": 1, "name": "I1", "unit": "1"},
                 {"column": 2, "name": "I2", "unit": "1"},
@@ -348,6 +353,16 @@ class A0ImportTests(unittest.TestCase):
         csv_report = self.imports.validate(csv_source["source_id"], csv_map)
         self.assertTrue(csv_report["ok_for_dataset"], csv_report["timebase"])
         self.assertEqual(csv_report["sample_count"], 43128)
+        self.assertEqual(csv_report["mapping_override"]["sample_rate_hz"], 1000.0)
+
+        # End-to-end commit must materialize a Dataset (not asset_only).
+        self.jobs.start()
+        accepted = self.imports.commit(csv_source["source_id"], csv_map, "import-81307-auto")
+        finished = self.wait(accepted["task_id"])
+        self.assertEqual(finished["status"], "succeeded")
+        content, _ = self.jobs.read_content(finished["artifact_id"])
+        outcome = json.loads(content)
+        self.assertIsNotNone(outcome.get("dataset_id"), outcome)
 
         txt_source = self.imports.register_source(
             filename="81306.txt", content=txt_path.read_bytes(),

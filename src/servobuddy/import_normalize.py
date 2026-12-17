@@ -270,27 +270,56 @@ def build_channel_samples(table_rows, mapping) -> dict:
         }
 
     if any(t is None for t in times):
-        return {
+        column_result = {
             "ok": False,
             "profile_compatible": False,
             "timebase": {"kind": "invalid", "reason": "missing_or_decode_time", "uniform": False},
             "times_ns": times,
             "channels": channel_series,
         }
+    else:
+        # Shift relative times so first sample is t0_ns=0 for import_relative default.
+        t0 = times[0]
+        shifted = [t - t0 for t in times]
+        timebase = evaluate_timebase(shifted)
+        column_result = {
+            "ok": timebase["uniform"],
+            "profile_compatible": timebase["uniform"],
+            "timebase": timebase,
+            "times_ns": shifted,
+            "channels": channel_series,
+            "clock_domain": "import_relative",
+            "t0_ns": 0,
+        }
 
-    # Shift relative times so first sample is t0_ns=0 for import_relative default.
-    t0 = times[0]
-    shifted = [t - t0 for t in times]
-    timebase = evaluate_timebase(shifted)
-    return {
-        "ok": timebase["uniform"],
-        "profile_compatible": timebase["uniform"],
-        "timebase": timebase,
-        "times_ns": shifted,
-        "channels": channel_series,
-        "clock_domain": "import_relative",
-        "t0_ns": 0,
-    }
+    # Wizard / API opt-in: when the time column is uneven but yields a median Δt,
+    # rebuild a uniform axis from that rate (still an explicit sample_rate_hz in the
+    # mapping snapshot — not a row-count guess; §7.11.1.3).
+    if (
+        not column_result["ok"]
+        and mapping.get("auto_declared_rate")
+        and axis_mode == "column"
+    ):
+        suggested = column_result["timebase"].get("suggested_sample_rate_hz")
+        if suggested:
+            synthesized = declared_rate_timebase(len(times), suggested)
+            timebase = {key: value for key, value in synthesized.items() if key != "times_ns"}
+            timebase["rebuilt_from"] = column_result["timebase"].get("reason")
+            return {
+                "ok": True,
+                "profile_compatible": True,
+                "timebase": timebase,
+                "times_ns": synthesized["times_ns"],
+                "channels": channel_series,
+                "clock_domain": "import_relative",
+                "t0_ns": 0,
+                "mapping_override": {
+                    "time_axis_mode": "declared_rate",
+                    "sample_rate_hz": float(suggested),
+                },
+            }
+
+    return column_result
 
 
 def channel_defs_from_mapping(mapping) -> list[dict]:
