@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
+import {once} from "node:events";
 import {mkdtemp, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {resolve} from "node:path";
@@ -86,7 +87,11 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     assert.deepEqual(errors, []);
   } finally {
     if (browser) await browser.close();
-    server.kill("SIGTERM");
-    await rm(workspace, {recursive: true, force: true});
+    if (server.exitCode === null && server.pid) {
+      const exited = once(server, "exit");
+      server.kill();
+      await exited;
+    }
+    await rm(workspace, {recursive: true, force: true, maxRetries: 3});
   }
 });
