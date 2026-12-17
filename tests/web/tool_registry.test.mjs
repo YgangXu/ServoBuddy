@@ -284,3 +284,17 @@ test("React workbench entry and package scripts exist", () => {
   assert.ok(readFileSync(path.join(root, "src/web/app/App.tsx"), "utf8").includes("AnalysisWorkbench"));
   assert.ok(readFileSync(path.join(root, "src/web/app/main.tsx"), "utf8").includes("createRoot"));
 });
+
+test("classic analysis page carries Strangler deprecation banner", () => {
+  const html = readFileSync(path.join(root, "src/web/analysis.html"), "utf8");
+  const css = readFileSync(path.join(root, "src/web/analysis.css"), "utf8");
+  const taskCenter = readFileSync(
+    path.join(root, "src/web/features/tasks/TaskCenter.tsx"),
+    "utf8",
+  );
+  assert.match(html, /classic-deprecation/);
+  assert.match(html, /href="\/workbench\/"/);
+  assert.match(html, /维护模式/);
+  assert.match(css, /\.classic-deprecation/);
+  assert.match(taskCenter, /window\.location\.href = "\/workbench\/"/);
+});

@@ -84,6 +84,8 @@ test("A4 workbench: import, spectral features, derived signals, STFT, correlatio
 
     await page.goto(`${origin}/analysis`);
     await page.getByText("本地服务在线").waitFor();
+    await page.getByLabel("经典分析迁移提示").waitFor();
+    await page.getByRole("link", {name: "打开新工作台"}).waitFor();
 
     // A0 import wizard (dialog)
     await click(page.getByRole("button", {name: "导入数据"}));

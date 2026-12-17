@@ -287,7 +287,7 @@ export function TaskCenter() {
                         <button
                           type="button"
                           onClick={() => {
-                            window.location.href = "/analysis";
+                            window.location.href = "/workbench/";
                           }}
                         >
                           打开产物
