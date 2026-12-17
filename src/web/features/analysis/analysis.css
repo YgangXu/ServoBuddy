@@ -90,6 +90,39 @@
   gap: 0.35rem;
 }
 
+.tool-chip {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--sb-line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--sb-panel) 88%, #eef3f9);
+}
+
+.tool-chip > button {
+  border: 0;
+  background: transparent;
+  padding: 0.25rem 0.55rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tool-chip-star {
+  border-left: 1px solid var(--sb-line) !important;
+  color: var(--sb-muted, #667);
+  min-width: 1.6rem;
+  padding-inline: 0.3rem !important;
+}
+
+.tool-chip.is-selected {
+  border-color: color-mix(in srgb, var(--sb-accent, #3b82f6) 55%, var(--sb-line));
+  background: color-mix(in srgb, var(--sb-accent, #3b82f6) 12%, var(--sb-panel));
+}
+
+.tool-chip.is-favorite .tool-chip-star {
+  color: #c58b00;
+}
+
 .run-row {
   display: flex;
   justify-content: space-between;

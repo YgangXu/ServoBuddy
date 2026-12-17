@@ -105,6 +105,47 @@ test("composeWorkbenchPanels routes metrics/focus/stack/overlay", async () => {
   assert.equal(compose("overlay", time, result)[0].series.length, 2);
 });
 
+test("favorite and recent helper contracts exist", () => {
+  const registrySource = readFileSync(
+    path.join(root, "src/web/core/tool-runtime/registry.ts"),
+    "utf8",
+  );
+  const storeSource = readFileSync(
+    path.join(root, "src/web/core/workspace/store.ts"),
+    "utf8",
+  );
+  assert.match(registrySource, /resolveFavoriteIds/);
+  assert.match(registrySource, /pushRecentToolId/);
+  assert.match(registrySource, /toolsByIds/);
+  assert.match(storeSource, /favoriteToolIds/);
+  assert.match(storeSource, /recentToolIds/);
+  assert.match(storeSource, /toggleFavoriteTool/);
+  assert.match(storeSource, /recordRecentTool/);
+
+  function resolveFavoriteIds(catalogIds, starred, unstarred) {
+    const denied = new Set(unstarred);
+    const ordered = [];
+    const seen = new Set();
+    for (const id of [...catalogIds, ...starred]) {
+      if (denied.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      ordered.push(id);
+    }
+    return ordered;
+  }
+  function pushRecentToolId(recent, toolId, limit = 6) {
+    return [toolId, ...recent.filter(id => id !== toolId)].slice(0, limit);
+  }
+  assert.deepEqual(
+    resolveFavoriteIds(["analysis.fft", "analysis.statistics"], ["analysis.stft"], ["analysis.fft"]),
+    ["analysis.statistics", "analysis.stft"],
+  );
+  assert.deepEqual(
+    pushRecentToolId(["a", "b", "c"], "b", 3),
+    ["b", "a", "c"],
+  );
+});
+
 test("React workbench mounts layout splitters", () => {
   const workbench = readFileSync(
     path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),

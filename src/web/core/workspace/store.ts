@@ -3,6 +3,7 @@
 import {create} from "zustand";
 import {persist} from "zustand/middleware";
 import type {PresentationMode, QualityPolicy} from "@/shared/types/analysis";
+import {pushRecentToolId} from "@/core/tool-runtime/registry";
 import {
   LIVE_CHART_TAB_ID,
   closeChartTab as closeChartTabPure,
@@ -50,6 +51,12 @@ export interface WorkspaceState {
   chartLayout: ChartLayoutTemplate;
   chartTabs: ChartTab[];
   activeChartTabId: string;
+  /** User-starred tool ids (in addition to catalog favorites). */
+  favoriteToolIds: string[];
+  /** User-unstarred catalog favorites. */
+  unfavoriteToolIds: string[];
+  /** Most-recently-used tool ids (newest first). */
+  recentToolIds: string[];
   selectedDatasetId?: string;
   selectedChannelIds: string[];
   selectedResultId?: string;
@@ -71,6 +78,8 @@ export interface WorkspaceState {
   openOrFocusChartTab: (next: {resultId: string; label: string}) => void;
   setActiveChartTab: (tabId: string) => void;
   closeChartTab: (tabId: string) => void;
+  toggleFavoriteTool: (toolId: string, catalogFavorite: boolean) => void;
+  recordRecentTool: (toolId: string) => void;
   setSelectedDatasetId: (id?: string) => void;
   setSelectedChannelIds: (ids: string[]) => void;
   setSelectedResultId: (id?: string) => void;
@@ -101,6 +110,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       chartLayout: "single",
       chartTabs: [createLiveChartTab()],
       activeChartTabId: LIVE_CHART_TAB_ID,
+      favoriteToolIds: [],
+      unfavoriteToolIds: [],
+      recentToolIds: [],
       selectedChannelIds: [],
       analysisRange: {first: 0, count: 2048},
       qualityPolicyMode: "valid",
@@ -155,6 +167,27 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           inspectorContext: active?.kind === "result" ? "result" : "data",
         };
       }),
+      toggleFavoriteTool: (toolId, catalogFavorite) => set(state => {
+        const starred = new Set(state.favoriteToolIds);
+        const unstarred = new Set(state.unfavoriteToolIds);
+        const isFavorite = catalogFavorite
+          ? !unstarred.has(toolId)
+          : starred.has(toolId);
+        if (isFavorite) {
+          starred.delete(toolId);
+          if (catalogFavorite) unstarred.add(toolId);
+        } else {
+          unstarred.delete(toolId);
+          if (!catalogFavorite) starred.add(toolId);
+        }
+        return {
+          favoriteToolIds: [...starred],
+          unfavoriteToolIds: [...unstarred],
+        };
+      }),
+      recordRecentTool: toolId => set(state => ({
+        recentToolIds: pushRecentToolId(state.recentToolIds, toolId),
+      })),
       setSelectedDatasetId: selectedDatasetId => set({selectedDatasetId}),
       setSelectedChannelIds: selectedChannelIds => set({selectedChannelIds}),
       setSelectedResultId: selectedResultId => set(state => {
@@ -181,6 +214,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         toolId: state.toolId,
         qualityPolicyMode: state.qualityPolicyMode,
         spectralColumn: state.spectralColumn,
+        favoriteToolIds: state.favoriteToolIds,
+        unfavoriteToolIds: state.unfavoriteToolIds,
+        recentToolIds: state.recentToolIds,
       }),
     },
   ),

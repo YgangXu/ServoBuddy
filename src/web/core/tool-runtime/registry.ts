@@ -52,7 +52,13 @@ export function searchTools(query: string): ToolDefinition[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return listTools();
   return listTools().filter(tool => {
-    const haystack = [tool.id, tool.name, tool.category, ...(tool.aliases || [])]
+    const haystack = [
+      tool.id,
+      tool.name,
+      tool.category,
+      ...(tool.aliases || []),
+      ...(tool.outputs || []),
+    ]
       .join(" ")
       .toLowerCase();
     return haystack.includes(needle);
@@ -61,6 +67,36 @@ export function searchTools(query: string): ToolDefinition[] {
 
 export function favoriteTools(): ToolDefinition[] {
   return listTools().filter(tool => tool.favorite);
+}
+
+export function catalogFavoriteIds(): string[] {
+  return listTools().filter(tool => tool.favorite).map(tool => tool.id);
+}
+
+/** Merge catalog defaults with user starred / unstarred overrides. */
+export function resolveFavoriteIds(
+  catalogIds: string[],
+  starred: string[],
+  unstarred: string[],
+): string[] {
+  const denied = new Set(unstarred);
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  for (const id of [...catalogIds, ...starred]) {
+    if (denied.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    ordered.push(id);
+  }
+  return ordered;
+}
+
+export function pushRecentToolId(recent: string[], toolId: string, limit = 6): string[] {
+  const next = [toolId, ...recent.filter(id => id !== toolId)];
+  return next.slice(0, Math.max(1, limit));
+}
+
+export function toolsByIds(ids: string[]): ToolDefinition[] {
+  return ids.map(id => registry.get(id)).filter((tool): tool is ToolDefinition => Boolean(tool));
 }
 
 export function ensureCatalogLoaded(): void {
