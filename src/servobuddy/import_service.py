@@ -177,6 +177,9 @@ class ImportService:
                 "analysis_not_ready": True,
                 "reason": normalized["timebase"].get("reason"),
             }
+            suggested = normalized["timebase"].get("suggested_sample_rate_hz")
+            if suggested:
+                report["suggested_sample_rate_hz"] = suggested
         return report
 
     def commit(self, source_id: str, mapping: dict, idempotency_key: str) -> dict:

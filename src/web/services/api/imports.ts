@@ -32,16 +32,20 @@ export interface ImportMapping {
   time_column: number;
   time_unit: string;
   channels: ImportChannelMapping[];
+  /** column = use time column; declared_rate = synthesize uniform axis from sample_rate_hz */
+  time_axis_mode?: "column" | "declared_rate";
+  sample_rate_hz?: number;
   [key: string]: unknown;
 }
 
 export interface ImportValidateReport {
   sample_count: number;
   ok_for_dataset: boolean;
-  timebase?: {kind?: string; period_ns?: number};
+  timebase?: {kind?: string; period_ns?: number; reason?: string};
   channel_warnings?: Record<string, string[]>;
   quality_counts?: Record<string, Record<string, number>>;
   import_asset?: {reason?: string};
+  suggested_sample_rate_hz?: number;
 }
 
 function safeFilename(name: string): string {

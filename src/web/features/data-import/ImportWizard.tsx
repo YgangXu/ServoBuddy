@@ -39,6 +39,9 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
   const [mappingBase, setMappingBase] = useState<ImportMapping | null>(null);
   const [timeColumn, setTimeColumn] = useState(0);
   const [timeUnit, setTimeUnit] = useState("s");
+  const [useDeclaredRate, setUseDeclaredRate] = useState(false);
+  const [sampleRateHz, setSampleRateHz] = useState("1000");
+  const [suggestedRateHz, setSuggestedRateHz] = useState<number | null>(null);
   const [channels, setChannels] = useState<ChannelDraft[]>([]);
   const [previewRows, setPreviewRows] = useState<unknown[][]>([]);
   const [report, setReport] = useState("");
@@ -69,12 +72,24 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
         source_unit: channel.unit.trim() || "1",
       }));
     if (!selected.length) throw new Error("至少选择一个数据通道");
-    return {
+    const mapping: ImportMapping = {
       ...mappingBase,
       time_column: timeColumn,
       time_unit: timeUnit,
       channels: selected,
     };
+    if (useDeclaredRate) {
+      const rate = Number(sampleRateHz);
+      if (!Number.isFinite(rate) || rate <= 0) {
+        throw new Error("请填写有效的采样率 (Hz)");
+      }
+      mapping.time_axis_mode = "declared_rate";
+      mapping.sample_rate_hz = rate;
+    } else {
+      mapping.time_axis_mode = "column";
+      delete mapping.sample_rate_hz;
+    }
+    return mapping;
   };
 
   const run = async (operation: () => Promise<void>) => {
@@ -102,6 +117,9 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
     setMappingBase(preview.mapping);
     setTimeColumn(Number(preview.mapping.time_column));
     setTimeUnit(String(preview.mapping.time_unit || "s"));
+    setUseDeclaredRate(false);
+    setSuggestedRateHz(null);
+    setSampleRateHz("1000");
     setChannels(columns.map(column => {
       const mapped = preview.mapping.channels.find(item => item.column === column.index);
       return {
@@ -128,16 +146,29 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
     );
     setValidated(mapping);
     const timebase = result.timebase || {};
+    if (typeof result.suggested_sample_rate_hz === "number" && result.suggested_sample_rate_hz > 0) {
+      const rounded = Math.round(result.suggested_sample_rate_hz * 1000) / 1000;
+      setSuggestedRateHz(rounded);
+      if (!useDeclaredRate) setSampleRateHz(String(rounded));
+    }
     const warnings = Object.entries(result.channel_warnings || {})
       .flatMap(([name, list]) => list.map(item => `${name}: ${item}`));
     const qualityText = Object.entries(result.quality_counts || {}).map(([name, counts]) =>
       `${name} 有效 ${counts.VALID ?? 0} / 缺失 ${counts.MISSING ?? 0} / 解码错误 ${counts.DECODE_ERROR ?? 0}`);
+    const reason = result.import_asset?.reason || timebase.reason || "时间轴不兼容";
+    const reasonHint = reason === "non_monotonic"
+      ? "时间列有重复或回退时间戳"
+      : reason === "spacing_exceeds_tolerance"
+        ? "时间间隔不均匀（仪器导出常见）"
+        : reason;
     setReport([
       `${result.sample_count} 行 · 时间轴 ${timebase.kind || ""}`
         + `${timebase.period_ns ? ` · 周期 ${timebase.period_ns} ns` : ""}`,
       result.ok_for_dataset
-        ? "可导入为数据集"
-        : `不能生成数据集：${result.import_asset?.reason || "时间轴不兼容"}（可保留为导入资产）`,
+        ? (mapping.time_axis_mode === "declared_rate"
+          ? `可导入为数据集（已按声明采样率 ${mapping.sample_rate_hz} Hz 重建均匀时间轴）`
+          : "可导入为数据集")
+        : `不能生成数据集：${reasonHint}。可勾选“按声明采样率重建均匀时间轴”后重新校验。`,
       ...qualityText,
       ...warnings,
     ].join(" · "));
@@ -222,6 +253,33 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
                 <option value="ns">纳秒 ns</option>
               </select>
             </label>
+            <label className="field import-rate-toggle">
+              <input
+                type="checkbox"
+                checked={useDeclaredRate}
+                onChange={event => {
+                  setUseDeclaredRate(event.target.checked);
+                  resetCommit();
+                }}
+              />
+              <span>按声明采样率重建均匀时间轴（时间列不齐/有重复时用）</span>
+            </label>
+            {useDeclaredRate ? (
+              <label className="field">
+                <span>采样率 Hz{suggestedRateHz ? `（建议 ${suggestedRateHz}）` : ""}</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={sampleRateHz}
+                  aria-label="采样率 Hz"
+                  onChange={event => {
+                    setSampleRateHz(event.target.value);
+                    resetCommit();
+                  }}
+                />
+              </label>
+            ) : null}
             <div className="import-channels">
               {channels.map((channel, index) => (
                 <div className="import-channel" key={channel.column}>

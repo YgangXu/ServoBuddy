@@ -23,7 +23,7 @@ from servobuddy.dataset import DatasetStore
 from servobuddy.dataset_export import export_csv_sidecar, mapping_from_sidecar
 from servobuddy.errors import AppError
 from servobuddy.import_adapters import probe_csv_txt, probe_xlsx
-from servobuddy.import_normalize import evaluate_timebase, parse_cell, time_cell_to_ns
+from servobuddy.import_normalize import declared_rate_timebase, evaluate_timebase, parse_cell, time_cell_to_ns
 
 
 def _xlsx_bytes(rows, sheet_name="Sheet1"):
@@ -200,9 +200,20 @@ class A0ImportTests(unittest.TestCase):
         nonuniform = evaluate_timebase([0, 1_000_000, 3_000_000])
         self.assertFalse(nonuniform["uniform"])
         self.assertEqual(nonuniform["kind"], "non_uniform")
+        self.assertIn("suggested_sample_rate_hz", nonuniform)
 
         invalid = evaluate_timebase([0, 2, 1])
         self.assertEqual(invalid["kind"], "invalid")
+
+        duplicates = evaluate_timebase([0, 1_000_000, 1_000_000, 2_000_000])
+        self.assertFalse(duplicates["uniform"])
+        self.assertEqual(duplicates["reason"], "non_monotonic")
+        self.assertEqual(duplicates["equal_steps"], 1)
+        self.assertAlmostEqual(duplicates["suggested_sample_rate_hz"], 1000.0)
+
+        declared = declared_rate_timebase(4, 1000)
+        self.assertTrue(declared["uniform"])
+        self.assertEqual(declared["times_ns"], [0, 1_000_000, 2_000_000, 3_000_000])
 
     def test_sb_m0_imp_003_decimal_timestamps_are_exact(self):
         # 1 kHz written with 3 decimals: float32 parsing would jitter by ~12 µs near 1 s.
@@ -272,6 +283,7 @@ class A0ImportTests(unittest.TestCase):
         report = self.imports.validate(source["source_id"], mapping)
         self.assertFalse(report["ok_for_dataset"])
         self.assertEqual(report["import_asset"]["status"], "profile_incompatible")
+        self.assertIn("suggested_sample_rate_hz", report)
         self.jobs.start()
         accepted = self.imports.commit(source["source_id"], mapping, "import-key-bbbb")
         finished = self.wait(accepted["task_id"])
@@ -282,6 +294,77 @@ class A0ImportTests(unittest.TestCase):
         self.assertIsNone(result["dataset_id"])
         self.assertTrue((self.store.workspace / "imports" / source["source_id"] / "asset" /
                          "import_report.json").exists())
+
+    def test_declared_rate_rebuilds_uniform_axis_for_duplicate_stamps(self):
+        # Instrument CSV with ms-rounded duplicates (like 81307.csv).
+        lines = ["t,current"]
+        t = 0.0
+        for index in range(20):
+            if index in {5, 12}:
+                lines.append(f"{t:.3f},{index}")  # duplicate stamp
+            else:
+                t += 0.001
+                lines.append(f"{t:.3f},{index}")
+        source = self.imports.register_source(
+            filename="dup.csv", content="\n".join(lines).encode(),
+        )
+        mapping = {
+            "header_row": 0, "data_start_row": 1, "time_column": 0, "time_unit": "s",
+            "time_mode": "relative",
+            "channels": [{"column": 1, "name": "current", "unit": "A"}],
+        }
+        failed = self.imports.validate(source["source_id"], mapping)
+        self.assertFalse(failed["ok_for_dataset"])
+        self.assertEqual(failed["import_asset"]["reason"], "non_monotonic")
+        repaired = {
+            **mapping,
+            "time_axis_mode": "declared_rate",
+            "sample_rate_hz": failed["suggested_sample_rate_hz"],
+        }
+        report = self.imports.validate(source["source_id"], repaired)
+        self.assertTrue(report["ok_for_dataset"], report["timebase"])
+        self.assertEqual(report["timebase"]["source"], "declared_rate")
+
+    def test_user_files_81307_csv_and_81306_txt_import_with_declared_rate(self):
+        uploads = Path("/home/ubuntu/.cursor/projects/agent-repos-ServoBuddy/uploads")
+        csv_path = uploads / "81307_9130.csv"
+        txt_path = uploads / "81306_e62a.txt"
+        if not csv_path.exists() or not txt_path.exists():
+            self.skipTest("user upload fixtures not present")
+
+        csv_source = self.imports.register_source(
+            filename="81307.csv", content=csv_path.read_bytes(),
+        )
+        csv_map = {
+            "header_row": 0, "data_start_row": 1, "time_column": 0, "time_unit": "s",
+            "time_mode": "relative", "time_axis_mode": "declared_rate", "sample_rate_hz": 1000,
+            "channels": [
+                {"column": 1, "name": "I1", "unit": "1"},
+                {"column": 2, "name": "I2", "unit": "1"},
+                {"column": 3, "name": "I3", "unit": "1"},
+                {"column": 4, "name": "I4", "unit": "1"},
+            ],
+        }
+        csv_report = self.imports.validate(csv_source["source_id"], csv_map)
+        self.assertTrue(csv_report["ok_for_dataset"], csv_report["timebase"])
+        self.assertEqual(csv_report["sample_count"], 43128)
+
+        txt_source = self.imports.register_source(
+            filename="81306.txt", content=txt_path.read_bytes(),
+        )
+        txt_map = {
+            "header_row": 0, "data_start_row": 1, "delimiter": "\t",
+            "time_column": 1, "time_unit": "s", "time_mode": "relative",
+            "time_axis_mode": "declared_rate", "sample_rate_hz": 10000,
+            "channels": [
+                {"column": 2, "name": "DA输出", "unit": "1"},
+                {"column": 3, "name": "角位置给定", "unit": "1"},
+                {"column": 4, "name": "角位置反馈", "unit": "1"},
+            ],
+        }
+        txt_report = self.imports.validate(txt_source["source_id"], txt_map)
+        self.assertTrue(txt_report["ok_for_dataset"], txt_report["timebase"])
+        self.assertEqual(txt_report["sample_count"], 105280)
 
     def test_sb_m0_imp_007_zip_slip_and_limits(self):
         buffer = io.BytesIO()
