@@ -10,7 +10,7 @@ import {chromium} from "playwright";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
-test("browser records, replays, inspects, analyzes and reopens a saved result", {timeout: 45000}, async () => {
+test("browser records, replays, and redirects classic /analysis to /workbench/", {timeout: 45000}, async () => {
   const workspace = await mkdtemp(resolve(tmpdir(), "servobuddy-web-"));
   const server = spawn(process.env.SERVOBUDDY_TEST_PYTHON || "python",
     ["-m", "servobuddy.web_server", "--port", "0", "--workspace", workspace], {
@@ -88,36 +88,14 @@ test("browser records, replays, inspects, analyzes and reopens a saved result", 
     await page.getByRole("button", {name: "停止数据流", exact: true}).click();
     await page.getByRole("button", {name: "开始数据流", exact: true}).waitFor();
 
-    // Classic analysis remains at /analysis; primary "分析" now opens React /workbench/.
-    await page.goto(`${origin}/analysis`);
-    await page.getByRole("button", {name: /^数据集 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 已完成$/}).first().click();
-    await page.getByRole("tab", {name: "数据集信息"}).click();
-    await page.getByText("已校验完成", {exact: true}).waitFor();
-    await page.getByRole("tab", {name: "原始样本"}).click();
-    await page.locator("#sample-rows tr").first().waitFor();
-    await page.getByLabel("样本数量").fill("16");
-    await page.locator("#run-analysis").click();
-    await page.getByText("rms", {exact: true}).waitFor();
-    await page.getByRole("button", {name: "任务中心"}).click();
-    await page.getByRole("dialog", {name: "任务中心"}).waitFor();
-    await page.getByText("已成功", {exact: true}).first().waitFor();
-    await page.getByRole("button", {name: "关闭", exact: true}).click();
-    await page.locator("#tool").selectOption("fft");
-    await page.locator("#nfft").selectOption("32");
-    await page.locator("#run-analysis").click();
-    await page.getByText("功率谱密度", {exact: true}).waitFor();
-    const download = page.waitForEvent("download");
-    await page.getByRole("button", {name: "导出 JSON"}).click();
-    assert.match((await download).suggestedFilename(), /^servobuddy-.*\.json$/);
-    await page.locator("#tool").selectOption("compare");
-    await page.locator("#compare-channel").selectOption({label: "current (A)"});
-    await page.locator("#run-analysis").click();
-    await page.getByText("pearson r", {exact: true}).waitFor();
-    await page.getByRole("button", {name: "关闭数据集"}).click();
-    await page.getByText("尚未打开数据集", {exact: true}).waitFor();
-    await page.getByRole("tab", {name: "历史"}).click();
-    await page.getByRole("button", {name: /^FFT \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} 已成功 · 数据集 /}).first().click();
-    await page.getByText("功率谱密度", {exact: true}).waitFor();
+
+    // Classic /analysis is removed; bookmarks redirect to the React workbench.
+    const redirected = await page.goto(`${origin}/analysis`);
+    assert.ok(redirected);
+    assert.match(page.url(), /\/workbench\/?$/);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await page.getByLabel("分析工具库").waitFor();
+
     assert.deepEqual(errors, []);
   } finally {
     if (browser) await browser.close();

@@ -16,6 +16,7 @@ It must be copied verbatim from the latest user-approved source document. Do not
 
 - `AGENTS.md` — mandatory engineering instructions for AI coding agents.
 - `docs/` — the single authoritative master design document and supporting non-duplicative repository notes.
+- `contracts/` — machine-checkable contract prototypes. These are not MVP-0 business implementation.
 - `src/` — application source code.
 - `tests/` — automated tests and contract fixtures.
 
@@ -106,8 +107,8 @@ the target-machine throughput benchmark.
 
 ## Dataset Inspector and Analysis Workbench
 
-Open **Analysis** from the Monitor header or visit
-`http://127.0.0.1:8765/analysis` after starting the same local service.
+Open **分析** from the Monitor header or visit
+`http://127.0.0.1:8765/workbench/` after starting the same local service.
 Open a completed Dataset to verify its Manifest and Chunk integrity,
 inspect time and channel metadata, and page through original sample values
 and quality codes. Original samples remain read-only.

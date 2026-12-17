@@ -24,8 +24,16 @@ class WorkbenchStaticTests(unittest.TestCase):
         self.assertIsNotNone(resolved)
         self.assertTrue(resolved[0].endswith(assets[0].name))
         self.assertGreater(assets[0].stat().st_size, 96 * 1024)
-        self.assertIsNone(resolve_static("/workbench/../analysis.html"))
+        self.assertIsNone(resolve_static("/workbench/../index.html"))
         self.assertIsNone(resolve_static("/workbench/../../etc/passwd"))
+
+
+class ClassicAnalysisRemovalTests(unittest.TestCase):
+    def test_classic_routes_are_not_static_files(self):
+        self.assertIsNone(resolve_static("/analysis"))
+        self.assertIsNone(resolve_static("/analysis.js"))
+        self.assertIsNone(resolve_static("/analysis.css"))
+        self.assertIsNone(resolve_static("/analysis/workbench.js"))
 
 
 if __name__ == "__main__":

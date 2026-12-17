@@ -1,6 +1,6 @@
 /**
  * React /workbench/ E2E — smoke + classic A0–A5 parity coverage.
- * Classic /analysis remains in analysis.test.mjs until this suite fully replaces it.
+ * Classic /analysis is removed; analysis.test.mjs only checks the redirect.
  */
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
@@ -155,22 +155,76 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByLabel("分析工具库").waitFor();
     await page.getByRole("navigation", {name: "主导航"}).getByRole("link", {name: "分析", exact: true}).waitFor();
+    assert.equal(await page.locator(".sample-plot").count(), 0);
     assert.equal(
       await page.getByRole("navigation", {name: "主导航"}).getByRole("link", {name: "经典分析"}).count(),
       0,
     );
     await openChromeMore(page);
-    await page.getByRole("menuitem", {name: "经典分析"}).waitFor();
+    assert.equal(await page.getByRole("menuitem", {name: "经典分析"}).count(), 0);
 
+    let autoRuns=0;
+    page.on("request",r=>{if (r.method()==="POST" && r.url().endsWith("/analysis-runs")) autoRuns++;});
     await importMotorCsv(page);
+    const trace=page.locator('.chart-panel[data-panel-id="time"] strong');
+    await trace.filter({hasText:"current"}).waitFor();
+    assert.equal(await page.locator(".chart-panel").count(),1);
+    const dataset=page.getByRole("button",{name:"Dataset 1",exact:true});
+    assert.ok(await dataset.getAttribute("title"));
+    await page.getByRole("button",{name:"voltage",exact:true}).click();
+    await trace.filter({hasText:"voltage"}).waitFor();
+    assert.equal(await page.getByLabel("显示 current").isChecked(),false);
+    await page.getByRole("button",{name:"current",exact:true}).click();
+    await trace.filter({hasText:"current"}).waitFor();
+    assert.equal(autoRuns,0);
+    await page.getByRole("button",{name:"综合分析",exact:true}).click();
+    await page.locator('canvas[data-mode="scatter"][data-count="1000"]').waitFor();
+    await page.locator('canvas[data-mode="bode"]').waitFor();
+    assert.equal(await page.locator(".chart-panel").count(), 4);
+    const current=page.getByLabel("显示 current");
+    const voltage=page.getByLabel("显示 voltage");
+    assert.ok(await current.isChecked());
+    assert.equal(await current.isDisabled(), false);
+    await voltage.check();
+    await page.locator('.chart-panel[data-panel-id="board-0"] strong').filter({hasText:"voltage"}).waitFor();
+    await current.uncheck();
+    assert.equal(await page.locator(".channel-primary[aria-current=true]").innerText(),"voltage");
+    assert.equal(await voltage.isDisabled(), false);
+    await page.getByRole("button",{name:"current",exact:true}).click();
+    assert.equal(await voltage.isChecked(),false);
+    assert.ok(await current.isChecked());
+    await page.getByLabel("当前图表").selectOption("1");
+    await page.locator(".result-body").getByText("主频", {exact:true}).waitFor();
+    const frequency=await page.locator(".result-body tr").filter({has:page.getByText("主频",{exact:true})}).locator("td").nth(1).innerText();
+    assert.ok(Math.abs(Number(frequency)-50)<1, "Expected 50 Hz, received "+frequency);
+    let requests=0;
+    page.on("request",r=>{if (r.method()==="POST" && r.url().endsWith("/analysis-runs")) requests++;});
+    await page.getByRole("button",{name:"显示 PSD"}).click();
+    await page.getByLabel("当前图表").selectOption("2");
+    await page.getByRole("button",{name:"显示 Nyquist"}).click();
+    await page.locator('canvas[data-mode="nyquist"]').waitFor();
+    assert.equal(requests,0);
+    await page.getByLabel("当前图表").selectOption("3");
+    await page.getByLabel("样本数量").fill("500");
+    await clickRunAndWait(page,"仅运行当前图表");
+    await page.locator('canvas[data-mode="scatter"][data-count="500"]').waitFor();
+    assert.equal(requests,1);
+    await page.getByLabel("样本数量").fill("1000");
+    await page.getByText(/请运行分析更新指标/).waitFor();
 
     await pickTool(page, "频域分析", "FFT 频谱分析");
+    assert.equal(await page.locator(".chart-panel").count(),4);
     await page.getByText("当前：FFT 频谱分析").waitFor();
     await clickRunAndWait(page);
     await page.getByRole("tab", {name: "结果表"}).click();
     const metrics = await page.locator(".result-body").innerText();
     assert.match(metrics, /mean|rms|dominant|主频|均方根|均值|frequency|amplitude/i);
     assert.ok(await page.locator("canvas").count() > 0);
+    await page.getByLabel("起始样本").fill("100");
+    await page.getByRole("tab",{name:"原始样本"}).click();
+    await page.locator(".sample-table tbody tr").first().waitFor();
+    assert.equal(await page.locator(".sample-table tbody tr").first().locator("td").first().innerText(),"0");
+    await page.getByRole("tab",{name:"结果表"}).click();
     await page.getByRole("tablist", {name: "分析页签"}).getByRole("tab").nth(1).waitFor();
     await page.getByRole("button", {name: "适应窗口"}).click();
     await page.getByText("点击波形查看光标处数值").waitFor();
@@ -208,11 +262,8 @@ test("React workbench: category menus list tools without search/favorites rails"
     assert.equal(aligned, true);
 
     assert.equal(await page.locator(".range-strip .overview-wrap").count(), 1);
-    const rangeStacked = await page.locator(".range-strip").evaluate(node => {
-      const style = getComputedStyle(node);
-      return style.gridTemplateColumns.split(" ").filter(Boolean).length === 1;
-    });
-    assert.equal(rangeStacked, true);
+    const rangeHeight = await page.locator(".range-strip").evaluate(node=>node.clientHeight);
+    assert.ok(rangeHeight<=74, "Sample toolbar should remain compact");
 
     await pickTool(page, "频域分析", "STFT 时频分析");
     await page.getByText("当前：STFT 时频分析").waitFor();

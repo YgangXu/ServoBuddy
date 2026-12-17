@@ -1,6 +1,14 @@
 /** Metric display helpers ported from classic analysis/util.js. */
 
 export const METRIC_LABEL: Record<string, string> = {
+  response_bins: "有效频点", segments: "分段数", gain_crossover_hz: "增益交越频率",
+  phase_margin_deg: "相位裕度", gain_margin_db: "增益裕度", paired_samples: "配对样本",
+  min_frequency_hz: "最低有效频率", max_frequency_hz: "最高有效频率",
+  variance_population:"总体方差", variance_sample:"样本方差", variance_mode:"方差类型",
+  peak_value:"峰值响应", direction:"方向", valid_pairs:"有效配对", excluded_pairs:"排除配对",
+  nonfinite_samples:"非有限样本", outlier_count:"离群点数量", noise_floor_psd:"噪声底功率谱密度",
+  signal_power:"信号功率", nfft:"FFT 点数", window:"窗函数", segment_length:"分段长度",
+  unused_tail_samples:"未使用的尾部样本", thd_orders:"谐波最高阶次", overlap:"重叠比例",
   mean: "均值", median: "中位数", minimum: "最小值", maximum: "最大值", peak: "峰值",
   peak_to_peak: "峰峰值", rms: "均方根", variance: "方差", standard_deviation: "标准差",
   skewness: "偏度", kurtosis_excess: "超额峰度", crest_factor: "峰值因数",

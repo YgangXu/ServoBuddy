@@ -213,9 +213,9 @@ def spectrum(samples, rate_hz, **options):
     return _spectrum(samples, rate_hz, **options)
 
 
-def correlation(left, right):
+def correlation(left, right, quality_policy=None):
     pairs = [(a, b) for (a, aq), (b, bq) in zip(left, right, strict=True)
-             if valid_value(a, aq) and valid_value(b, bq)]
+             if valid_value(a, aq, quality_policy) and valid_value(b, bq, quality_policy)]
     if len(pairs) < 2:
         raise AnalysisError("ANALYSIS_NO_VALID_SAMPLES", "Correlation needs two valid sample pairs")
     left_mean = fsum(a for a, _ in pairs) / len(pairs)

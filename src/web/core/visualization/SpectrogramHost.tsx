@@ -31,6 +31,7 @@ export function spectrogramNote(frames: StftFrame[], metrics: StftMetrics): stri
     `${metrics.frame_count ?? frames.length} 帧 × ${metrics.bin_count ?? frames[0]?.[1]?.length ?? 0} 频点`,
     `Δf ${formatNumber(Number(metrics.frequency_resolution_hz))} Hz`,
     `Δt ${formatNumber(Number(metrics.time_resolution_s))} s`,
+    frames.length ? `帧中心 ${formatNumber(frames[0][0])}–${formatNumber(frames[frames.length-1][0])} s` : null,
     rate ? `0–${formatNumber(rate / 2)} Hz` : null,
   ].filter(Boolean).join(" · ");
 }

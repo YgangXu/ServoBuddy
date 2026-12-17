@@ -1,0 +1,12 @@
+[project]
+name = "servobuddy-contracts"
+version = "0.0.0"
+description = "ServoBuddy contract prototypes. Not the MVP-0 application."
+requires-python = ">=3.11"
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -191,7 +191,7 @@ def _harmonics(amplitudes, spacing, fundamental):
         expected = fundamental * order
         if expected > last:
             break
-        window = range(max(1, expected - 1), min(last, expected + 1) + 1)
+        window = range(max(fundamental + 1, expected - 1), min(last, expected + 1) + 1)
         index = max(window, key=lambda item: amplitudes[item])
         squares.append(amplitudes[index] ** 2)
         if amplitudes[index] >= amplitudes[fundamental] * .001:
@@ -219,7 +219,7 @@ def _bands(bins, spacing, bands, nyquist):
 
 def spectrum(samples, rate_hz, *, nfft, window, remove_dc=None, method="periodogram",
              segment_length=None, overlap=0.0, detrend_mode=None, zero_pad=False,
-             bands=None, peak_count=5, peak_min_relative_height=0.01):
+             quality_policy=None, bands=None, peak_count=5, peak_min_relative_height=0.01):
     """Return (metrics, bins); bins are [frequency_hz, amplitude, psd, asd, phase_rad|None]."""
     if detrend_mode is None:
         detrend_mode = "constant" if remove_dc else "none"
@@ -233,7 +233,7 @@ def spectrum(samples, rate_hz, *, nfft, window, remove_dc=None, method="periodog
         raise AnalysisError("ANALYSIS_INVALID_FFT", f"peak_count must be 1..{MAX_PEAKS}")
     if not isinstance(peak_min_relative_height, (int, float)) or not 0 <= peak_min_relative_height <= 1:
         raise AnalysisError("ANALYSIS_INVALID_FFT", "peak_min_relative_height must be in [0, 1]")
-    if any(not valid_value(value, quality) for value, quality in samples):
+    if any(not valid_value(value, quality, quality_policy) for value, quality in samples):
         raise AnalysisError("ANALYSIS_NONCONTIGUOUS", "FFT requires a contiguous window of valid samples")
 
     values = [float(value) for value, _ in samples]
@@ -278,7 +278,7 @@ def spectrum(samples, rate_hz, *, nfft, window, remove_dc=None, method="periodog
     baseline = [bins[index][2] for index in range(len(bins)) if index not in excluded]
     used = starts[-1] + segment
     quality = _snr(bins, spacing, dominant, harmonics, window,
-                   lobe_scale=nfft // segment)
+                   lobe_scale=nfft / segment)
     return {
         "spectral_version": SPECTRAL_VERSION,
         "method": method,
@@ -319,7 +319,7 @@ def _snr(bins, spacing, dominant, harmonics, window, *, lobe_scale):
     empty = {"snr_db": None, "sinad_db": None, "noise_rms": None, "signal_power": None}
     if dominant is None:
         return empty
-    width = _LOBE_HALF_WIDTH[window] * max(1, lobe_scale)
+    width = round(_LOBE_HALF_WIDTH[window] * max(1, lobe_scale))
     last = len(bins) - 1
 
     def lobe(centre):
@@ -354,7 +354,7 @@ MAX_STFT_CELLS = 262144
 
 
 def stft(samples, rate_hz, *, window, segment_length, hop, nfft=None, zero_pad=False,
-         detrend_mode="constant", scaling="amplitude"):
+         detrend_mode="constant", scaling="amplitude", quality_policy=None):
     """Return (metrics, frames); frames are [centre_time_s, [value per bin]]."""
     nfft = segment_length if nfft is None else nfft
     if type(hop) is not int or not 1 <= hop <= (segment_length if type(segment_length) is int else 0):
@@ -365,7 +365,7 @@ def stft(samples, rate_hz, *, window, segment_length, hop, nfft=None, zero_pad=F
     segment, _ = _validate(size, rate_hz, nfft=nfft, window=window, method="welch",
                            segment_length=segment_length, overlap=0, detrend_mode=detrend_mode,
                            zero_pad=zero_pad)
-    if any(not valid_value(value, quality) for value, quality in samples):
+    if any(not valid_value(value, quality, quality_policy) for value, quality in samples):
         raise AnalysisError("ANALYSIS_NONCONTIGUOUS", "STFT requires a contiguous window of valid samples")
     starts = list(range(0, size - segment + 1, hop))
     half = nfft // 2

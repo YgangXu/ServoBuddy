@@ -49,7 +49,7 @@ const fftSchema: ParameterSchema = {
       default: "hann",
       options: WINDOW_OPTIONS,
     },
-    {key: "nfft", label: "NFFT", type: "number", default: 2048, min: 16, max: 1048576},
+    {key: "nfft", label: "NFFT", type: "number", default: 2048, min: 16, max: 8192},
     {
       key: "detrend",
       label: "去趋势",
@@ -63,7 +63,7 @@ const fftSchema: ParameterSchema = {
       ],
     },
     {key: "zero_pad", label: "零填充", type: "boolean", default: true, advanced: true},
-    {key: "peak_count", label: "峰值数量", type: "number", default: 5, min: 0, max: 64, advanced: true},
+    {key: "peak_count", label: "峰值数量", type: "number", default: 5, min: 1, max: 32, advanced: true},
     {
       key: "bands",
       label: "频带 (Hz)",
@@ -118,24 +118,20 @@ const stftSchema: ParameterSchema = {
 const comparisonFields: ParameterSchema["fields"] = [
   {
     key: "compare_dataset_id",
-    label: "对比数据集 ID",
+    label: "对比数据集（默认当前）",
     type: "string",
     default: "",
-    required: true,
-    description: "可从资源树复制，或默认使用当前数据集",
   },
   {
     key: "compare_channel_id",
-    label: "对比通道 ID",
+    label: "对比通道（默认第二通道）",
     type: "string",
     default: "",
-    required: true,
   },
   {
     key: "compare_first",
     label: "对比起始样本",
     type: "number",
-    default: 0,
     min: 0,
   },
 ];
@@ -304,6 +300,29 @@ function transformTool(
   };
 }
 
+function pairedTool(mode: "bode" | "nyquist" | "scatter", name:string): ToolDefinition {
+  const response = mode !== "scatter";
+  const backendTool = response ? "response" : "scatter";
+  return {
+    id: "analysis." + mode, name, backendTool, version: "1",
+    category: response ? "spectral" : "compare",
+    input: {resource: "two_uniform_time_signals", domains: ["time"]},
+    outputs: ["scalar_metrics", "paired_series"],
+    parametersSchema: {
+      schemaId: mode + "_parameters", version: "1",
+      fields: response ? [
+        {key: "segment_length", label: "分段长度", type: "number", min:16, max:8192, default:256},
+        {key: "window", label: "窗函数", type: "enum", default:"hann", options: WINDOW_OPTIONS},
+        {key: "open_loop", label: "已确认开环传递比（估算裕度）", type:"boolean", default:false},
+      ] : [],
+    },
+    presentation: {defaultLayout:"focus", chartType:mode, metricsPanel:true,
+      createDerivedSignal:false, allowedOverrides:["focus","stack","metrics"]},
+    buildRequest: values => response ? {tool:backendTool, segment_length:Number(values.segment_length),
+      window:values.window, open_loop:Boolean(values.open_loop), view:mode} : {tool:backendTool},
+  };
+}
+
 export const ANALYSIS_TOOLS: ToolDefinition[] = [
   {
     id: "analysis.statistics",
@@ -364,6 +383,17 @@ export const ANALYSIS_TOOLS: ToolDefinition[] = [
       return body;
     },
   },
+  {
+    id: "analysis.psd", name:"PSD 功率谱密度", category:"spectral", version:"1",
+    input:{resource:"uniform_time_signal", domains:["time"]}, parametersSchema:fftSchema,
+    outputs:["frequency_series","scalar_metrics"], backendTool:"fft",
+    presentation:{defaultLayout:"focus",chartType:"spectrum",metricsPanel:true,
+      createDerivedSignal:false,allowedOverrides:["focus","grid","metrics"]},
+    buildRequest: values => ({...ANALYSIS_TOOLS.find(item => item.id === "analysis.fft")!.buildRequest(values), view:"psd"}),
+  },
+  pairedTool("bode", "Bode 图"),
+  pairedTool("nyquist", "Nyquist 图"),
+  pairedTool("scatter", "散点图"),
   {
     id: "analysis.stft",
     name: "STFT 时频分析",

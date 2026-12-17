@@ -1,3 +1,4 @@
+import {COLORS} from "@/services/api/samples";
 import type {ResourceNode} from "@/shared/types/analysis";
 import {useWorkspaceStore} from "@/core/workspace/store";
 
@@ -19,17 +20,25 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
   const setSelectedResultId = useWorkspaceStore(state => state.setSelectedResultId);
   const setInspectorContext = useWorkspaceStore(state => state.setInspectorContext);
 
+  const setActiveTab = useWorkspaceStore(state => state.setActiveChartTab);
+  const tabs = useWorkspaceStore(state => state.chartTabs);
+  const activate = (ids: string[]) => {
+    const live = tabs.find(tab => tab.kind === "live");
+    if (live && selectedResultId) setActiveTab(live.id);
+    setSelectedChannelIds(ids);
+    setInspectorContext("tool");
+  };
+
   const toggleChannel = (channelId: string) => {
     if (selectedChannelIds.includes(channelId)) {
-      setSelectedChannelIds(selectedChannelIds.filter(id => id !== channelId));
+      activate(selectedChannelIds.filter(id => id !== channelId));
     } else {
-      setSelectedChannelIds([...selectedChannelIds, channelId]);
+      activate([...selectedChannelIds, channelId]);
     }
-    setInspectorContext("data");
   };
 
   const setChannels = (channelIds: string[]) => {
-    setSelectedChannelIds(channelIds);
+    activate(channelIds);
     setInspectorContext("data");
   };
 
@@ -92,18 +101,38 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
                       </div>
                     ) : null}
                     {node.children?.length ? (
-                      <ul className="channel-list">
+                      <ul className="channel-list" aria-label="通道">
                         {node.children.map(child => (
                           <li key={child.id}>
-                            <label className="channel-row">
+                            <div className="channel-row">
                               <input
                                 type="checkbox"
                                 aria-label={`显示 ${child.label}`}
                                 checked={selectedChannelIds.includes(child.id)}
                                 onChange={() => toggleChannel(child.id)}
                               />
-                              <span className="channel-name">{child.label}</span>
-                            </label>
+                              <span
+                                className="trace-color"
+                                aria-hidden="true"
+                                style={{
+                                  background: selectedChannelIds.includes(child.id)
+                                    ? COLORS[(
+                                      selectedChannelIds.indexOf(child.id)
+                                      + (node.kind === "derived_signal" ? 1 : 0)
+                                    ) % COLORS.length]
+                                    : "#dbe3ed",
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="channel-primary"
+                                title={[child.label, child.meta, "点击单独显示，勾选可叠加"].filter(Boolean).join(" · ")}
+                                aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
+                                onClick={() => activate([child.id])}
+                              >
+                                {child.label}
+                              </button>
+                            </div>
                           </li>
                         ))}
                       </ul>

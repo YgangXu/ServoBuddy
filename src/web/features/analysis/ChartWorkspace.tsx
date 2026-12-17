@@ -1,3 +1,4 @@
+import {MeasuredPlot, type Measurement} from "./MeasuredPlot";
 import {useEffect, useMemo, useRef, useState, type ReactNode} from "react";
 import {
   PRESENTATION_LABEL,
@@ -92,7 +93,9 @@ export type SpectrogramPanel = {
   emptyHint?: string;
 };
 
-export type PanelSpec = WaveformPanel | SpectrogramPanel;
+export type PanelSpec = WaveformPanel | SpectrogramPanel | {
+  id: string; title: string; kind: "measurement"; data: Measurement; emptyHint?: string;
+};
 
 interface Props {
   title: string;
@@ -100,6 +103,8 @@ interface Props {
   mode: PresentationMode;
   allowedModes?: PresentationMode[];
   panels: PanelSpec[];
+  onPanelSelect?: (id:string) => void;
+  selectedPanel?: string;
   overview: {
     frame: DisplayFrame | null;
     series: WaveformSeries[];
@@ -167,6 +172,8 @@ export function ChartWorkspace({
   mode,
   allowedModes = [],
   panels,
+  onPanelSelect,
+  selectedPanel,
   overview,
   rangeBounds,
   onSelectFullRange,
@@ -255,12 +262,12 @@ export function ChartWorkspace({
     return "grid";
   };
 
-  const selection = overview.frame
+  const selection = useMemo(()=>overview.frame
     ? {
       from: analysisRange.first,
       to: analysisRange.first + analysisRange.count - 1,
     }
-    : null;
+    : null, [overview.frame,analysisRange]);
 
   const closePanel = (panelId: string) => {
     setHiddenPanelIds(ids => (ids.includes(panelId) ? ids : [...ids, panelId]));
@@ -309,12 +316,14 @@ export function ChartWorkspace({
 
   return (
     <section className="chart-workspace" aria-label="图形工作区">
-      <div className="chart-tabs" role="tablist" aria-label="分析页签">
+      <div className="canvas-toolbar">
+      <div className="chart-tabs" title={subtitle} role="tablist" aria-label="分析页签">
         {chartTabs.map(tab => (
           <div key={tab.id} className="chart-tab">
             <button
               type="button"
               role="tab"
+              title={tab.kind==="result" ? tab.label+" · "+tab.resultId : subtitle}
               aria-selected={activeChartTabId === tab.id}
               onClick={() => setActiveChartTab(tab.id)}
             >
@@ -334,10 +343,7 @@ export function ChartWorkspace({
         ))}
       </div>
       <header className="chart-workspace-head">
-        <div>
-          <h1>{title}</h1>
-          <p className="muted">{subtitle}</p>
-        </div>
+        <h1 title={subtitle}>{title}</h1>
         <div className="chart-head-actions">
           <div className="chart-layout-tools" role="group" aria-label="展示模式">
             {modeOptions.map(option => (
@@ -389,6 +395,7 @@ export function ChartWorkspace({
           </button>
         </div>
       </header>
+      </div>
 
       {overflowPanels.length || hiddenPanelIds.length ? (
         <div className="panel-overflow-banner" role="status">
@@ -430,7 +437,12 @@ export function ChartWorkspace({
             key={panel.id}
             className={`chart-panel${dragOverPanelId === panel.id ? " is-drop-target" : ""}`}
             data-panel-id={panel.id}
-            onClick={() => setInspectorContext("chart")}
+            data-selected={selectedPanel === panel.id}
+            onClick={event => {
+              if ((event.target as HTMLElement).closest("button")) return;
+              if (onPanelSelect) onPanelSelect(panel.id.split("__copy_")[0]);
+              else setInspectorContext("chart");
+            }}
             onDragOver={event => {
               event.preventDefault();
               setDragOverPanelId(panel.id);
@@ -461,7 +473,7 @@ export function ChartWorkspace({
                 >
                   ⋮⋮
                 </button>
-                <strong>{panel.title}</strong>
+                <strong title={panel.title}>{panel.title}</strong>
               </div>
               <div className="chart-panel-actions">
                 <span className="mode-pill" title={PRESENTATION_LABEL[mode]}>
@@ -532,7 +544,9 @@ export function ChartWorkspace({
               </div>
             </div>
             <div className="chart-panel-body chart-canvas-body">
-              {panel.kind === "spectrogram" && panel.frames.length ? (
+              {panel.kind === "measurement" ? (
+                <MeasuredPlot data={panel.data} title={panel.title}/>
+              ) : panel.kind === "spectrogram" && panel.frames.length ? (
                 <div className="spectrogram-panel">
                   <SpectrogramHost
                     frames={panel.frames}
@@ -548,7 +562,7 @@ export function ChartWorkspace({
                   }}
                   frame={panel.frame}
                   series={panel.series}
-                  highlight={panel.id === "time" || panel.id.startsWith("time__") ? selection : null}
+                  highlight={panel.id === "time" || panel.id === "board-0" || panel.id.startsWith("time__") ? selection : null}
                   axisLabel={panel.axisLabel}
                   aria-label={panel.title}
                   onCursor={index => setCursorReadout(formatCursor(index, panel))}
@@ -564,17 +578,20 @@ export function ChartWorkspace({
         ))}
       </div>
 
-      <div className="cursor-readout muted" aria-live="polite">{cursorReadout}</div>
-
       <div className="range-strip">
         <div className="overview-wrap">
           <OverviewHost
             frame={overview.frame}
             series={overview.series}
             selection={selection}
-            onChange={(first, count) => setAnalysisRange({first, count})}
+            onChange={(first, count) => {
+              if (!rangeBounds) return;
+              const start=Math.max(rangeBounds.first,Math.min(rangeBounds.end-1,Math.round(first)));
+              setAnalysisRange({first:start,count:Math.max(1,Math.min(Math.round(count),rangeBounds.limit,rangeBounds.end-start))});
+            }}
           />
         </div>
+        <div className="cursor-readout muted" title={cursorReadout} aria-live="polite">{cursorReadout}</div>
         <div className="range-controls" role="group" aria-label="分析范围">
           <label className="field">
             <span>起始样本</span>
@@ -584,10 +601,8 @@ export function ChartWorkspace({
               max={rangeBounds ? rangeBounds.end - 1 : undefined}
               value={analysisRange.first}
               onChange={event => {
-                const first = Math.max(
-                  rangeBounds?.first ?? 0,
-                  Number(event.target.value) || 0,
-                );
+                const first = Math.min((rangeBounds?.end ?? Number.MAX_SAFE_INTEGER)-1,
+                  Math.max(rangeBounds?.first ?? 0, Math.trunc(Number(event.target.value) || 0)));
                 const available = rangeBounds
                   ? Math.max(1, rangeBounds.end - first)
                   : analysisRange.count;
@@ -613,19 +628,20 @@ export function ChartWorkspace({
                 const limit = rangeBounds?.limit ?? available;
                 setAnalysisRange({
                   first: analysisRange.first,
-                  count: Math.max(1, Math.min(limit, available, Number(event.target.value) || 1)),
+                  count: Math.max(1, Math.min(limit, available, Math.trunc(Number(event.target.value) || 1))),
                 });
               }}
             />
           </label>
-          <button type="button" disabled={!onSelectFullRange} onClick={() => onSelectFullRange?.()}>
+          <button type="button" title="选择工具允许的全部样本" disabled={!onSelectFullRange} onClick={() => onSelectFullRange?.()}>
             全部样本
           </button>
           <button
             type="button"
+            title="将当前缩放后的时域视图设为分析范围"
             disabled={!rangeBounds}
             onClick={() => {
-              const bounds = hostRefs.current.time?.bounds();
+              const bounds = (hostRefs.current["board-0"] ?? hostRefs.current.time)?.bounds();
               if (!bounds || !rangeBounds) return;
               const from = Math.max(rangeBounds.first, Math.ceil(bounds.first));
               const to = Math.min(rangeBounds.end - 1, Math.floor(bounds.last));
