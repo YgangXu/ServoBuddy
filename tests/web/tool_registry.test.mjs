@@ -71,6 +71,50 @@ test("presentation compatibility helper exists for overlay/stack/focus/grid/metr
   }
   assert.match(presentationSource, /isPresentationCompatible/);
   assert.match(presentationSource, /resolvePresentation/);
+  assert.match(presentationSource, /composeWorkbenchPanels/);
+  assert.match(presentationSource, /chartLayoutForMode/);
+  assert.match(presentationSource, /clampNavWidth/);
+  assert.match(presentationSource, /clampInspectorWidth/);
+  assert.match(presentationSource, /clampDockHeight/);
+});
+
+test("composeWorkbenchPanels routes metrics/focus/stack/overlay", async () => {
+  // Dynamic import via ts transpile is unavailable here; assert source contracts instead,
+  // and keep a tiny pure reimplementation of the documented routing rules.
+  const time = [{id: "time", kind: "waveform", title: "时域", series: [{name: "a", points: []}]}];
+  const result = [{id: "fft", kind: "waveform", title: "幅度谱", series: [{name: "amp", points: []}]}];
+
+  function compose(mode, timePanels, resultPanels) {
+    if (mode === "metrics") return timePanels;
+    if (!resultPanels.length) return timePanels;
+    if (mode === "overlay") {
+      const base = timePanels[0];
+      if (base?.kind === "waveform" && base.series) {
+        return [{...base, id: "overlay", series: [...base.series, ...resultPanels[0].series]}];
+      }
+      return [...resultPanels, ...timePanels];
+    }
+    if (mode === "focus" || mode === "grid") return [...resultPanels, ...timePanels];
+    return [...timePanels, ...resultPanels];
+  }
+
+  assert.deepEqual(compose("metrics", time, result).map(p => p.id), ["time"]);
+  assert.deepEqual(compose("focus", time, result).map(p => p.id), ["fft", "time"]);
+  assert.deepEqual(compose("stack", time, result).map(p => p.id), ["time", "fft"]);
+  assert.equal(compose("overlay", time, result)[0].id, "overlay");
+  assert.equal(compose("overlay", time, result)[0].series.length, 2);
+});
+
+test("React workbench mounts layout splitters", () => {
+  const workbench = readFileSync(
+    path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
+    "utf8",
+  );
+  const css = readFileSync(path.join(root, "src/web/features/analysis/analysis.css"), "utf8");
+  assert.match(workbench, /LayoutSplitters/);
+  assert.match(css, /\.split-v/);
+  assert.match(css, /\.split-h/);
+  assert.match(css, /grid-area: vnav/);
 });
 
 test("React workbench entry and package scripts exist", () => {

@@ -9,7 +9,12 @@ import {ImportWizard} from "@/features/data-import/ImportWizard";
 import {TaskCenter} from "@/features/tasks/TaskCenter";
 import {ensureCatalogLoaded, getTool} from "@/core/tool-runtime/registry";
 import {defaultValues, validateClient} from "@/core/tool-runtime/schema";
-import {resolvePresentation} from "@/core/tool-runtime/presentation";
+import {
+  chartLayoutForMode,
+  composeWorkbenchPanels,
+  resolvePresentation,
+} from "@/core/tool-runtime/presentation";
+import {LayoutSplitters} from "./LayoutSplitters";
 import {
   QUALITY_POLICIES,
   toolSampleLimit,
@@ -634,6 +639,10 @@ export function AnalysisWorkbench() {
     setMessage("工作流完成");
   }, [buildRunBody, datasetsQuery, presentArtifact, projectId, queryClient, setMessage, tool]);
 
+  useEffect(() => {
+    setChartLayout(chartLayoutForMode(presentation));
+  }, [presentation, setChartLayout]);
+
   const panels = useMemo(() => {
     const timePanels: PanelSpec[] = [];
     if (parentPreview) {
@@ -658,19 +667,8 @@ export function AnalysisWorkbench() {
         series: timeSeries,
       });
     }
-    const showResults = resultPanels.length > 0
-      && (presentation === "focus" || presentation === "stack" || presentation === "grid");
-    // Analysis result panels (spectrum dual-view, STFT, correlation) take priority over
-    // time/parent previews so stack/grid layout does not clip them away.
-    if (showResults && (
-      tool?.presentation.chartType === "spectrum"
-      || tool?.presentation.chartType === "spectrogram"
-      || tool?.presentation.chartType === "correlation"
-    )) {
-      return [...resultPanels, ...timePanels];
-    }
-    return showResults ? [...timePanels, ...resultPanels] : timePanels;
-  }, [parentPreview, presentation, resultPanels, timeFrame, timeSeries, tool]);
+    return composeWorkbenchPanels(presentation, timePanels, resultPanels);
+  }, [parentPreview, presentation, resultPanels, timeFrame, timeSeries]);
 
   const rangeBounds = inspection
     ? {
@@ -773,12 +771,15 @@ export function AnalysisWorkbench() {
         )}
       </aside>
 
+      <LayoutSplitters />
+
       <ChartWorkspace
         title="分析画布"
         subtitle={inspection
           ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
           : "请选择数据集"}
         mode={presentation}
+        allowedModes={tool?.presentation.allowedOverrides || []}
         panels={panels}
         overview={{frame: timeFrame, series: timeSeries}}
         rangeBounds={rangeBounds}

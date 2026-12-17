@@ -1,5 +1,5 @@
 import {useMemo, useRef, useState} from "react";
-import {PRESENTATION_LABEL} from "@/core/tool-runtime/presentation";
+import {PRESENTATION_LABEL, chartLayoutForMode} from "@/core/tool-runtime/presentation";
 import {WaveformHost, type WaveformHostHandle} from "@/core/visualization/WaveformHost";
 import {
   SpectrogramHost,
@@ -37,6 +37,7 @@ interface Props {
   title: string;
   subtitle: string;
   mode: PresentationMode;
+  allowedModes?: PresentationMode[];
   panels: PanelSpec[];
   overview: {
     frame: DisplayFrame | null;
@@ -75,14 +76,29 @@ function formatCursor(index: number, panel: WaveformPanel): string {
   return [`#${index}`, axis, ...parts].filter(Boolean).join(" · ");
 }
 
-export function ChartWorkspace({title, subtitle, mode, panels, overview, rangeBounds, onSelectFullRange}: Props) {
+export function ChartWorkspace({
+  title,
+  subtitle,
+  mode,
+  allowedModes = [],
+  panels,
+  overview,
+  rangeBounds,
+  onSelectFullRange,
+}: Props) {
   const chartLayout = useWorkspaceStore(state => state.chartLayout);
   const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
+  const setPresentationOverride = useWorkspaceStore(state => state.setPresentationOverride);
   const analysisRange = useWorkspaceStore(state => state.analysisRange);
   const setAnalysisRange = useWorkspaceStore(state => state.setAnalysisRange);
   const setInspectorContext = useWorkspaceStore(state => state.setInspectorContext);
   const hostRefs = useRef<Record<string, WaveformHostHandle | null>>({});
   const [cursorReadout, setCursorReadout] = useState("点击波形查看光标处数值");
+
+  const modeOptions = useMemo(() => {
+    const unique = new Set<PresentationMode>([mode, ...allowedModes]);
+    return [...unique];
+  }, [allowedModes, mode]);
 
   const visiblePanels = useMemo(() => {
     if (!panels.length) {
@@ -92,12 +108,14 @@ export function ChartWorkspace({title, subtitle, mode, panels, overview, rangeBo
         title: "主图",
         frame: null,
         series: [] as WaveformSeries[],
-        emptyHint: "从左侧打开 Dataset / DerivedSignal，或运行分析生成结果图。",
+        emptyHint: mode === "metrics"
+          ? "当前为仅计算指标模式：结果只出现在下方结果表。"
+          : "从左侧打开 Dataset / DerivedSignal，或运行分析生成结果图。",
       }];
     }
     const limit = chartLayout === "single" ? 1 : chartLayout === "grid" ? 4 : 2;
     return panels.slice(0, limit);
-  }, [chartLayout, panels]);
+  }, [chartLayout, mode, panels]);
 
   const selection = overview.frame
     ? {
@@ -114,20 +132,19 @@ export function ChartWorkspace({title, subtitle, mode, panels, overview, rangeBo
           <p className="muted">{subtitle}</p>
         </div>
         <div className="chart-head-actions">
-          <div className="chart-layout-tools" role="group" aria-label="图形布局">
-            {([
-              ["single", "单图"],
-              ["stack", "上下"],
-              ["split", "左右"],
-              ["grid", "四宫格"],
-            ] as const).map(([id, label]) => (
+          <div className="chart-layout-tools" role="group" aria-label="展示模式">
+            {modeOptions.map(option => (
               <button
-                key={id}
+                key={option}
                 type="button"
-                aria-pressed={chartLayout === id}
-                onClick={() => setChartLayout(id)}
+                aria-pressed={mode === option}
+                title={PRESENTATION_LABEL[option]}
+                onClick={() => {
+                  setPresentationOverride(option);
+                  setChartLayout(chartLayoutForMode(option));
+                }}
               >
-                {label}
+                {PRESENTATION_LABEL[option]}
               </button>
             ))}
           </div>
