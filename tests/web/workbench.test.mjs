@@ -170,6 +170,35 @@ test("React workbench: tool library recent and favorite chips", {timeout: 90000}
   }
 });
 
+test("React workbench: undo and redo view layout changes", {timeout: 90000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await page.getByLabel("分析工具库").waitFor();
+
+    assert.equal(await page.getByRole("button", {name: "撤销"}).isDisabled(), true);
+    await page.getByRole("group", {name: "布局模板"}).getByRole("button", {name: "左右"}).click();
+    assert.ok(await page.locator(".chart-grid").evaluate(node => node.classList.contains("layout-split")));
+    assert.equal(await page.getByRole("button", {name: "撤销"}).isDisabled(), false);
+
+    await page.getByRole("button", {name: "撤销"}).click();
+    assert.ok(await page.locator(".chart-grid").evaluate(node => !node.classList.contains("layout-split")));
+    assert.equal(await page.getByRole("button", {name: "重做"}).isDisabled(), false);
+
+    await page.getByRole("button", {name: "重做"}).click();
+    assert.ok(await page.locator(".chart-grid").evaluate(node => node.classList.contains("layout-split")));
+
+    assert.deepEqual(errors, []);
+  } finally {
+    await shutdown(ctx);
+  }
+});
+
 test("React workbench: chart panel maximize copy close and layout templates", {timeout: 120000}, async () => {
   const ctx = await bootWorkbench();
   try {

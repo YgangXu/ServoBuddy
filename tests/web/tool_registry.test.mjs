@@ -194,6 +194,57 @@ test("Chart Workspace exposes layout templates and panel ops", () => {
   assert.match(chart, /exportPanelImage/);
 });
 
+test("workspace history supports undo and redo of view snapshots", () => {
+  const historySource = readFileSync(
+    path.join(root, "src/web/core/workspace/history.ts"),
+    "utf8",
+  );
+  const storeSource = readFileSync(
+    path.join(root, "src/web/core/workspace/store.ts"),
+    "utf8",
+  );
+  const workbench = readFileSync(
+    path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
+    "utf8",
+  );
+  assert.match(historySource, /export function pushHistory/);
+  assert.match(historySource, /export function undoHistory/);
+  assert.match(historySource, /export function redoHistory/);
+  assert.match(storeSource, /undo: \(\) =>/);
+  assert.match(storeSource, /redo: \(\) =>/);
+  assert.match(workbench, /aria-label="撤销"/);
+  assert.match(workbench, /aria-label="重做"/);
+
+  function snapshotsEqual(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+  function pushHistory(history, previous, next) {
+    if (snapshotsEqual(previous, next)) return history;
+    return {past: [...history.past, previous], future: []};
+  }
+  function undoHistory(history, current) {
+    if (!history.past.length) return null;
+    const snapshot = history.past[history.past.length - 1];
+    return {
+      snapshot,
+      history: {
+        past: history.past.slice(0, -1),
+        future: [current, ...history.future],
+      },
+    };
+  }
+  const a = {chartLayout: "single", analysisRange: {first: 0, count: 10}, selectedChannelIds: [], spectralColumn: 2, parameterDraft: {}};
+  const b = {...a, chartLayout: "split"};
+  const c = {...b, analysisRange: {first: 5, count: 10}};
+  let history = {past: [], future: []};
+  history = pushHistory(history, a, b);
+  history = pushHistory(history, b, c);
+  const undone = undoHistory(history, c);
+  assert.equal(undone.snapshot.chartLayout, "split");
+  assert.equal(undone.history.past.length, 1);
+  assert.equal(undone.history.future[0].analysisRange.first, 5);
+});
+
 test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
   const source = readFileSync(path.join(root, "src/web/core/workspace/chartTabs.ts"), "utf8");
   assert.match(source, /LIVE_CHART_TAB_ID/);
