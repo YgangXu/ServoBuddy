@@ -98,6 +98,10 @@ def check_parameters(operation, parameters, *, rate_hz=None):
             assert_filter_parameters(parameters, rate_hz=rate_hz)
         except ValueError as exc:
             raise _error(str(exc)) from exc
+    elif operation == "time_shift":
+        shift_ns = parameters.get("shift_ns")
+        if type(shift_ns) is not int:
+            raise _error("time_shift requires integer shift_ns")
 
 
 def apply(operation, parameters, source, samples, *, other=None, other_samples=None, quality_policy=None):

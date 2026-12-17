@@ -477,6 +477,10 @@ test("Four-layer data model links derived processing to analysis lineage", () =>
     path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
     "utf8",
   );
+  const execution = readFileSync(
+    path.join(root, "src/web/features/analysis/hooks/useAnalysisExecution.ts"),
+    "utf8",
+  );
   assert.match(layers, /L1 Dataset/);
   assert.match(layers, /L2 Derived/);
   assert.match(layers, /L3 Analysis/);
@@ -484,7 +488,8 @@ test("Four-layer data model links derived processing to analysis lineage", () =>
   assert.match(layers, /export function derivedLineage/);
   assert.match(sourcePane, /analysisLineage/);
   assert.match(sourcePane, /derivedLineage/);
-  assert.match(workbench, /派生数据已生成/);
+  assert.match(execution, /派生数据已生成/);
+  assert.match(execution, /createDerivedSignal/);
   assert.match(workbench, /createDerivedSignal/);
 
   function isDerivedInspection(source) {
@@ -521,6 +526,10 @@ test("Analysis result groups keep observe and analysis canvases separate", () =>
     path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
     "utf8",
   );
+  const results = readFileSync(
+    path.join(root, "src/web/features/analysis/hooks/useResultController.ts"),
+    "utf8",
+  );
   assert.match(source, /export function panelsForActiveGroup/);
   assert.match(source, /export function defaultGroupLayout/);
   assert.match(source, /export function resultGroupLabel/);
@@ -528,7 +537,7 @@ test("Analysis result groups keep observe and analysis canvases separate", () =>
   assert.match(source, /Single-input tools/);
   assert.match(source, /BINARY_OPS/);
   assert.match(workbench, /panelsForActiveGroup/);
-  assert.match(workbench, /resultGroupLabel/);
+  assert.match(results, /resultGroupLabel/);
   assert.doesNotMatch(workbench, /composeWorkbenchPanels/);
   const params = readFileSync(
     path.join(root, "src/web/features/analysis/inspector/ParamsPane.tsx"),

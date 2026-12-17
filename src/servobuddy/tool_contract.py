@@ -30,6 +30,8 @@ def assert_filter_parameters(parameters, *, rate_hz=None):
         raise ValueError("filter family must be 'fir' or 'iir'")
     if kind not in FILTER_KINDS:
         raise ValueError(f"filter kind must be one of {FILTER_KINDS}")
+    if kind == "notch" and family != "iir":
+        raise ValueError("notch is an IIR filter")
     if direction not in FILTER_DIRECTIONS:
         raise ValueError(f"direction must be one of {FILTER_DIRECTIONS}")
     if family == "fir":
@@ -42,6 +44,10 @@ def assert_filter_parameters(parameters, *, rate_hz=None):
             raise ValueError(f"IIR order must be one of {IIR_ORDERS}")
         if kind in ("bandpass", "bandstop", "notch") and order != 2:
             raise ValueError("band/notch IIR filters require order 2")
+        if kind == "notch":
+            q = parameters.get("q")
+            if isinstance(q, bool) or not isinstance(q, (int, float)) or not 0.1 <= float(q) <= 1000:
+                raise ValueError("notch requires q in [0.1, 1000]")
     cutoff = parameters.get("cutoff_hz")
     if rate_hz is not None and rate_hz > 0:
         nyquist = rate_hz / 2

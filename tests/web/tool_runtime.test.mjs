@@ -118,4 +118,37 @@ test("filter collect forces band IIR order 2", () => {
   assert.match(catalog, /kind === "bandpass" \|\| kind === "bandstop"/);
   assert.match(catalog, /parameters\.order = 2/);
   assert.match(catalog, /zero_pad: Boolean\(values\.zero_pad\)/);
+  assert.match(catalog, /value: "notch"/);
+  assert.match(catalog, /kind === "notch"/);
+  assert.match(catalog, /analysis\.time_shift/);
+  assert.match(catalog, /parameters\.shift_ns = Math\.trunc/);
+});
+
+test("composite board builds requests from the tool catalog", () => {
+  const fs = require("fs");
+  const source = fs.readFileSync(
+    path.join(root, "src/web/features/analysis/SampleDesk.tsx"),
+    "utf8",
+  );
+  assert.match(source, /getTool\(toolId\)/);
+  assert.match(source, /analysis\.bode/);
+  assert.match(source, /analysis\.psd/);
+  assert.doesNotMatch(source, /tool:"fft"/);
+  assert.doesNotMatch(source, /tool:"statistics"/);
+});
+
+test("workbench process chain posts the existing workflow task", () => {
+  const fs = require("fs");
+  const chain = fs.readFileSync(
+    path.join(root, "src/web/features/analysis/ProcessChain.tsx"),
+    "utf8",
+  );
+  const execution = fs.readFileSync(
+    path.join(root, "src/web/features/analysis/hooks/useAnalysisExecution.ts"),
+    "utf8",
+  );
+  assert.match(chain, /aria-label="处理链"/);
+  assert.doesNotMatch(chain, /预处理工作流/);
+  assert.match(execution, /createAnalysisWorkflow/);
+  assert.match(execution, /direction: "zero_phase"/);
 });

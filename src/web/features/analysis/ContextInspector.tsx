@@ -1,4 +1,4 @@
-import {useMemo} from "react";
+import {useMemo, type ReactNode} from "react";
 import type {ToolDefinition} from "@/core/tool-runtime/registry";
 import type {AnalysisResultView} from "@/shared/types/analysis";
 import type {DatasetInspection, DatasetSummary} from "@/services/api/datasets";
@@ -20,6 +20,7 @@ interface Props {
   result?: AnalysisResultView | null;
   inspection?: DatasetInspection | null;
   datasetLabel?: string;
+  processChain?: ReactNode;
 }
 
 /**
@@ -34,6 +35,7 @@ export function ContextInspector({
   result,
   inspection,
   datasetLabel,
+  processChain,
 }: Props) {
   const context = useWorkspaceStore(state => state.inspectorContext);
   const pane = useWorkspaceStore(state => state.inspectorPane);
@@ -146,6 +148,7 @@ export function ContextInspector({
             result={result}
             datasetLabel={datasetLabel}
             channelNames={channelNames}
+            processChain={processChain}
           />
         ) : null}
       </div>

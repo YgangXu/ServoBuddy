@@ -266,6 +266,7 @@ const FILTER_KIND_OPTIONS = [
   {value: "highpass", label: "高通"},
   {value: "bandpass", label: "带通"},
   {value: "bandstop", label: "带阻"},
+  {value: "notch", label: "陷波"},
 ];
 const FILTER_DIRECTION_OPTIONS = [
   {value: "zero_phase", label: "零相位（双向）"},
@@ -324,6 +325,29 @@ function transformParameterFields(
         step: 0.1,
         required: true,
         when: {field: "kind", equals: "highpass"},
+      },
+      {
+        key: "cutoff_hz",
+        label: "陷波频率",
+        type: "number",
+        unit: "Hz",
+        default: Number(defaults.cutoff_hz ?? 50),
+        min: 0,
+        step: 0.1,
+        required: true,
+        when: {field: "kind", equals: "notch"},
+      },
+      {
+        key: "q",
+        label: "品质因数 Q",
+        type: "number",
+        default: Number(defaults.q ?? 10),
+        min: 0.1,
+        max: 1000,
+        step: 0.1,
+        required: true,
+        when: {field: "kind", equals: "notch"},
+        description: "陷波仅支持 IIR，阶数固定为 2",
       },
       {
         key: "cutoff_low_hz",
@@ -403,6 +427,19 @@ function transformParameterFields(
         type: "enum",
         default: String(defaults.direction ?? "zero_phase"),
         options: FILTER_DIRECTION_OPTIONS,
+      },
+    ];
+  }
+  if (operation === "time_shift") {
+    return [
+      {
+        key: "shift_ns",
+        label: "时间平移",
+        type: "integer",
+        unit: "ns",
+        default: Number(defaults.shift_ns ?? 0),
+        required: true,
+        description: "平移后 t0 不得小于 0",
       },
     ];
   }
@@ -512,6 +549,13 @@ function collectTransformParameters(
       kind,
       direction: values.direction || "zero_phase",
     };
+    if (kind === "notch") {
+      parameters.family = "iir";
+      parameters.order = 2;
+      parameters.q = Number(values.q);
+      parameters.cutoff_hz = Number(values.cutoff_hz);
+      return parameters;
+    }
     if (kind === "bandpass" || kind === "bandstop") {
       parameters.cutoff_hz = [Number(values.cutoff_low_hz), Number(values.cutoff_high_hz)];
     } else if (values.cutoff_hz !== undefined && values.cutoff_hz !== "") {
@@ -532,6 +576,9 @@ function collectTransformParameters(
   for (const key of keys) {
     if (values[key] === undefined || values[key] === null || values[key] === "") continue;
     parameters[key] = values[key];
+  }
+  if (operation === "time_shift" && parameters.shift_ns !== undefined) {
+    parameters.shift_ns = Math.trunc(Number(parameters.shift_ns));
   }
   return parameters;
 }
@@ -834,6 +881,7 @@ export const ANALYSIS_TOOLS: ToolDefinition[] = [
   transformTool("analysis.square", "平方", "square", {}),
   transformTool("analysis.sqrt", "平方根", "sqrt", {}),
   transformTool("analysis.scale", "缩放偏置", "scale", {scale: 1, offset: 0}),
+  transformTool("analysis.time_shift", "时间平移", "time_shift", {shift_ns: 0}),
   transformTool("analysis.add", "两信号相加", "add", {}),
   transformTool("analysis.subtract", "两信号相减", "subtract", {}),
   transformTool("analysis.multiply", "两信号相乘", "multiply", {}),

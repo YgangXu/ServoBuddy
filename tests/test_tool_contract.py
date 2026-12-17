@@ -70,6 +70,39 @@ class ToolContractTests(unittest.TestCase):
             "taps": 63,
         }, rate_hz=1000)
 
+    def test_notch_requires_iir_and_q(self):
+        with self.assertRaises(ValueError):
+            assert_filter_parameters({
+                "family": "fir",
+                "kind": "notch",
+                "direction": "zero_phase",
+                "cutoff_hz": 50,
+                "taps": 63,
+                "q": 10,
+            }, rate_hz=1000)
+        with self.assertRaises(ValueError):
+            assert_filter_parameters({
+                "family": "iir",
+                "kind": "notch",
+                "direction": "zero_phase",
+                "cutoff_hz": 50,
+                "order": 2,
+                "q": 0.01,
+            }, rate_hz=1000)
+        assert_filter_parameters({
+            "family": "iir",
+            "kind": "notch",
+            "direction": "zero_phase",
+            "cutoff_hz": 50,
+            "order": 2,
+            "q": 10,
+        }, rate_hz=1000)
+
+    def test_time_shift_requires_integer_ns(self):
+        with self.assertRaises(ValueError):
+            check_parameters("time_shift", {"shift_ns": 1.5})
+        check_parameters("time_shift", {"shift_ns": 0})
+
 
 if __name__ == "__main__":
     unittest.main()

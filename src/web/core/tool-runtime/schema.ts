@@ -194,6 +194,13 @@ export function filterCrossValidate(
     const taps = asNumber(values.taps);
     if (taps === undefined) errors.push("FIR taps 为必填项");
   }
+  if (kind === "notch") {
+    if (family === "fir") errors.push("陷波仅支持 IIR");
+    const q = asNumber(values.q);
+    if (q === undefined || q < 0.1 || q > 1000) {
+      errors.push("品质因数 Q 必须在 0.1..1000");
+    }
+  }
   if (family === "iir" && (kind === "lowpass" || kind === "highpass")) {
     const order = asNumber(values.order);
     if (order === undefined) errors.push("IIR 阶数为必填项");
