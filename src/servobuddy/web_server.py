@@ -17,6 +17,7 @@ from . import outbox
 from .analysis_job import JobError
 from .display import MAX_MESSAGE_BYTES
 from .errors import AppError
+from .dataset import default_workspace_path
 from .monitor_application import MonitorApplication
 from .signal_analysis import AnalysisError
 
@@ -566,11 +567,17 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workspace", default=".workspace/servobuddy")
+    parser.add_argument(
+        "--workspace",
+        default=str(default_workspace_path()),
+        help="Workspace directory (Windows default: %%LOCALAPPDATA%%\\ServoBuddy\\workspace)",
+    )
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
-    with Server(args.port, args.workspace) as server:
+    workspace = Path(args.workspace).expanduser().resolve()
+    with Server(args.port, workspace) as server:
         print(f"ServoBuddy Monitor: {server.origin}", flush=True)
+        print(f"Workspace: {workspace}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

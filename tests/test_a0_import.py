@@ -457,6 +457,48 @@ class A0ImportTests(unittest.TestCase):
         content, _ = self.jobs.read_content(finished["artifact_id"])
         self.assertEqual(json.loads(content)["status"], "complete")
 
+    def test_import_commit_under_deep_windows_like_workspace(self):
+        # Repro WinError 3 from Downloads\\ServoBuddy-… (2)\\workspace\\…\\artifacts\\.staging\\…
+        deep = (
+            Path(tempfile.mkdtemp())
+            / "Downloads"
+            / "ServoBuddy-cursor-workbench-ux-cleanup-1307 (2)"
+            / "workspace"
+            / "servobuddy"
+        )
+        store = DatasetStore(deep)
+        workbench = AnalysisWorkbench(store)
+        jobs = AnalysisJobs(workbench, "11111111-1111-4111-8111-111111111111")
+        jobs.start()
+        try:
+            source = jobs.imports.register_source(
+                filename="chirp.txt",
+                content=b"time\tchirp\tposition\n0\t0.1\t0.2\n0.000390625\t0.3\t0.4\n",
+            )
+            mapping = {
+                "header_row": 0, "data_start_row": 1, "delimiter": "\t",
+                "time_column": 0, "time_unit": "s", "time_mode": "relative",
+                "channels": [
+                    {"column": 1, "name": "chirp", "unit": "1"},
+                    {"column": 2, "name": "position", "unit": "1"},
+                ],
+            }
+            accepted = jobs.submit_import(
+                {"source_id": source["source_id"], "mapping": mapping}, str(uuid4()),
+            )
+            finished = None
+            for _ in range(200):
+                finished = jobs.get_task(accepted["task_id"])
+                if finished["status"] in {"succeeded", "failed", "cancelled"}:
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(finished)
+            self.assertEqual(finished["status"], "succeeded", finished.get("error"))
+            content, _ = jobs.read_content(finished["artifact_id"])
+            self.assertIsNotNone(json.loads(content).get("dataset_id"))
+        finally:
+            jobs.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
+from .dataset import ensure_directory
 from .dataset_export import mapping_from_sidecar
 from .errors import AppError
 from .import_adapters import probe_file, read_table
@@ -26,7 +27,7 @@ class ImportService:
         self.project_id = project_id
         self.workspace = Path(store.workspace)
         self.imports_root = self.workspace / "imports"
-        self.imports_root.mkdir(parents=True, exist_ok=True)
+        ensure_directory(self.imports_root)
         self.database = self.workspace / "imports.sqlite"
         self.tasks = tasks
         self._prepare()
@@ -69,7 +70,7 @@ class ImportService:
         digest = hashlib.sha256(content).hexdigest()
         relative = f"{source_id}/{filename}"
         target = self._contained(relative)
-        target.parent.mkdir(parents=True, exist_ok=True)
+        ensure_directory(target.parent)
         with target.open("xb") as file:
             file.write(content)
         from .dataset import utc_now
@@ -254,7 +255,7 @@ class ImportService:
         }
         if not normalized["ok"]:
             asset_dir = self.imports_root / source_id / "asset"
-            asset_dir.mkdir(parents=True, exist_ok=True)
+            ensure_directory(asset_dir)
             report_path = asset_dir / "import_report.json"
             report.update({
                 "status": "profile_incompatible",
