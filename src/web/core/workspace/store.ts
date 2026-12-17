@@ -3,6 +3,13 @@
 import {create} from "zustand";
 import {persist} from "zustand/middleware";
 import type {PresentationMode, QualityPolicy} from "@/shared/types/analysis";
+import {
+  LIVE_CHART_TAB_ID,
+  closeChartTab as closeChartTabPure,
+  createLiveChartTab,
+  openOrFocusChartTab as openOrFocusChartTabPure,
+  type ChartTab,
+} from "./chartTabs";
 
 export type InspectorContext =
   | "tool"
@@ -27,6 +34,8 @@ export interface ComparisonSelection {
   manifestHash?: string;
 }
 
+export type {ChartTab};
+
 export interface WorkspaceState {
   toolId: string;
   toolQuery: string;
@@ -39,6 +48,8 @@ export interface WorkspaceState {
   inspectorWidth: number;
   dockHeight: number;
   chartLayout: ChartLayoutTemplate;
+  chartTabs: ChartTab[];
+  activeChartTabId: string;
   selectedDatasetId?: string;
   selectedChannelIds: string[];
   selectedResultId?: string;
@@ -57,6 +68,9 @@ export interface WorkspaceState {
   setBottomTab: (tab: WorkspaceState["bottomTab"]) => void;
   setSizes: (sizes: Partial<Pick<WorkspaceState, "navWidth" | "inspectorWidth" | "dockHeight">>) => void;
   setChartLayout: (layout: ChartLayoutTemplate) => void;
+  openOrFocusChartTab: (next: {resultId: string; label: string}) => void;
+  setActiveChartTab: (tabId: string) => void;
+  closeChartTab: (tabId: string) => void;
   setSelectedDatasetId: (id?: string) => void;
   setSelectedChannelIds: (ids: string[]) => void;
   setSelectedResultId: (id?: string) => void;
@@ -85,6 +99,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       inspectorWidth: 300,
       dockHeight: 220,
       chartLayout: "single",
+      chartTabs: [createLiveChartTab()],
+      activeChartTabId: LIVE_CHART_TAB_ID,
       selectedChannelIds: [],
       analysisRange: {first: 0, count: 2048},
       qualityPolicyMode: "valid",
@@ -102,6 +118,43 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setBottomTab: bottomTab => set({bottomTab}),
       setSizes: sizes => set(sizes),
       setChartLayout: chartLayout => set({chartLayout}),
+      openOrFocusChartTab: next => set(state => {
+        const routed = openOrFocusChartTabPure(state.chartTabs, next);
+        return {
+          chartTabs: routed.tabs,
+          activeChartTabId: routed.activeChartTabId,
+          selectedResultId: next.resultId,
+          inspectorContext: "result",
+          bottomTab: "results",
+        };
+      }),
+      setActiveChartTab: tabId => set(state => {
+        const tab = state.chartTabs.find(item => item.id === tabId);
+        if (!tab) return state;
+        if (tab.kind === "live") {
+          return {
+            activeChartTabId: tabId,
+            selectedResultId: undefined,
+            inspectorContext: "data",
+          };
+        }
+        return {
+          activeChartTabId: tabId,
+          selectedResultId: tab.resultId,
+          inspectorContext: "result",
+          bottomTab: "results",
+        };
+      }),
+      closeChartTab: tabId => set(state => {
+        const routed = closeChartTabPure(state.chartTabs, state.activeChartTabId, tabId);
+        const active = routed.tabs.find(item => item.id === routed.activeChartTabId);
+        return {
+          chartTabs: routed.tabs,
+          activeChartTabId: routed.activeChartTabId,
+          selectedResultId: active?.kind === "result" ? active.resultId : undefined,
+          inspectorContext: active?.kind === "result" ? "result" : "data",
+        };
+      }),
       setSelectedDatasetId: selectedDatasetId => set({selectedDatasetId}),
       setSelectedChannelIds: selectedChannelIds => set({selectedChannelIds}),
       setSelectedResultId: selectedResultId => set(state => {
