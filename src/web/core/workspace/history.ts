@@ -5,6 +5,7 @@ export type UndoableSnapshot = {
   chartLayout: string;
   analysisRange: {first: number; count: number};
   selectedChannelIds: string[];
+  visibleChannelIds: string[];
   spectralColumn: number;
   parameterDraft: Record<string, unknown>;
 };

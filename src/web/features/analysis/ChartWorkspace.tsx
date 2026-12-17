@@ -1,5 +1,5 @@
 import {MeasuredPlot, type Measurement} from "./MeasuredPlot";
-import {useEffect, useMemo, useRef, useState, type ReactNode} from "react";
+import {useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from "react";
 import {
   PRESENTATION_LABEL,
   chartLayoutForMode,
@@ -118,6 +118,9 @@ interface Props {
   onSelectFullRange?: () => void;
   onViewActions?: (actions: ChartViewActions) => void;
   onCursorReadout?: (text: string) => void;
+  /** Click a series legend / reverse-locate channel (observe charts). */
+  onSeriesSelect?: (channelId: string) => void;
+  focusedChannelId?: string;
 }
 
 const LAYOUT_LABEL: Record<ChartLayoutTemplate, string> = {
@@ -186,6 +189,8 @@ export function ChartWorkspace({
   onSelectFullRange,
   onViewActions,
   onCursorReadout,
+  onSeriesSelect,
+  focusedChannelId,
 }: Props) {
   const chartLayout = useWorkspaceStore(state => state.chartLayout);
   const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
@@ -602,21 +607,42 @@ export function ChartWorkspace({
                   <p className="spectrogram-note muted">{spectrogramNote(panel.frames, panel.metrics)}</p>
                 </div>
               ) : panel.kind === "waveform" && panel.frame && panel.series.length ? (
-                <WaveformHost
-                  ref={handle => {
-                    hostRefs.current[panel.id] = handle;
-                  }}
-                  frame={panel.frame}
-                  series={panel.series}
-                  highlight={panel.id === "time" || panel.id === "board-0" || panel.id.startsWith("time__") ? selection : null}
-                  axisLabel={panel.axisLabel}
-                  aria-label={panel.title}
-                  onCursor={index => {
-                    const text = formatCursor(index, panel);
-                    setCursorReadout(text);
-                    onCursorReadout?.(text);
-                  }}
-                />
+                <>
+                  <WaveformHost
+                    ref={handle => {
+                      hostRefs.current[panel.id] = handle;
+                    }}
+                    frame={panel.frame}
+                    series={panel.series}
+                    highlight={panel.id === "time" || panel.id === "board-0" || panel.id.startsWith("time__") ? selection : null}
+                    axisLabel={panel.axisLabel}
+                    aria-label={panel.title}
+                    onCursor={index => {
+                      const text = formatCursor(index, panel);
+                      setCursorReadout(text);
+                      onCursorReadout?.(text);
+                    }}
+                  />
+                  {onSeriesSelect && panel.series.some(item => item.channelId) ? (
+                    <div className="series-legend" aria-label="曲线图例">
+                      {panel.series.map(item => (
+                        item.channelId ? (
+                          <button
+                            key={item.channelId}
+                            type="button"
+                            className={`series-legend-item${focusedChannelId === item.channelId ? " is-focused" : ""}`}
+                            style={{"--trace": item.color} as CSSProperties}
+                            title="定位左侧通道"
+                            aria-label={`定位通道 ${item.name || item.channelId}`}
+                            onClick={() => onSeriesSelect(item.channelId!)}
+                          >
+                            {item.name || item.channelId}
+                          </button>
+                        ) : null
+                      ))}
+                    </div>
+                  ) : null}
+                </>
               ) : (
                 <div className="empty">
                   <strong>等待数据</strong>

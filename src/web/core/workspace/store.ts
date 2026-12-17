@@ -83,7 +83,10 @@ export interface WorkspaceState {
   /** Most-recently-used tool ids (newest first). */
   recentToolIds: string[];
   selectedDatasetId?: string;
+  /** Analysis input channels (ordered). Independent from chart visibility. */
   selectedChannelIds: string[];
+  /** Observe-chart overlay channels (勾选显隐). Independent from analysis input. */
+  visibleChannelIds: string[];
   selectedResultId?: string;
   analysisRange: {first: number; count: number};
   qualityPolicyMode: QualityPolicyMode;
@@ -114,6 +117,8 @@ export interface WorkspaceState {
   recordRecentTool: (toolId: string) => void;
   setSelectedDatasetId: (id?: string) => void;
   setSelectedChannelIds: (ids: string[]) => void;
+  setVisibleChannelIds: (ids: string[]) => void;
+  toggleVisibleChannel: (channelId: string) => void;
   setSelectedResultId: (id?: string) => void;
   setAnalysisRange: (range: {first: number; count: number}) => void;
   setQualityPolicyMode: (mode: QualityPolicyMode) => void;
@@ -136,6 +141,7 @@ function captureUndoable(state: WorkspaceState): UndoableSnapshot {
     chartLayout: state.chartLayout,
     analysisRange: {...state.analysisRange},
     selectedChannelIds: [...state.selectedChannelIds],
+    visibleChannelIds: [...state.visibleChannelIds],
     spectralColumn: state.spectralColumn,
     parameterDraft: {...state.parameterDraft},
   };
@@ -147,6 +153,7 @@ function applyUndoable(snapshot: UndoableSnapshot) {
     chartLayout: snapshot.chartLayout as ChartLayoutTemplate,
     analysisRange: {...snapshot.analysisRange},
     selectedChannelIds: [...snapshot.selectedChannelIds],
+    visibleChannelIds: [...(snapshot.visibleChannelIds || [])],
     spectralColumn: snapshot.spectralColumn,
     parameterDraft: {...snapshot.parameterDraft},
   };
@@ -190,6 +197,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       unfavoriteToolIds: [],
       recentToolIds: [],
       selectedChannelIds: [],
+      visibleChannelIds: [],
       analysisRange: {first: 0, count: 2048},
       qualityPolicyMode: "valid",
       spectralColumn: 2,
@@ -300,7 +308,20 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         recentToolIds: pushRecentToolId(state.recentToolIds, toolId),
       })),
       setSelectedDatasetId: selectedDatasetId => set({selectedDatasetId,history:{past:[],future:[]}}),
-      setSelectedChannelIds: selectedChannelIds => set(state => withHistory(state, {selectedChannelIds})),
+      setSelectedChannelIds: selectedChannelIds => set(state => withHistory(state, {
+        selectedChannelIds,
+        // Selecting for analysis also ensures the channel is on the observe chart.
+        visibleChannelIds: Array.from(new Set([
+          ...state.visibleChannelIds,
+          ...selectedChannelIds,
+        ])),
+      })),
+      setVisibleChannelIds: visibleChannelIds => set(state => withHistory(state, {visibleChannelIds})),
+      toggleVisibleChannel: channelId => set(state => withHistory(state, {
+        visibleChannelIds: state.visibleChannelIds.includes(channelId)
+          ? state.visibleChannelIds.filter(id => id !== channelId)
+          : [...state.visibleChannelIds, channelId],
+      })),
       setSelectedResultId: selectedResultId => set(state => {
         if (state.selectedResultId === selectedResultId) return state;
         const inspectorContext = selectedResultId ? "result" as const : "tool" as const;

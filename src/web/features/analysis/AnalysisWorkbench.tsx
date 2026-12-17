@@ -19,6 +19,7 @@ import {
   panelsForActiveGroup,
   resultGroupLabel,
 } from "@/core/workspace/analysisGroups";
+import {applyFocusHighlight} from "@/core/workspace/channelLink";
 import {LIVE_CHART_TAB_ID} from "@/core/workspace/chartTabs";
 import {ChromeMoreMenu} from "./ChromeMoreMenu";
 import {LayoutSplitters} from "./LayoutSplitters";
@@ -212,6 +213,8 @@ export function AnalysisWorkbench() {
   const presentationOverride = useWorkspaceStore(state => state.presentationOverride);
   const selectedDatasetId = useWorkspaceStore(state => state.selectedDatasetId);
   const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
+  const visibleChannelIds = useWorkspaceStore(state => state.visibleChannelIds);
+  const setVisibleChannelIds = useWorkspaceStore(state => state.setVisibleChannelIds);
   const selectedResultId = useWorkspaceStore(state => state.selectedResultId);
   const analysisRange = useWorkspaceStore(state => state.analysisRange);
   const qualityPolicyMode = useWorkspaceStore(state => state.qualityPolicyMode);
@@ -367,7 +370,10 @@ export function AnalysisWorkbench() {
     setInspection(next);
     setChannelIndex(prev => ({...prev, [datasetId]: next.channels}));
     setSelectedDatasetId(datasetId);
-    if (!options?.preserveChannels) setSelectedChannelIds([]);
+    if (!options?.preserveChannels) {
+      setSelectedChannelIds([]);
+      setVisibleChannelIds([]);
+    }
     board.start(next);
     applyFullRange(next, toolId || "analysis.statistics");
     useWorkspaceStore.setState({history:{past:[],future:[]}});
@@ -412,6 +418,7 @@ export function AnalysisWorkbench() {
     setActiveTab,
     setMessage,
     setSelectedChannelIds,
+    setVisibleChannelIds,
     setSelectedDatasetId,
     toolId,
   ]);
@@ -526,8 +533,9 @@ export function AnalysisWorkbench() {
     presentedArtifactId.current = null;
   }, [activeChartTabId]);
 
+  // Observe chart draws visibleChannelIds; analysis uses selectedChannelIds.
   useEffect(() => {
-    if (!inspection || !selectedChannelIds.length) {
+    if (!inspection || !visibleChannelIds.length) {
       setTimeSeries([]);
       setTimeFrame(null);
       return;
@@ -536,12 +544,19 @@ export function AnalysisWorkbench() {
     const token = getAuthToken();
     const start = Math.max(inspection.first,Math.min(analysisRange.first,inspection.end-65536));
     const count = Math.min(65536, inspection.end - start);
+    const known = new Set(inspection.channels.map(channel => channel.channel_id));
+    const plotIds = visibleChannelIds.filter(id => known.has(id));
+    if (!plotIds.length) {
+      setTimeSeries([]);
+      setTimeFrame(null);
+      return;
+    }
     setTimeSeries([]);
     setTimeFrame(null);
     void (async () => {
       try {
         const series: WaveformSeries[] = [];
-        for (const [index, channelId] of selectedChannelIds.entries()) {
+        for (const [index, channelId] of plotIds.entries()) {
           const channel = inspection.channels.find(item => item.channel_id === channelId);
           const points = await fetchEnvelope(
             inspection.dataset_id,
@@ -554,13 +569,14 @@ export function AnalysisWorkbench() {
           );
           if (cancelled) return;
           series.push({
+            channelId,
             color: COLORS[(parentPreview ? index + 1 : index) % COLORS.length],
             name: (channel?.name || channelId) + (channel?.unit && channel.unit!=="1" ? " ("+channel.unit+")" : ""),
             points,
           });
         }
         if (cancelled) return;
-        setTimeSeries(series);
+        setTimeSeries(applyFocusHighlight(series, selectedChannelIds[0]));
         setTimeFrame(buildFrame(inspection.time_base, start, count, series[0]?.points.length || 0));
       } catch (error) {
         if (!cancelled) {
@@ -571,7 +587,15 @@ export function AnalysisWorkbench() {
     return () => {
       cancelled = true;
     };
-  }, [inspection, parentPreview, selectedChannelIds, setMessage,analysisRange.first,qualityPolicyMode]);
+  }, [
+    inspection,
+    parentPreview,
+    visibleChannelIds,
+    selectedChannelIds,
+    setMessage,
+    analysisRange.first,
+    qualityPolicyMode,
+  ]);
 
   useEffect(() => {
     if (!activeResult) {
@@ -1156,6 +1180,7 @@ export function AnalysisWorkbench() {
                         setInspection(null);
                         setSelectedDatasetId(undefined);
                         setSelectedChannelIds([]);
+                        setVisibleChannelIds([]);
                       }
                       await queryClient.invalidateQueries({queryKey: ["datasets"]});
                       setMessage(kind === "derived_signal" ? "派生信号已删除" : "数据集已删除");
@@ -1183,6 +1208,7 @@ export function AnalysisWorkbench() {
                         setInspection(null);
                         setSelectedDatasetId(undefined);
                         setSelectedChannelIds([]);
+                        setVisibleChannelIds([]);
                       }
                       await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
                       await queryClient.invalidateQueries({queryKey: ["datasets"]});
@@ -1218,6 +1244,11 @@ export function AnalysisWorkbench() {
         rangeBounds={rangeBounds}
         onSelectFullRange={inspection ? () => applyFullRange(inspection,composite?"analysis.statistics":toolId) : undefined}
         onViewActions={actions => { viewActionsRef.current = actions; }}
+        focusedChannelId={selectedChannelIds[0]}
+        onSeriesSelect={channelId => {
+          if (!inspection) return;
+          void activateChannel(inspection.dataset_id, channelId, false);
+        }}
       />
 
       <ContextInspector

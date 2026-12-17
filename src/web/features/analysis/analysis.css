@@ -1103,14 +1103,23 @@ button.linkish:hover {
 .resource-tree .resource-item {justify-content:flex-start;border:0;min-height:27px;padding:4px 7px;margin:1px 0;background:transparent;border-radius:5px;color:#344861}
 .resource-item span,.channel-row .channel-name,.chart-workspace-head h1 {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .resource-item:before {content:"";width:10px;height:11px;flex:none;border:1px solid #8da7c4;border-radius:2px;background:linear-gradient(#b0c8e5 2px,transparent 2px)}
-.resource-tree .resource-item:hover,.channel-list .channel-row:hover {background:#f1f6fc}
+.resource-tree .resource-item:hover,.channel-list .channel-select:hover {background:#f1f6fc}
 .resource-tree .resource-item[aria-pressed=true] {background:#e4f0ff;color:#075dbb}
 .resource-tree .resource-item[aria-pressed=true]:before {border-color:#2481ea}
 .resource-tree .channel-list {padding:2px 0 3px 9px!important;margin-left:11px;border-left:1px solid #dce6f1}
-.resource-tree .channel-row {justify-content:flex-start;gap:8px;margin:0;padding:3px 4px;min-height:24px;border-radius:4px}
+.resource-tree .channel-row {
+  display:flex;align-items:center;gap:4px;margin:0;padding:1px 2px;min-height:24px;border-radius:4px;
+}
+.channel-row .channel-visible {flex:none;margin:0;accent-color:#2585ed}
+.channel-row .channel-select {
+  flex:1;display:flex;align-items:center;gap:8px;min-width:0;border:0;background:transparent;
+  padding:3px 4px;border-radius:4px;font:inherit;cursor:pointer;text-align:left;
+}
 .channel-row .channel-name {flex:1;padding:0;color:#425772;text-align:left}
+.channel-row .channel-role {flex:none;font-size:10px}
+.channel-row.is-selected .channel-select {background:#e4f0ff}
 .channel-row.is-selected .channel-name,
-.channel-row[aria-current=true] .channel-name {color:#075ebd}
+.channel-row .channel-select[aria-current=true] .channel-name {color:#075ebd}
 .workbench-shell .dock-tabs {padding:2px;gap:2px;overflow-x:auto;scrollbar-width:thin}
 .workbench-shell .dock-tabs button,.chart-workspace .chart-layout-tools button,.chart-workspace .chart-head-actions>button {
   padding:4px 8px;border:0;white-space:nowrap;background:transparent;color:#536982;border-radius:4px
@@ -1156,7 +1165,19 @@ button.linkish:hover {
 }
 
 .channel-row .trace-color {width:14px;height:2px;flex:none;border-radius:1px}
-.resource-tree .channel-row {gap:8px}
+.resource-tree .channel-row {gap:4px}
+.series-legend {
+  display:flex;flex-wrap:wrap;gap:4px 8px;padding:4px 6px 0;font-size:11px;
+}
+.series-legend-item {
+  border:0;background:transparent;padding:0 0 0 12px;font:inherit;cursor:pointer;
+  color:#536982;position:relative;
+}
+.series-legend-item:before {
+  content:"";position:absolute;left:0;top:50%;width:8px;height:2px;margin-top:-1px;
+  background:var(--trace, #8da7c4);
+}
+.series-legend-item.is-focused {color:#075ebd;font-weight:600}
 .workbench-shell .inspector-stack,.workbench-shell .parameter-form {align-content:start;gap:9px}
 .workbench-shell .context-inspector .muted {margin:5px 0;overflow-wrap:anywhere}
 .workbench-shell .context-inspector h3 {border-left:3px solid #4599f5;padding-left:7px}

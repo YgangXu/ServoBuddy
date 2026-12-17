@@ -5,7 +5,7 @@ import {resolveResourceSelection, useWorkspaceStore} from "@/core/workspace/stor
 interface Props {
   tree: ResourceNode[];
   onOpenDataset: (datasetId: string) => void;
-  /** Activate a channel under a dataset. multi=true adds/toggles overlay selection. */
+  /** Select channel as analysis input. multi=true adds/toggles with Ctrl/⌘. */
   onActivateChannel?: (datasetId: string, channelId: string, multi: boolean) => void;
   onDeleteResult?: (resultId: string) => void;
   onDeleteDataset?: (datasetId: string, kind: "dataset" | "derived_signal") => void;
@@ -16,6 +16,10 @@ function tooltipFor(node: ResourceNode): string | undefined {
   return payload?.titleHint || undefined;
 }
 
+/**
+ * Channel row: checkbox = chart visibility; name click = analysis selection.
+ * These must stay independent (display ≠ select ≠ analysis input roles).
+ */
 export function ResourceTree({
   tree,
   onOpenDataset,
@@ -25,9 +29,11 @@ export function ResourceTree({
 }: Props) {
   const selectedDatasetId = useWorkspaceStore(state => state.selectedDatasetId);
   const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
+  const visibleChannelIds = useWorkspaceStore(state => state.visibleChannelIds);
   const selectedResultId = useWorkspaceStore(state => state.selectedResultId);
   const setSelectedResultId = useWorkspaceStore(state => state.setSelectedResultId);
   const setInspectorContext = useWorkspaceStore(state => state.setInspectorContext);
+  const toggleVisibleChannel = useWorkspaceStore(state => state.toggleVisibleChannel);
 
   return (
     <div className="resource-tree" aria-label="数据资源树">
@@ -110,42 +116,57 @@ export function ResourceTree({
                     <ul className="channel-list" aria-label="通道">
                       {node.children.map(child => {
                         const selected = selectedChannelIds.includes(child.id);
-                        const colorIndex = selected
+                        const visible = visibleChannelIds.includes(child.id);
+                        const colorIndex = visible
                           ? (
-                            selectedChannelIds.indexOf(child.id)
+                            visibleChannelIds.indexOf(child.id)
                             + (node.kind === "derived_signal" ? 1 : 0)
                           ) % COLORS.length
                           : -1;
                         return (
                           <li key={child.id}>
-                            <button
-                              type="button"
-                              className={`channel-row${selected ? " is-selected" : ""}`}
-                              title={[
-                                child.label,
-                                child.meta,
-                                "单击选择；Ctrl/⌘ 单击叠加到同一张图",
-                              ].filter(Boolean).join(" · ")}
-                              aria-label={child.label}
-                              aria-pressed={selected}
-                              aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
-                              onClick={event => {
-                                const multi = event.metaKey || event.ctrlKey || event.shiftKey;
-                                if (onActivateChannel) {
-                                  onActivateChannel(datasetId, child.id, multi);
-                                  return;
-                                }
-                              }}
-                            >
-                              <span
-                                className="trace-color"
-                                aria-hidden="true"
-                                style={{
-                                  background: colorIndex >= 0 ? COLORS[colorIndex] : "#c5d0dc",
-                                }}
+                            <div className={`channel-row${selected ? " is-selected" : ""}${visible ? " is-visible" : ""}`}>
+                              <input
+                                type="checkbox"
+                                className="channel-visible"
+                                aria-label={`显示 ${child.label}`}
+                                title="在数据观察图中显示/隐藏"
+                                checked={visible}
+                                onChange={() => toggleVisibleChannel(child.id)}
                               />
-                              <span className="channel-name">{child.label}</span>
-                            </button>
+                              <button
+                                type="button"
+                                className="channel-select"
+                                title={[
+                                  child.label,
+                                  child.meta,
+                                  "单击选为分析输入；Ctrl/⌘ 多选；勾选控制曲线显隐",
+                                ].filter(Boolean).join(" · ")}
+                                aria-label={child.label}
+                                aria-pressed={selected}
+                                aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
+                                onClick={event => {
+                                  const multi = event.metaKey || event.ctrlKey || event.shiftKey;
+                                  if (onActivateChannel) {
+                                    onActivateChannel(datasetId, child.id, multi);
+                                  }
+                                }}
+                              >
+                                <span
+                                  className="trace-color"
+                                  aria-hidden="true"
+                                  style={{
+                                    background: colorIndex >= 0 ? COLORS[colorIndex] : "#c5d0dc",
+                                  }}
+                                />
+                                <span className="channel-name">{child.label}</span>
+                                {selected ? (
+                                  <span className="channel-role muted">
+                                    {selectedChannelIds[0] === child.id ? "主" : "辅"}
+                                  </span>
+                                ) : null}
+                              </button>
+                            </div>
                           </li>
                         );
                       })}

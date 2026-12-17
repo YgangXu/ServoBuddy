@@ -18,7 +18,7 @@ test("resource label helpers keep derived names short and vivid", () => {
   assert.match(source, /\$\{op\} · \$\{channel\}/);
 });
 
-test("ResourceTree no longer exposes 全选通道 and supports delete", () => {
+test("ResourceTree: checkbox=visibility, name click=select; no 全选通道", () => {
   const tree = readFileSync(
     path.join(root, "src/web/features/analysis/ResourceTree.tsx"),
     "utf8",
@@ -27,10 +27,37 @@ test("ResourceTree no longer exposes 全选通道 and supports delete", () => {
   assert.doesNotMatch(tree, /取消全选/);
   assert.match(tree, /onDeleteResult/);
   assert.match(tree, /彻底删除此分析结果/);
-  assert.doesNotMatch(tree, /type="checkbox"/);
+  assert.match(tree, /type="checkbox"/);
+  assert.match(tree, /channel-visible/);
+  assert.match(tree, /toggleVisibleChannel/);
+  assert.match(tree, /channel-select/);
   assert.match(tree, /trace-color/);
   assert.match(tree, /channel-name/);
   assert.match(tree, /Ctrl\/⌘/);
+});
+
+test("channelLink keeps visibility and selection independent", () => {
+  const link = readFileSync(
+    path.join(root, "src/web/core/workspace/channelLink.ts"),
+    "utf8",
+  );
+  assert.match(link, /export function selectChannel/);
+  assert.match(link, /export function toggleChannelVisible/);
+  assert.match(link, /export function applyFocusHighlight/);
+  assert.match(link, /display ≠ select|visibleIds|selectedIds/);
+  const workbench = readFileSync(
+    path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
+    "utf8",
+  );
+  assert.match(workbench, /visibleChannelIds/);
+  assert.match(workbench, /applyFocusHighlight/);
+  assert.match(workbench, /onSeriesSelect/);
+  const chart = readFileSync(
+    path.join(root, "src/web/features/analysis/ChartWorkspace.tsx"),
+    "utf8",
+  );
+  assert.match(chart, /onSeriesSelect/);
+  assert.match(chart, /series-legend/);
 });
 
 test("WaveformHost fits after series update for unit changes", () => {
