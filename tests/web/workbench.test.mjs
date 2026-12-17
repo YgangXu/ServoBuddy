@@ -495,11 +495,18 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     await page.getByRole("button", {name: "全部样本"}).click();
     await page.getByText(/1000 \/ 1000 样本/).waitFor();
 
-    // Channel selection: primary + overlay
+    // Channel selection: free multi-select (no locked/grey primary)
     await page.getByLabel("显示 voltage").check();
+    assert.equal(await page.getByLabel("显示 current").isChecked(), true);
+    assert.equal(await page.getByLabel("显示 voltage").isChecked(), true);
+    assert.equal(await page.getByLabel("显示 current").isDisabled(), false);
+    assert.equal(await page.getByLabel("显示 voltage").isDisabled(), false);
     await page.getByText(/voltage|时域/).first().waitFor();
-    await page.getByRole("button", {name: "current", exact: true}).click();
-    assert.equal(await page.locator('.channel-primary[aria-current="true"]').innerText(), "current");
+    await page.getByRole("button", {name: "取消全选"}).click();
+    assert.equal(await page.getByLabel("显示 current").isChecked(), false);
+    await page.getByRole("button", {name: "全选通道"}).click();
+    assert.equal(await page.getByLabel("显示 current").isChecked(), true);
+    assert.equal(await page.getByLabel("显示 voltage").isChecked(), true);
 
     // A1 statistics + crest factor
     await pickTool(page, "时域分析", "基础统计");
@@ -595,6 +602,43 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     // Export available when a result is present (low-frequency action lives in 更多)
     await openChromeMore(page);
     assert.equal(await page.getByRole("menuitem", {name: "导出 JSON"}).isEnabled(), true);
+
+    assert.deepEqual(errors, []);
+  } finally {
+    await shutdown(ctx);
+  }
+});
+
+test("React workbench: resource tree multi-select, history results, short dataset tooltip", {timeout: 90000}, async () => {
+  const ctx = await bootWorkbench();
+  try {
+    const page = await ctx.browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    await page.goto(`${ctx.origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await importMotorCsv(page);
+
+    // 资源 tab keeps data assets only — analysis results stay under 历史
+    assert.equal(await page.getByRole("heading", {name: "原始数据"}).count(), 1);
+    assert.equal(await page.locator(".nav-dock").getByRole("heading", {name: "分析结果"}).count(), 0);
+
+    const datasetButton = page.locator(".resource-item").first();
+    const title = await datasetButton.getAttribute("title");
+    assert.ok(title);
+    assert.match(title, /\n/);
+    assert.equal(title.split("\n").length, 2);
+    assert.doesNotMatch(title, /a08fdef8-|complete|T\d{2}:\d{2}:\d{2}/);
+
+    await pickTool(page, "时域分析", "基础统计");
+    await clickRunAndWait(page);
+
+    // After run, results still do not dump into 资源; open 历史 intentionally
+    assert.equal(await page.locator(".nav-dock").getByRole("heading", {name: "分析结果"}).count(), 0);
+    await page.getByRole("tab", {name: "历史"}).click();
+    await page.getByRole("heading", {name: "分析结果"}).waitFor();
+    assert.ok(await page.locator(".resource-item").count() >= 1);
 
     assert.deepEqual(errors, []);
   } finally {

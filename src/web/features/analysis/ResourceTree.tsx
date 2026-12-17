@@ -6,6 +6,11 @@ interface Props {
   onOpenDataset: (datasetId: string) => void;
 }
 
+function tooltipFor(node: ResourceNode): string | undefined {
+  const payload = node.payload as {titleHint?: string} | undefined;
+  return payload?.titleHint || undefined;
+}
+
 export function ResourceTree({tree, onOpenDataset}: Props) {
   const selectedDatasetId = useWorkspaceStore(state => state.selectedDatasetId);
   const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
@@ -23,73 +28,89 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
     setInspectorContext("data");
   };
 
+  const setChannels = (channelIds: string[]) => {
+    setSelectedChannelIds(channelIds);
+    setInspectorContext("data");
+  };
+
   return (
     <div className="resource-tree" aria-label="数据资源树">
       {tree.map(group => (
         <section key={group.id} className="resource-group">
-          <h3>{group.label}</h3>
+          <h3>
+            {group.label}
+            {group.children?.length ? (
+              <span className="resource-count muted">{group.children.length}</span>
+            ) : null}
+          </h3>
           {!group.children?.length ? (
             <p className="muted">暂无</p>
           ) : (
             <ul>
-              {group.children.map(node => (
-                <li key={node.id}>
-                  <button
-                    type="button"
-                    className="resource-item"
-                    aria-pressed={
-                      node.kind === "analysis_result"
-                        ? node.id === selectedResultId
-                        : node.id === selectedDatasetId || selectedChannelIds.includes(node.id)
-                    }
-                    onClick={() => {
-                      if (node.kind === "analysis_result") {
-                        setSelectedResultId(node.id);
-                        return;
+              {group.children.map(node => {
+                const channelIds = (node.children || [])
+                  .filter(child => child.kind === "view")
+                  .map(child => child.id);
+                const allSelected = channelIds.length > 0
+                  && channelIds.every(id => selectedChannelIds.includes(id));
+                return (
+                  <li key={node.id}>
+                    <button
+                      type="button"
+                      className="resource-item"
+                      title={tooltipFor(node)}
+                      aria-pressed={
+                        node.kind === "analysis_result"
+                          ? node.id === selectedResultId
+                          : node.id === selectedDatasetId
                       }
-                      if (node.kind === "dataset" || node.kind === "derived_signal") {
-                        onOpenDataset(String(node.payload?.datasetId || node.id));
-                        setInspectorContext(node.kind === "derived_signal" ? "derived" : "data");
-                        return;
-                      }
-                      if (node.kind === "view") toggleChannel(node.id);
-                    }}
-                  >
-                    <span>{node.label}</span>
-                    {node.meta ? <small className="muted">{node.meta}</small> : null}
-                  </button>
-                  {node.children?.length ? (
-                    <ul className="channel-list">
-                      {node.children.map(child => (
-                        <li key={child.id}>
-                          <label className="channel-row">
-                            <input
-                              type="checkbox"
-                              aria-label={`显示 ${child.label}`}
-                              aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
-                              checked={selectedChannelIds.includes(child.id)}
-                              onChange={() => toggleChannel(child.id)}
-                            />
-                            <button
-                              type="button"
-                              className="channel-primary"
-                              aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
-                              onClick={() => {
-                                const rest = selectedChannelIds.filter(id => id !== child.id);
-                                setSelectedChannelIds([child.id, ...rest]);
-                                setInspectorContext("data");
-                              }}
-                            >
-                              {child.label}
-                            </button>
-                            {child.meta ? <small className="muted">{child.meta}</small> : null}
-                          </label>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </li>
-              ))}
+                      onClick={() => {
+                        if (node.kind === "analysis_result") {
+                          setSelectedResultId(node.id);
+                          return;
+                        }
+                        if (node.kind === "dataset" || node.kind === "derived_signal") {
+                          onOpenDataset(String(node.payload?.datasetId || node.id));
+                          setInspectorContext(node.kind === "derived_signal" ? "derived" : "data");
+                        }
+                      }}
+                    >
+                      <span className="resource-item-label">{node.label}</span>
+                      {node.kind === "analysis_result" && node.meta ? (
+                        <small className="muted">{node.meta}</small>
+                      ) : null}
+                    </button>
+                    {channelIds.length ? (
+                      <div className="channel-toolbar">
+                        <button
+                          type="button"
+                          className="linkish"
+                          onClick={() => setChannels(allSelected ? [] : channelIds)}
+                        >
+                          {allSelected ? "取消全选" : "全选通道"}
+                        </button>
+                      </div>
+                    ) : null}
+                    {node.children?.length ? (
+                      <ul className="channel-list">
+                        {node.children.map(child => (
+                          <li key={child.id}>
+                            <label className="channel-row">
+                              <input
+                                type="checkbox"
+                                aria-label={`显示 ${child.label}`}
+                                checked={selectedChannelIds.includes(child.id)}
+                                onChange={() => toggleChannel(child.id)}
+                              />
+                              <span className="channel-name">{child.label}</span>
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

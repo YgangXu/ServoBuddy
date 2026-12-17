@@ -440,14 +440,25 @@ button.linkish:hover {
   text-decoration: underline;
 }
 
+.resource-group h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.resource-count {
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
 .resource-group ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.resource-item,
-.channel-row {
+.resource-item {
   display: flex;
   width: 100%;
   align-items: center;
@@ -457,22 +468,49 @@ button.linkish:hover {
   margin: 0.15rem 0;
 }
 
-.channel-list {
-  padding-left: 0.85rem !important;
+.resource-item-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.channel-primary {
-  border: 0;
-  background: transparent;
-  padding: 0;
+.channel-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.1rem 0 0.15rem 0.85rem;
+}
+
+.channel-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.45rem;
   text-align: left;
-  font: inherit;
+  margin: 0.15rem 0;
   cursor: pointer;
 }
 
-.channel-primary[aria-current="true"] {
-  font-weight: 700;
-  color: var(--sb-accent-ink);
+.channel-row input[type="checkbox"] {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  flex: 0 0 auto;
+  accent-color: var(--sb-accent, #1765cc);
+  opacity: 1;
+  cursor: pointer;
+}
+
+.channel-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sb-ink);
+}
+
+.channel-list {
+  padding-left: 0.85rem !important;
 }
 
 .chart-workspace-head {
