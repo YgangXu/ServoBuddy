@@ -404,10 +404,12 @@ class AnalysisWorkbench:
             )}
             units.update(variance=f"{unit}²" if unit else None, skewness=None, kurtosis_excess=None,
                          crest_factor=None)
+            units.update(rate_hz="Hz", variance_population=units["variance"], variance_sample=units["variance"],
+                         thd_ratio="1", crest_factor="1", pearson_r="1")
             dt = source["time_base"]["period_ns"] / 1e9
 
             if tool == "fft":
-                spectral, bins = spectrum(pairs, source["rate_hz"], **{k: v for k, v in options.items() if k != "view"})
+                spectral, bins = spectrum(pairs, source["rate_hz"], quality_policy=quality_policy, **{k: v for k, v in options.items() if k != "view"})
                 metrics.update(spectral)
                 limitations.append("Peak and harmonic frequencies are bin estimates; no interpolation.")
                 if spectral["zero_padded"]:
@@ -417,7 +419,7 @@ class AnalysisWorkbench:
                     warnings.append(f"Welch left {spectral['unused_tail_samples']} tail samples unused.")
                 units.update(dominant_frequency_hz="Hz", dominant_amplitude=unit,
                              frequency_resolution_hz="Hz", true_resolution_hz="Hz", enbw_hz="Hz",
-                             thd_ratio=None, snr_db="dB", sinad_db="dB", noise_rms=unit,
+                             thd_ratio="1", snr_db="dB", sinad_db="dB", noise_rms=unit,
                              signal_power=f"{unit}²" if unit else None,
                              noise_floor_psd=f"{unit}²/Hz" if unit else None,
                              total_psd_power=f"{unit}²" if unit else None)
@@ -426,7 +428,7 @@ class AnalysisWorkbench:
                     "Hz", unit, f"{unit}²/Hz" if unit else None, f"{unit}/√Hz" if unit else None, "rad",
                 ]
             elif tool == "stft":
-                spectral, bins = stft(pairs, source["rate_hz"], **options)
+                spectral, bins = stft(pairs, source["rate_hz"], quality_policy=quality_policy, **options)
                 metrics.update(spectral)
                 units.update(frequency_resolution_hz="Hz", true_resolution_hz="Hz", time_resolution_s="s")
                 metrics["series_columns"] = ["time_s", "values"]
@@ -435,15 +437,16 @@ class AnalysisWorkbench:
                 if spectral["unused_tail_samples"]:
                     warnings.append(f"STFT left {spectral['unused_tail_samples']} tail samples unused.")
             elif tool in ("response", "scatter"):
-                left = _contiguous(pairs, quality_policy)
-                right = _contiguous(comparison_pairs, quality_policy)
                 panels.append(self._preview(result_id, sources[1], comparisons))
                 if tool == "scatter":
-                    bins = [[x, y] for x, y in zip(left, right, strict=True)]
-                    metrics.update(correlation(pairs, comparison_pairs))
+                    bins = [[x, y] for (x, qx), (y, qy) in zip(pairs, comparison_pairs, strict=True)
+                            if valid_value(x, qx, quality_policy) and valid_value(y, qy, quality_policy)]
+                    metrics.update(correlation(pairs, comparison_pairs, quality_policy))
                     metrics.update(series_columns=["x", "y"], series_units=[unit, sources[1]["unit"]],
                                    paired_samples=len(bins))
                 else:
+                    left = _contiguous(pairs, quality_policy)
+                    right = _contiguous(comparison_pairs, quality_policy)
                     result, bins = response(left, right, source["rate_hz"],
                                             **_pick(options, ("segment_length", "window", "open_loop")))
                     metrics.update(result)
@@ -499,7 +502,7 @@ class AnalysisWorkbench:
                 panels.append(self._preview(result_id, {"channel_id": derived["channel_id"]}, derived_rows))
 
             if comparison_pairs is not None and tool == "compare":
-                metrics.update(correlation(pairs, comparison_pairs))
+                metrics.update(correlation(pairs, comparison_pairs, quality_policy))
                 panels.append(self._preview(result_id, sources[1], comparisons))
                 other = sources[1]
                 metrics["alignment"] = options["alignment"]

@@ -107,12 +107,12 @@ export function ContextInspector({
             <h3>公共输入</h3>
             <p className="muted">信号：{datasetLabel || "未选择"}</p>
             <label className="field">输入通道
-              <select value={primaryChannel} onChange={e => setSelectedChannelIds([e.target.value])}>
+              <select value={primaryChannel} onChange={e => setSelectedChannelIds([e.target.value,...selectedChannelIds.filter(id=>id!==e.target.value)])}>
                 {inspection?.channels.map(c=><option key={c.channel_id} value={c.channel_id}>{c.name || c.channel_id}</option>)}
               </select>
             </label>
             {["response","scatter"].includes(tool.backendTool) && <label className="field">输出通道
-              <select value={String(draft.output_channel || "")}
+              <select value={draft.output_channel===primaryChannel?"":String(draft.output_channel || "")}
                 onChange={e=>setParameterDraft({...draft,output_channel:e.target.value})}>
                 <option value="">请选择不同的输出通道</option>
                 {inspection?.channels.filter(c=>c.channel_id!==primaryChannel).map(c=>

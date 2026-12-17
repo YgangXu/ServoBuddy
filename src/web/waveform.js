@@ -11,7 +11,10 @@ export class Waveform {
     this.series = [];
     this.observer = new ResizeObserver(() => this.draw());
     this.observer.observe(canvas);
-    canvas.addEventListener("wheel", event => {
+    this.events = new AbortController();
+    const listen = (name, handler, options = {}) => canvas.addEventListener(name, handler,
+      {...options, signal: this.events.signal});
+    listen("wheel", event => {
       event.preventDefault();
       this.zoom = Math.min(64, Math.max(1, this.zoom * (event.deltaY < 0 ? 1.25 : .8)));
       this.offset = Math.min(this.offset, 1 - 1 / this.zoom);
@@ -27,23 +30,23 @@ export class Waveform {
       this.onCursor(this.cursor);
       this.draw();
     };
-    canvas.addEventListener("pointerdown", event => {
+    listen("pointerdown", event => {
       this.drag = {x: event.clientX, offset: this.offset};
       try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
     });
-    canvas.addEventListener("pointermove", event => {
+    listen("pointermove", event => {
       if (!this.drag) return;
       const delta = (event.clientX - this.drag.x) / canvas.clientWidth / this.zoom;
       this.offset = Math.min(1 - 1 / this.zoom, Math.max(0, this.drag.offset + delta));
       this.draw();
     });
-    canvas.addEventListener("pointercancel", () => { this.drag = null; });
-    canvas.addEventListener("pointerup", event => {
+    listen("pointercancel", () => { this.drag = null; });
+    listen("pointerup", event => {
       if (this.drag && Math.abs(event.clientX - this.drag.x) < 5) placeCursor(event.clientX);
       this.drag = null;
       this.draw();
     });
-    canvas.addEventListener("click", event => {
+    listen("click", event => {
       placeCursor(event.clientX);
     });
   }
@@ -73,9 +76,13 @@ export class Waveform {
     const x = index => left + (index - first) / (last - first) * w;
     const visible = this.series.flatMap(series => series.points.filter(
       p => p.sample_index >= first && p.sample_index <= last && p.min !== null));
-    let ymin = visible.length ? Math.min(...visible.map(p => p.min)) : -1;
-    let ymax = visible.length ? Math.max(...visible.map(p => p.max)) : 1;
-    const pad = Math.max((ymax - ymin) * .1, .01);
+    let ymin = visible.length ? Infinity : -1;
+    let ymax = visible.length ? -Infinity : 1;
+    for (const point of visible) {
+      ymin = Math.min(ymin, point.min);
+      ymax = Math.max(ymax, point.max);
+    }
+    const pad = Math.max((ymax - ymin) * .1, Math.abs(ymax) * 1e-6, 1e-12);
     ymin -= pad; ymax += pad;
     const y = value => top + (ymax - value) / (ymax - ymin) * h;
     g.strokeStyle = "#e4ebf3"; g.fillStyle = "#52667a";
@@ -89,7 +96,7 @@ export class Waveform {
           Math.max(1, this.frame.last_sample_index - this.frame.first_sample_index);
         const ms = (this.frame.time_start_ns + (index - this.frame.first_sample_index) * rate) / 1e6;
         g.textAlign = i === 8 ? "right" : "center";
-        g.fillText(this.axisLabel ? this.axisLabel(index) : ms.toFixed(1), px, top + h + 20);
+        g.fillText(this.axisLabel ? this.axisLabel(index) : Number(ms.toPrecision(6)) + " ms", px, top + h + 20);
       }
     }
     const step = (ymax - ymin) / 6;
@@ -98,7 +105,8 @@ export class Waveform {
       const py = top + i * h / 6;
       g.beginPath(); g.moveTo(left, py); g.lineTo(left + w, py); g.stroke();
       g.textAlign = "right";
-      g.fillText((ymax - i * step).toFixed(decimals), left - 8, py + 4);
+      const value = ymax - i * step;
+      g.fillText(step < 1e-5 || Math.abs(value) >= 1e6 ? value.toExponential(1) : value.toFixed(decimals), left - 8, py + 4);
     }
     g.save(); g.beginPath(); g.rect(left, top, w, h); g.clip();
     if (this.highlight && this.frame) {
@@ -152,5 +160,5 @@ export class Waveform {
     g.restore();
   }
 
-  close() { this.observer.disconnect(); }
+  close() { this.events.abort(); this.observer.disconnect(); }
 }

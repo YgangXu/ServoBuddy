@@ -108,7 +108,7 @@ function columnSeries(bins: SeriesBin[], column: number, color: string, name: st
   series: WaveformSeries[];
 } {
   const points = bins.map((bin, index) => {
-    const value = Number(bin[column]);
+    const value = typeof bin[column] === "number" ? Number(bin[column]) : NaN;
     return {
       sample_index: index,
       min: Number.isFinite(value) ? value : null,
@@ -281,7 +281,7 @@ export function AnalysisWorkbench() {
   const setInspector = useWorkspaceStore(state=>state.setInspectorContext);
   const live = activeChartTabId===LIVE_CHART_TAB_ID;
   const composite = live && !!inspection && overviewMode && !parentPreview;
-  const boardRaw = composite ? board.cell?.raw : undefined;
+  const boardRaw = composite && !board.dirty[board.selected] ? board.cell?.raw : undefined;
   const selectedRaw = composite ? boardRaw : rawArtifact;
   const displayed = composite ? (boardRaw ? toResultView(boardRaw) : null) : activeResult;
   const importing = useRef(false);
@@ -318,12 +318,11 @@ export function AnalysisWorkbench() {
     setActiveResult(null);
     setRawArtifact(null);
     setOverviewMode(true);
-    board.start(next);
     setInspection(next);
     setSelectedDatasetId(datasetId);
-    const firstChannel = next.channels[0]?.channel_id;
-    setSelectedChannelIds(firstChannel ? [firstChannel] : []);
+    board.start(next);
     applyFullRange(next,"analysis.statistics");
+    useWorkspaceStore.setState({history:{past:[],future:[]}});
     setBottomTab("dataset");
 
     const source = next.source as {
@@ -429,8 +428,10 @@ export function AnalysisWorkbench() {
     }
     let cancelled = false;
     const token = getAuthToken();
-    const start = inspection.first;
-    const count = Math.min(65536, inspection.end - inspection.first);
+    const start = Math.max(inspection.first,Math.min(analysisRange.first,inspection.end-65536));
+    const count = Math.min(65536, inspection.end - start);
+    setTimeSeries([]);
+    setTimeFrame(null);
     void (async () => {
       try {
         const series: WaveformSeries[] = [];
@@ -442,11 +443,13 @@ export function AnalysisWorkbench() {
             start,
             count,
             token,
+            1024,
+            QUALITY_POLICIES[qualityPolicyMode].include_codes,
           );
           if (cancelled) return;
           series.push({
             color: COLORS[(parentPreview ? index + 1 : index) % COLORS.length],
-            name: channel?.name || channelId,
+            name: (channel?.name || channelId) + (channel?.unit ? " ("+channel.unit+")" : ""),
             points,
           });
         }
@@ -462,7 +465,7 @@ export function AnalysisWorkbench() {
     return () => {
       cancelled = true;
     };
-  }, [inspection, parentPreview, selectedChannelIds, setMessage]);
+  }, [inspection, parentPreview, selectedChannelIds, setMessage,analysisRange.first,qualityPolicyMode]);
 
   useEffect(() => {
     if (!activeResult) {
@@ -533,6 +536,7 @@ export function AnalysisWorkbench() {
             title: `${activeResult.analysisType} 结果`,
             frame: plotted.frame,
             series: plotted.series,
+            axisLabel: index => String(Number(bins[0][0])+Math.round(index))+" 样本",
           }]);
         }
         if (tool?.presentation.defaultLayout === "focus"
@@ -554,7 +558,7 @@ export function AnalysisWorkbench() {
     const items = datasetsQuery.data || [];
     const originals = items.filter(item => item.source_type !== "derived");
     const derived = items.filter(item => item.source_type === "derived");
-    const runs = (runsQuery.data || []).filter(run => run.status === "succeeded" && run.artifact_id);
+    const runs = (runsQuery.data || []).filter(run => run.status === "succeeded" && run.artifact_id && run.analysis_run_id && (!run.task_type || run.task_type.startsWith("analysis.")));
 
     const toNode = (item: typeof items[number], kind: "dataset" | "derived_signal"): ResourceNode => ({
       id: item.dataset_id,
@@ -762,6 +766,12 @@ export function AnalysisWorkbench() {
     return composeWorkbenchPanels(modeForTab, timePanels, resultsForTab);
   }, [activeChartTabId, parentPreview, presentation, resultPanels, timeFrame, timeSeries, rawArtifact,live,activeResult,tool]);
 
+  const boardPanels = useMemo<PanelSpec[]>(()=>{
+    if (!composite || !timeFrame || !timeSeries.length) return board.panels;
+    const pending=board.dirty[0];
+    const title="时域 · "+timeSeries.map(item=>item.name).join(" + ")+(pending?"（指标待更新）":"");
+    return [{id:"board-0",kind:"waveform",title,frame:timeFrame,series:timeSeries},...board.panels.slice(1)];
+  },[board.panels,composite,timeFrame,timeSeries]);
   const runBoard = async (indices:number[]) => {
     if (!inspection || board.busy) return;
     setMessage("综合分析运行中…");
@@ -962,11 +972,11 @@ export function AnalysisWorkbench() {
           ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
           : "请选择数据集"}
         mode={composite?"grid":presentation}
-        allowedModes={tool?.presentation.allowedOverrides || []}
-        panels={composite?board.panels:panels}
+        allowedModes={composite?[]:tool?.presentation.allowedOverrides || []}
+        panels={composite?boardPanels:panels}
         overview={{frame: timeFrame, series: timeSeries}}
         rangeBounds={rangeBounds}
-        onSelectFullRange={inspection ? () => applyFullRange(inspection) : undefined}
+        onSelectFullRange={inspection ? () => applyFullRange(inspection,composite?"analysis.statistics":toolId) : undefined}
       />
 
       <ContextInspector

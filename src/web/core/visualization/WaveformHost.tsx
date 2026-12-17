@@ -66,7 +66,7 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
     chart.cursor = null;
     chart.fit();
     chart.update(frame, series);
-  }, [frame, series, highlight]);
+  }, [frame, series, highlight, axisLabel]);
 
   return (
     <canvas

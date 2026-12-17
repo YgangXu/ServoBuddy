@@ -57,6 +57,7 @@ export async function fetchEnvelope(
   count: number,
   token: string,
   displayPoints = ENVELOPE_POINTS,
+  accepted:readonly number[]=[0],
 ): Promise<EnvelopePoint[]> {
   const pages: number[] = [];
   for (let offset = 0; offset < count; offset += SAMPLE_PAGE) pages.push(offset);
@@ -80,7 +81,7 @@ export async function fetchEnvelope(
   for (const buffer of buffers) {
     const view = new DataView(buffer);
     for (let offset = 0; offset < buffer.byteLength; offset += 5, index++) {
-      if (view.getUint8(offset + 4) === 0) {
+      if (accepted.includes(view.getUint8(offset + 4))) {
         const value = view.getFloat32(offset, true);
         low = Math.min(low, value);
         high = Math.max(high, value);

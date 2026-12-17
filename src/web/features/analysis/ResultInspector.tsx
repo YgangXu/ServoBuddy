@@ -47,7 +47,10 @@ export function ResultInspector({result, inspection, onOpenDerived}: Props) {
     let cancelled = false;
     const channelId = selectedChannelIds[0];
     const start = Math.max(inspection.first, analysisRange.first + rowStart);
-    const count = Math.min(12, Math.max(1, analysisRange.count - rowStart));
+    const count = Math.min(12, inspection.end-start, analysisRange.count-rowStart);
+    setRows([]);
+    setRowError("");
+    if (count<=0) return;
     void fetchSampleRows(
       inspection.dataset_id,
       channelId,
@@ -163,7 +166,7 @@ export function ResultInspector({result, inspection, onOpenDerived}: Props) {
             <div className="sample-table">
               <div className="sample-toolbar">
                 <button type="button" disabled={rowStart <= 0} onClick={() => setRowStart(value => Math.max(0, value - 12))}>上一页</button>
-                <button type="button" onClick={() => setRowStart(value => value + 12)}>下一页</button>
+                <button type="button" disabled={rowStart+12>=analysisRange.count} onClick={() => setRowStart(value => value + 12)}>下一页</button>
                 <span className="muted">从分析范围偏移 {rowStart}</span>
               </div>
               {rowError ? <p className="error-text">{rowError}</p> : null}

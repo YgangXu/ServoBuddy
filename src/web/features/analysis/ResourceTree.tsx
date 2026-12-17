@@ -14,13 +14,22 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
   const setSelectedResultId = useWorkspaceStore(state => state.setSelectedResultId);
   const setInspectorContext = useWorkspaceStore(state => state.setInspectorContext);
 
+  const setActiveTab = useWorkspaceStore(state=>state.setActiveChartTab);
+  const tabs = useWorkspaceStore(state=>state.chartTabs);
+  const activate = (ids:string[])=>{
+    if (!ids.length) return;
+    const live=tabs.find(tab=>tab.kind==="live");
+    if (live && selectedResultId) setActiveTab(live.id);
+    setSelectedChannelIds(ids);
+    setInspectorContext("tool");
+  };
+
   const toggleChannel = (channelId: string) => {
     if (selectedChannelIds.includes(channelId)) {
-      setSelectedChannelIds(selectedChannelIds.filter(id => id !== channelId));
+      activate(selectedChannelIds.filter(id => id !== channelId));
     } else {
-      setSelectedChannelIds([...selectedChannelIds, channelId]);
+      activate([...selectedChannelIds, channelId]);
     }
-    setInspectorContext("data");
   };
 
   return (
@@ -62,28 +71,30 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
                     <ul className="channel-list">
                       {node.children.map(child => (
                         <li key={child.id}>
-                          <label className="channel-row">
+                          <div className="channel-row">
                             <input
                               type="checkbox"
                               aria-label={`显示 ${child.label}`}
                               aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
+                              disabled={selectedChannelIds.length===1 && selectedChannelIds[0]===child.id}
+                              title="勾选叠加波形，至少保留一个主通道"
                               checked={selectedChannelIds.includes(child.id)}
                               onChange={() => toggleChannel(child.id)}
                             />
                             <button
                               type="button"
                               className="channel-primary"
+                              title="设为主通道并保留已勾选的波形"
                               aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
                               onClick={() => {
                                 const rest = selectedChannelIds.filter(id => id !== child.id);
-                                setSelectedChannelIds([child.id, ...rest]);
-                                setInspectorContext("data");
+                                activate([child.id, ...rest]);
                               }}
                             >
                               {child.label}
                             </button>
                             {child.meta ? <small className="muted">{child.meta}</small> : null}
-                          </label>
+                          </div>
                         </li>
                       ))}
                     </ul>

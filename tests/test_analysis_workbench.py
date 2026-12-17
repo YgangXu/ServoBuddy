@@ -15,6 +15,16 @@ from servobuddy.signal_analysis import AnalysisError, WINDOWS, correlation, spec
 
 
 class AnalysisVectors(unittest.TestCase):
+    def test_shared_quality_policy_spectrum_and_correlation(self):
+        values = [(math.sin(2*math.pi*i/8), 2 if i == 2 else 0) for i in range(64)]
+        with self.assertRaises(AnalysisError):
+            spectrum(values, 64, nfft=64, window="hann", remove_dc=True)
+        policy = {"include_codes": [0, 2], "exclude_codes": [1, 3, 4]}
+        stats, _ = spectrum(values, 64, nfft=64, window="hann", remove_dc=True, quality_policy=policy)
+        self.assertEqual(stats["dominant_frequency_hz"], 8)
+        self.assertEqual(correlation(values, values)["valid_pairs"], 63)
+        self.assertEqual(correlation(values, values, policy)["valid_pairs"], 64)
+
     def test_h1_known_gain_delay_and_missing_excitation(self):
         rng = random.Random(391)
         x = [rng.uniform(-1, 1) for _ in range(4096)]

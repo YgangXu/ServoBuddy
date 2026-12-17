@@ -562,7 +562,7 @@ export function ChartWorkspace({
                   }}
                   frame={panel.frame}
                   series={panel.series}
-                  highlight={panel.id === "time" || panel.id.startsWith("time__") ? selection : null}
+                  highlight={panel.id === "time" || panel.id === "board-0" || panel.id.startsWith("time__") ? selection : null}
                   axisLabel={panel.axisLabel}
                   aria-label={panel.title}
                   onCursor={index => setCursorReadout(formatCursor(index, panel))}
@@ -586,7 +586,11 @@ export function ChartWorkspace({
             frame={overview.frame}
             series={overview.series}
             selection={selection}
-            onChange={(first, count) => setAnalysisRange({first, count})}
+            onChange={(first, count) => {
+              if (!rangeBounds) return;
+              const start=Math.max(rangeBounds.first,Math.min(rangeBounds.end-1,Math.round(first)));
+              setAnalysisRange({first:start,count:Math.max(1,Math.min(Math.round(count),rangeBounds.limit,rangeBounds.end-start))});
+            }}
           />
         </div>
         <div className="range-controls" role="group" aria-label="分析范围">
@@ -598,10 +602,8 @@ export function ChartWorkspace({
               max={rangeBounds ? rangeBounds.end - 1 : undefined}
               value={analysisRange.first}
               onChange={event => {
-                const first = Math.max(
-                  rangeBounds?.first ?? 0,
-                  Number(event.target.value) || 0,
-                );
+                const first = Math.min((rangeBounds?.end ?? Number.MAX_SAFE_INTEGER)-1,
+                  Math.max(rangeBounds?.first ?? 0, Math.trunc(Number(event.target.value) || 0)));
                 const available = rangeBounds
                   ? Math.max(1, rangeBounds.end - first)
                   : analysisRange.count;
@@ -627,7 +629,7 @@ export function ChartWorkspace({
                 const limit = rangeBounds?.limit ?? available;
                 setAnalysisRange({
                   first: analysisRange.first,
-                  count: Math.max(1, Math.min(limit, available, Number(event.target.value) || 1)),
+                  count: Math.max(1, Math.min(limit, available, Math.trunc(Number(event.target.value) || 1))),
                 });
               }}
             />
@@ -639,7 +641,7 @@ export function ChartWorkspace({
             type="button"
             disabled={!rangeBounds}
             onClick={() => {
-              const bounds = hostRefs.current.time?.bounds();
+              const bounds = (hostRefs.current["board-0"] ?? hostRefs.current.time)?.bounds();
               if (!bounds || !rangeBounds) return;
               const from = Math.max(rangeBounds.first, Math.ceil(bounds.first));
               const to = Math.min(rangeBounds.end - 1, Math.floor(bounds.last));

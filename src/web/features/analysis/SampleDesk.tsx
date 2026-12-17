@@ -1,4 +1,4 @@
-import {useRef, useState} from "react";
+import {useMemo, useRef, useState} from "react";
 import {useQueryClient} from "@tanstack/react-query";
 import {createAnalysisRun, readArtifactContent, type DatasetInspection} from "@/services/api/datasets";
 import {QUALITY_POLICIES, useWorkspaceStore} from "@/core/workspace/store";
@@ -67,13 +67,24 @@ export function useAnalysisBoard(inspection:DatasetInspection|null,projectId?:st
   const range = useWorkspaceStore(s=>s.analysisRange);
   const key = inspection?.dataset_id || "";
   const board = boards[key];
-  const config = board?.config;
-  const configure = (patch:Partial<Config>) => setBoards(prev=>({...prev,
+  const primary = useWorkspaceStore(s=>s.selectedChannelIds[0]);
+  const policy = useWorkspaceStore(s=>s.qualityPolicyMode);
+  const config = useMemo(()=>board ? {...board.config,time:primary || board.config.time} : undefined,
+    [primary,board]);
+  const configure = (patch:Partial<Config>) => {
+    if (patch.time) {
+      const state = useWorkspaceStore.getState();
+      state.setSelectedChannelIds([patch.time,...state.selectedChannelIds.filter(id=>id!==patch.time)]);
+    }
+    setBoards(prev=>({...prev,
     [key]:{...prev[key],config:{...prev[key].config,...patch}}}));
+  };
   const start = (d:DatasetInspection) => {
     token.current++;
     setBusy(false);
     select(0);
+    const time=boards[d.dataset_id]?.config.time || defaults(d,d.end-d.first).time;
+    useWorkspaceStore.getState().setSelectedChannelIds([time]);
     setBoards(prev=>prev[d.dataset_id]?prev:{...prev,[d.dataset_id]:{
       config:defaults(d,d.end-d.first),cells:[],
     }});
@@ -81,7 +92,7 @@ export function useAnalysisBoard(inspection:DatasetInspection|null,projectId?:st
   const run = async (d:DatasetInspection, indices:number[], initial=false) => {
     if (!projectId) return;
     const id = d.dataset_id;
-    const c = boards[id]?.config || defaults(d,d.end-d.first);
+    const c = {...(boards[id]?.config || defaults(d,d.end-d.first)),time:useWorkspaceStore.getState().selectedChannelIds[0]};
     const span = initial ? {first:d.first,count:Math.min(32768,d.end-d.first)} : range;
     const requests = indices.map(i=>request(d,c,span,i));
     const generation = ++token.current;
@@ -115,14 +126,18 @@ export function useAnalysisBoard(inspection:DatasetInspection|null,projectId?:st
       void query.invalidateQueries({queryKey:["analysis-runs"]});
     }
   };
-  const panels:PanelSpec[] = names.map((name,i)=>{
+  const dirty=useMemo(()=>names.map((_,i)=>{
+    const cell=board?.cells[i];
+    return !!(cell && inspection && config && cell.request!==JSON.stringify(request(inspection,config,range,i)));
+  }),[board,inspection,config,range,policy]);
+  const panels = useMemo(()=>names.map<PanelSpec>((name,i)=>{
     const cell = board?.cells[i];
     const raw = cell?.raw;
     const id = "board-"+i;
     if (!raw || !config || !inspection) return {id,title:name,kind:"waveform",frame:null,series:[],
       emptyHint:cell?.error || (busy?"正在分析…":"请选择信号后运行分析")};
     const sources=raw.sources as Source[];
-    const stale = cell.request!==JSON.stringify(request(inspection,config,range,i));
+    const stale = dirty[i];
     const suffix = " · "+sources.map(s=>s.channel_name || s.channel_id).join(" → ")+(stale?"（参数已变，待运行）":"");
     if (i===0) return {...previewPanel(raw)!,id,title:name+suffix};
     if (i===1) {
@@ -133,12 +148,12 @@ export function useAnalysisBoard(inspection:DatasetInspection|null,projectId?:st
         frame:{first_sample_index:0,last_sample_index:rows.length-1,time_start_ns:0,time_end_ns:rows.length-1,
           decimation:{method:"series",source_samples:rows.length,display_points:rows.length}},
         series:[{name:config.psd?"PSD":"幅值",color:"#9048d4",points}],
-        axisLabel:(index:number)=>String(rows[index]?.[0]?.toPrecision(5))+" Hz"};
+        axisLabel:(index:number)=>(index * (rows[1]?.[0] || 0)).toPrecision(5)+" Hz"};
     }
     const panel = measuredPanel(raw,i===3?"scatter":config.nyquist?"nyquist":"bode");
     return {...panel,id,title:panel.title+suffix};
-  });
-  return {panels,selected,select,busy,start,run,config,configure,cell:board?.cells[selected]};
+  }),[config,board,busy,inspection,dirty]);
+  return {panels,dirty,selected,select,busy,start,run,config,configure,cell:board?.cells[selected]};
 }
 
 export function BoardSettings({board,inspection,onRun}:{board:ReturnType<typeof useAnalysisBoard>;
@@ -147,7 +162,7 @@ export function BoardSettings({board,inspection,onRun}:{board:ReturnType<typeof 
   if (!c) return null;
   const channel = (label:string,key:"time"|"spectrum"|"x"|"y"|"drive"|"output")=>
     <label className="field">{label}<select value={c[key]} onChange={e=>configure({[key]:e.target.value})}>
-      <option value="">请选择通道</option>
+      {key!=="time" && <option value="">请选择通道</option>}
       {inspection.channels.map(s=><option key={s.channel_id} value={s.channel_id}>{s.name || s.channel_id} {s.unit}</option>)}
     </select></label>;
   const size = (key:"nfft"|"segment")=><label className="field">{key==="nfft"?"NFFT":"分段长度"}
@@ -173,6 +188,7 @@ export function BoardSettings({board,inspection,onRun}:{board:ReturnType<typeof 
       {i===3 && <>{channel("横轴 X","x")}{channel("纵轴 Y","y")}</>}
     </section>
     <button disabled={board.busy} onClick={onRun}>仅运行当前图表</button>
+    {board.dirty[i] && <p role="status">参数或区间已改变，请重新运行。下方记录来自上一次计算。</p>}
     {cell?.error && <p role="alert">{cell.error}</p>}
     {cell?.raw && <section><h3>结果属性</h3>
       <p>结果 {String(cell.raw.analysis_result_id).slice(0,8)}</p>

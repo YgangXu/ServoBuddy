@@ -254,7 +254,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       recordRecentTool: toolId => set(state => ({
         recentToolIds: pushRecentToolId(state.recentToolIds, toolId),
       })),
-      setSelectedDatasetId: selectedDatasetId => set({selectedDatasetId}),
+      setSelectedDatasetId: selectedDatasetId => set({selectedDatasetId,history:{past:[],future:[]}}),
       setSelectedChannelIds: selectedChannelIds => set(state => withHistory(state, {selectedChannelIds})),
       setSelectedResultId: selectedResultId => set(state => {
         if (state.selectedResultId === selectedResultId) return state;
