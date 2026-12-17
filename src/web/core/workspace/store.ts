@@ -168,7 +168,7 @@ export interface WorkspaceState {
 }
 
 export function toolSampleLimit(toolId: string): number {
-  return ["analysis.fft", "analysis.psd"].includes(toolId) ? 8192 : 32768;
+  return ["analysis.fft", "analysis.psd", "spectral.fft", "spectral.psd", "spectral.asd", "spectral.frf"].includes(toolId) ? 8192 : 32768;
 }
 
 function captureUndoable(state: WorkspaceState): UndoableSnapshot {
@@ -590,3 +590,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     },
   ),
 );
+
+/** Plot and artifact loads share the run-status line. Don't replace a run that is still current. */
+export function noteBackgroundError(error: unknown, setMessage: (message: string) => void) {
+  const current = useWorkspaceStore.getState().message;
+  if (/运行中|分析完成|重新运行完成|派生数据已生成|计算完成|处理链完成/.test(current)) return;
+  setMessage(error instanceof Error ? error.message : String(error));
+}

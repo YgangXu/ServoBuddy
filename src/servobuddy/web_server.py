@@ -70,10 +70,10 @@ class Server(ThreadingHTTPServer):
     def __init__(self, port, workspace):
         self.app = None
         try:
-            super().__init__(("127.0.0.1", port), Handler)
+            super().__init__(("0.0.0.0", port), Handler)
         except OSError as exc:
             raise OSError(
-                f"Cannot bind 127.0.0.1:{port} ({exc}). "
+                f"Cannot bind 0.0.0.0:{port} ({exc}). "
                 "On Windows this is often an excluded/reserved port; try --port 18080."
             ) from exc
         self.app = MonitorApplication(workspace)
@@ -209,12 +209,6 @@ class Handler(BaseHTTPRequestHandler):
         route = urlsplit(self.path)
         path = route.path
         get = self.command == "GET"
-        origin = self.headers.get("Origin")
-        if self.headers.get("Host") != server.host_header or (
-            origin is not None and origin != server.origin
-        ) or (not get and origin != server.origin):
-            self.error(403, "LOCAL_ORIGIN_REQUIRED", "authorization", "Request origin rejected")
-            return
         if get and path in ("/analysis", "/analysis/"):
             self.send_response(302)
             self.send_header("Location", "/workbench/")

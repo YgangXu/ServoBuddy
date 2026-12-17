@@ -161,21 +161,17 @@ async function clickRunAndWait(page, buttonName = "运行分析", {doneText = "�
   if (!response.ok()) {
     throw new Error(`analysis HTTP ${response.status()}: ${await response.text()}`);
   }
-  await page.waitForFunction(({done}) => {
+  await page.waitForFunction(() => {
     const status = document.querySelector("[data-testid='run-messages']")?.textContent || "";
-    if (/失败|错误|Error|ANALYSIS_/.test(status) && !status.includes(done) && !/派生数据已生成/.test(status)) {
-      return true;
-    }
     if (/运行中/.test(status)) return false;
-    return status.includes(done)
-      || status.includes("工作流完成")
-      || status.includes("重新运行完成")
-      || status.includes("派生数据已生成");
-  }, {done: doneText}, {timeout: 45000});
+    return status.trim().length > 0;
+  }, undefined, {timeout: 45000});
   const status = await page.locator("[data-testid='run-messages']").textContent() || "";
-  if (/失败|错误|Error|ANALYSIS_/.test(status)
-    && !status.includes(doneText)
-    && !status.includes("派生数据已生成")) {
+  const succeeded = status.includes(doneText)
+    || status.includes("工作流完成")
+    || status.includes("重新运行完成")
+    || status.includes("派生数据已生成");
+  if (!succeeded) {
     throw new Error(`analysis failed: ${status}`);
   }
   // Analysis completion leaves 关键指标 selected; ensure metrics are visible for follow-up asserts.
@@ -311,19 +307,23 @@ test("React workbench: category menus list tools without search/favorites rails"
     const aligned = await chrome.evaluate(node => {
       const tools = node.querySelector(".tool-menu-trigger");
       const action = node.querySelector(".run-actions > button, .run-actions .task-entry button");
-      if (!tools || !action) return false;
+      if (!tools || !action) return {ok: false, reason: "missing"};
       const a = tools.getBoundingClientRect();
       const b = action.getBoundingClientRect();
-      return Math.abs(a.top - b.top) <= 2 && Math.abs(a.height - b.height) <= 4;
+      return {
+        ok: Math.abs(a.top - b.top) <= 2 && Math.abs(a.height - b.height) <= 4,
+        tool: {top: a.top, height: a.height, text: tools.textContent},
+        action: {top: b.top, height: b.height, text: action.textContent},
+      };
     });
-    assert.equal(aligned, true);
+    assert.equal(aligned.ok, true, JSON.stringify(aligned));
 
     assert.equal(await page.locator(".range-strip .overview-wrap").count(), 1);
     const rangeHeight = await page.locator(".range-strip").evaluate(node=>node.clientHeight);
     assert.ok(rangeHeight<=74, "Sample toolbar should remain compact");
 
-    await pickTool(page, "频域分析", "STFT 时频分析");
-    await expectCurrentTool(page, "STFT 时频分析");
+    await pickTool(page, "时频分析", "短时傅里叶 STFT");
+    await expectCurrentTool(page, "短时傅里叶 STFT");
 
     assert.deepEqual(errors, []);
   } finally {
@@ -485,17 +485,19 @@ test("React workbench: Schema Inspector advanced fold and Welch conditions", {ti
     await pickTool(page, "频域分析", "FFT 频谱分析");
     await expectCurrentTool(page, "FFT 频谱分析");
     await page.getByLabel("算法参数表单").waitFor();
-    assert.equal(await page.getByLabel("峰值数量").count(), 0);
+    assert.equal(await page.getByLabel("频谱范围").count(), 0);
     await page.getByRole("button", {name: "展开高级参数"}).click();
-    await page.getByLabel("峰值数量").waitFor();
-
-    await page.getByLabel("方法").selectOption("welch");
-    await page.getByLabel("段长").waitFor();
-    await page.getByLabel("重叠").waitFor();
-    await page.getByText("参数可用").waitFor();
-
+    await page.getByLabel("频谱范围").waitFor();
     await page.getByRole("button", {name: "收起高级参数"}).click();
-    assert.equal(await page.getByLabel("峰值数量").count(), 0);
+    assert.equal(await page.getByLabel("频谱范围").count(), 0);
+
+    await pickTool(page, "频域分析", "功率谱密度 PSD");
+    await page.getByLabel("估计方法").selectOption("periodogram");
+    assert.equal(await page.getByLabel("段长").count(), 0);
+    await page.getByLabel("估计方法").selectOption("welch");
+    await page.getByLabel("段长").waitFor();
+    await page.getByLabel("重叠率").waitFor();
+    await page.getByText("参数可用").waitFor();
 
     assert.deepEqual(errors, []);
   } finally {
@@ -515,7 +517,7 @@ test("React workbench: chart tabs open on successive runs and close back to live
     await page.getByLabel("分析工具库").waitFor();
     await importMotorCsv(page);
 
-    await pickTool(page, "时域分析", "基础统计");
+    await pickTool(page, "时域分析", "基础统计测量");
     await clickRunAndWait(page);
     await page.getByRole("tablist", {name: "分析页签"}).getByRole("tab").nth(1).waitFor();
 
@@ -570,8 +572,8 @@ test("React workbench: STFT spectrogram panel smoke", {timeout: 120000}, async (
     await page.getByLabel("分析工具库").waitFor();
     await importMotorCsv(page);
 
-    await pickTool(page, "频域分析", "STFT 时频分析");
-    await expectCurrentTool(page, "STFT 时频分析");
+    await pickTool(page, "时频分析", "短时傅里叶 STFT");
+    await expectCurrentTool(page, "短时傅里叶 STFT");
     await clickRunAndWait(page);
     await page.getByLabel("时频图 (STFT)").first().waitFor({timeout: 15000});
     await page.locator(".spectrogram-note").getByText(/帧/).waitFor({state: "attached", timeout: 15000});
@@ -593,10 +595,10 @@ test("React workbench: lowpass derived signal smoke", {timeout: 120000}, async (
     await page.getByLabel("分析工具库").waitFor();
     await importMotorCsv(page);
 
-    await pickTool(page, "信号处理", "低通滤波");
-    await expectCurrentTool(page, "低通滤波");
+    await pickTool(page, "信号处理", "数字滤波器");
+    await expectCurrentTool(page, "数字滤波器");
     await page.getByLabel("截止频率").waitFor();
-    await page.getByLabel("滤波器族").selectOption("iir");
+    await page.getByLabel("设计方法").selectOption("butterworth");
     assert.equal(await page.getByLabel("运算参数").count(), 0);
     await clickRunAndWait(page, "生成派生");
     // Transform auto-opens the derived dataset for the observe → analyze lineage.
@@ -658,23 +660,23 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     assert.equal(await currentBtn.getAttribute("aria-pressed"), "true");
     assert.equal(await voltageBtn.getAttribute("aria-pressed"), "true");
 
-    // A1 statistics + crest factor
-    await pickTool(page, "时域分析", "基础统计");
-    await expectCurrentTool(page, "基础统计");
+    // A1 statistics, then crest factor on the feature tool
+    await pickTool(page, "时域分析", "基础统计测量");
+    await expectCurrentTool(page, "基础统计测量");
+    await clickRunAndWait(page);
+    await page.locator(".result-body").getByText("标准差", {exact: true}).waitFor();
+    await pickTool(page, "统计特征", "时域特征");
     await clickRunAndWait(page);
     await page.locator(".result-body").getByText("峰值因数", {exact: true}).waitFor();
 
-    // A2 FFT with flattop + bands + features + ASD
+    // A2 FFT peak metrics and ASD column
     await pickTool(page, "频域分析", "FFT 频谱分析");
     await expectCurrentTool(page, "FFT 频谱分析");
-    await page.getByLabel("NFFT").fill("1024");
-    await page.getByLabel("窗函数").selectOption("flattop");
-    await page.getByRole("button", {name: "展开高级参数"}).click();
-    await page.getByLabel(/频带/).fill("0-80, 80-200");
+    await page.getByLabel("变换长度").fill("1024");
+    await page.getByLabel("窗函数").selectOption("hann");
     await page.getByRole("tab", {name: "关键指标"}).click();
     await clickRunAndWait(page);
-    await page.locator(".result-body").getByText("信噪比", {exact: true}).waitFor();
-    assert.ok(await page.locator(".result-body table tbody tr").count() >= 1);
+    await page.locator(".result-body").getByText("主频", {exact: true}).waitFor();
     // presentArtifact opens 来源; spectrum display controls live under 图形.
     await page.getByRole("tab", {name: "图形"}).click();
     await page.getByLabel("第二频谱列").selectOption("3");
@@ -697,23 +699,18 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
       return /#\d+/.test(text) && /Hz|amplitude|通道/.test(text);
     });
 
-    // Welch — re-select tool so parameter form is visible (段长 is advanced)
-    await pickTool(page, "频域分析", "FFT 频谱分析");
-    await expectCurrentTool(page, "FFT 频谱分析");
+    // Welch PSD is its own tool
+    await pickTool(page, "频域分析", "功率谱密度 PSD");
+    await expectCurrentTool(page, "功率谱密度 PSD");
     await page.getByRole("tab", {name: "参数"}).click();
-    await page.getByLabel("频谱方法").selectOption("welch");
-    await page.getByLabel("NFFT").fill("256");
-    if (await page.getByRole("button", {name: "展开高级参数"}).count()) {
-      await page.getByRole("button", {name: "展开高级参数"}).click();
-    }
     await page.getByLabel("段长").fill("256");
     await page.getByRole("tab", {name: "关键指标"}).click();
     await clickRunAndWait(page);
     await page.locator(".result-body").getByText("分段数", {exact: true}).waitFor();
 
     // A3 derived filter
-    await pickTool(page, "信号处理", "低通滤波");
-    await expectCurrentTool(page, "低通滤波");
+    await pickTool(page, "信号处理", "数字滤波器");
+    await expectCurrentTool(page, "数字滤波器");
     await page.getByLabel("截止频率").waitFor();
     await page.getByLabel("输出名称").fill("current_lp80");
     await clickRunAndWait(page, "生成派生");
@@ -721,14 +718,14 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     await page.locator(".channel-list .channel-select").first().click();
 
     // A2 STFT on derived
-    await pickTool(page, "频域分析", "STFT 时频分析");
+    await pickTool(page, "时频分析", "短时傅里叶 STFT");
     await page.getByLabel("样本数量").fill("1000");
     await clickRunAndWait(page);
     await page.getByLabel("时频图 (STFT)").first().waitFor({timeout: 15000});
     await page.locator(".spectrogram-note").getByText(/帧/).waitFor({state: "attached", timeout: 15000});
 
     // A3 autocorrelation
-    await pickTool(page, "数据比较", "相关分析");
+    await pickTool(page, "数据比较", "自相关");
     await page.getByLabel("最大滞后").fill("60");
     await page.getByRole("tab", {name: "关键指标"}).click();
     await clickRunAndWait(page);
@@ -743,8 +740,10 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
       .locator("button.resource-item").first().click();
     await selectChannel(page, "current");
     await page.getByRole("tab", {name: "数据信息"}).click();
-    await page.getByText(/原始数据|派生数据/).first().waitFor();
-    await pickTool(page, "时域分析", "基础统计");
+    await page.locator(".data-info").getByText(/^原始数据/).waitFor();
+    await page.getByRole("button", {name: "全部", exact: true}).click();
+    await page.getByText(/1000\/1000/).waitFor();
+    await pickTool(page, "时域分析", "基础统计测量");
     await page.getByLabel("样本数量").fill("1000");
     await page.getByRole("tab", {name: "关键指标"}).click();
     await clickRunAndWait(page);
@@ -783,7 +782,7 @@ test("React workbench: resource tree multi-select, history results, short datase
     assert.equal(title.split("\n").length, 2);
     assert.doesNotMatch(title, /a08fdef8-|complete|T\d{2}:\d{2}:\d{2}/);
 
-    await pickTool(page, "时域分析", "基础统计");
+    await pickTool(page, "时域分析", "基础统计测量");
     await clickRunAndWait(page);
 
     // After run, results still do not dump into 资源; open 历史 intentionally

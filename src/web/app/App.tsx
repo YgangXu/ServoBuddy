@@ -1,7 +1,7 @@
 import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
 import {useEffect, useState} from "react";
 import {AnalysisWorkbench} from "@/features/analysis/AnalysisWorkbench";
-import {exchangeBootstrap} from "@/services/api/client";
+import {exchangeBootstrap, isPublishedPreview} from "@/services/api/client";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -17,6 +17,10 @@ export function App() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (isPublishedPreview()) {
+      setReady(true);
+      return;
+    }
     let cancelled = false;
     exchangeBootstrap()
       .then(() => {
@@ -46,6 +50,11 @@ export function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      {isPublishedPreview() ? (
+        <p style={{margin: 0, padding: "0.4rem 0.8rem", background: "#e7f2ff", color: "#0b63c6", fontSize: 13}}>
+          网上查看页。菜单和界面可以在这里看。导入数据和运行分析请在本机服务里进行。
+        </p>
+      ) : null}
       <AnalysisWorkbench />
     </QueryClientProvider>
   );

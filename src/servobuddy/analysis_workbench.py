@@ -276,6 +276,8 @@ class AnalysisWorkbench:
     def _snapshot(self, request):
         body = normalize_analysis_request(request)
         tool, count = body.get("tool"), body.get("count")
+        if tool == "v15":
+            return self._snapshot_v15(body, count)
         if tool not in TOOLS or type(count) is not int or not 1 <= count <= MAX_SAMPLES:
             raise ValueError(f"Choose a supported tool ({', '.join(TOOLS)}) and a sample count from 1 to 32768")
         primary = Selection.parse(body.get("input"))
@@ -303,6 +305,32 @@ class AnalysisWorkbench:
             raise ValueError("resource_limits must be an object")
         return tool, count, primary, secondary, options, quality_policy, resource_limits or {}
 
+    def _execute_v15(self, options, sources, pair_sets, quality_policy, result_id=None, task_id=None, correlation_id=None):
+        from .signal_tools.persist import execute_v15
+        return execute_v15(self, options, sources, pair_sets, quality_policy, result_id, task_id, correlation_id)
+
+    def _snapshot_v15(self, body, count):
+        algorithm = body.get("algorithm")
+        if not isinstance(algorithm, str) or not algorithm:
+            raise ValueError("v15 request requires algorithm")
+        if type(count) is not int or not 1 <= count <= MAX_SAMPLES:
+            raise ValueError(f"sample count must be an integer from 1 to {MAX_SAMPLES}")
+        primary = Selection.parse(body.get("input"))
+        parameters = body.get("parameters") if isinstance(body.get("parameters"), dict) else {}
+        channel_ids = body.get("channel_ids") if isinstance(body.get("channel_ids"), list) else []
+        secondary = None
+        if body.get("comparison") is not None:
+            secondary = Selection.parse(body["comparison"])
+        elif len(channel_ids) > 1:
+            secondary = Selection(primary.dataset_id, str(channel_ids[1]), primary.first, primary.manifest_hash)
+        quality_policy = normalize_quality_policy(body.get("quality_policy"))
+        options = {
+            "algorithm": algorithm,
+            "v15_parameters": parameters,
+            "channel_ids": [str(item) for item in channel_ids if isinstance(item, str)],
+        }
+        return "v15", count, primary, secondary, options, quality_policy, {}
+
     def run(self, request, *, result_id=None, task_id=None, correlation_id=None):
         tool, count, primary, secondary, options, quality_policy, resource_limits = self._snapshot(request)
         if not self.capacity.acquire(blocking=False):
@@ -319,6 +347,22 @@ class AnalysisWorkbench:
                 if source["time_base"]["period_ns"] != other["time_base"]["period_ns"]:
                     raise AnalysisError("ANALYSIS_RATE_MISMATCH", "Comparison requires matching sample periods")
                 sources.append(other)
+            if tool == "v15":
+                pair_sets = [pairs]
+                if comparison_pairs is not None:
+                    pair_sets.append(comparison_pairs)
+                known = {item["channel_id"] for item in sources}
+                for channel_id in options.get("channel_ids") or []:
+                    if channel_id in known:
+                        continue
+                    selection = Selection(primary.dataset_id, channel_id, primary.first, primary.manifest_hash)
+                    extra, _, extra_pairs = self._read(selection, count, quality_policy)
+                    sources.append(extra)
+                    pair_sets.append(extra_pairs)
+                    known.add(channel_id)
+                return self._execute_v15(
+                    options, sources, pair_sets, quality_policy, result_id, task_id, correlation_id,
+                )
             return self._execute(
                 tool, options, sources, rows, pairs, comparisons, comparison_pairs,
                 quality_policy, resource_limits, result_id, task_id, correlation_id,

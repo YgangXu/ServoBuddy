@@ -19,7 +19,7 @@ from .errors import AppError
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _KEY = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 WORKER_TYPES = frozenset({
-    "analysis.statistics", "analysis.fft", "analysis.stft", "analysis.compare",
+    "analysis.statistics", "analysis.fft", "analysis.stft", "analysis.compare", "analysis.v15",
     "analysis.correlation", "analysis.transient", "analysis.transform", "analysis.workflow", "analysis.response", "analysis.scatter",
     "artifact.create_report", "dataset.import", "dataset.export",
 })

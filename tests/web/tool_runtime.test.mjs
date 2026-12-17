@@ -131,8 +131,8 @@ test("composite board builds requests from the tool catalog", () => {
     "utf8",
   );
   assert.match(source, /getTool\(toolId\)/);
-  assert.match(source, /analysis\.bode/);
-  assert.match(source, /analysis\.psd/);
+  assert.match(source, /spectral\.frf/);
+  assert.match(source, /spectral\.psd/);
   assert.doesNotMatch(source, /tool:"fft"/);
   assert.doesNotMatch(source, /tool:"statistics"/);
 });
