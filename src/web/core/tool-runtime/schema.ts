@@ -12,6 +12,13 @@ export type FieldType =
   | "array"
   | "object";
 
+export interface FieldCondition {
+  field: string;
+  equals?: string | boolean | number;
+  oneOf?: Array<string | boolean | number>;
+  also?: FieldCondition;
+}
+
 export interface ParameterField {
   key: string;
   label: string;
@@ -24,8 +31,8 @@ export interface ParameterField {
   unit?: string;
   required?: boolean;
   advanced?: boolean;
-  /** Show when sibling field matches. */
-  when?: {field: string; equals: string | boolean | number};
+  /** Show when sibling fields match. `oneOf` matches any listed value; `also` adds another condition. */
+  when?: FieldCondition;
   description?: string;
   /** Require power-of-two integer (FFT sizes). */
   powerOfTwo?: boolean;
@@ -64,14 +71,20 @@ export function defaultValues(schema: ParameterSchema): Record<string, unknown> 
   return values;
 }
 
+function conditionMatches(condition: FieldCondition, values: Record<string, unknown>): boolean {
+  const current = values[condition.field];
+  const matched = condition.oneOf
+    ? condition.oneOf.includes(current as string | boolean | number)
+    : current === condition.equals;
+  if (!matched) return false;
+  return condition.also ? conditionMatches(condition.also, values) : true;
+}
+
 export function visibleFields(
   schema: ParameterSchema,
   values: Record<string, unknown>,
 ): ParameterField[] {
-  return schema.fields.filter(field => {
-    if (!field.when) return true;
-    return values[field.when.field] === field.when.equals;
-  });
+  return schema.fields.filter(field => !field.when || conditionMatches(field.when, values));
 }
 
 function isPowerOfTwo(value: number): boolean {
@@ -154,79 +167,6 @@ export function validateClient(
 
   if (schema.crossValidate) {
     errors.push(...schema.crossValidate(values, context));
-  }
-  return errors;
-}
-
-/** FFT / Welch pairing shared by spectrum tools. */
-export function fftCrossValidate(
-  values: Record<string, unknown>,
-  _context?: ValidationContext,
-): string[] {
-  const errors: string[] = [];
-  if (values.method === "welch") {
-    const segment = asNumber(values.segment_length);
-    const nfft = asNumber(values.nfft);
-    const overlap = asNumber(values.overlap);
-    if (segment === undefined) errors.push("Welch 段长为必填项");
-    if (nfft !== undefined && segment !== undefined && nfft < segment) {
-      errors.push("NFFT 不能小于 Welch 段长");
-    }
-    if (overlap !== undefined && (overlap < 0 || overlap >= 1)) {
-      errors.push("重叠必须在 [0, 1) 内");
-    }
-  }
-  return errors;
-}
-
-/** Filter family / band-edge / Nyquist checks. */
-export function filterCrossValidate(
-  values: Record<string, unknown>,
-  context?: ValidationContext,
-): string[] {
-  const errors: string[] = [];
-  const family = String(values.family || "iir");
-  const kind = String(values.kind || "lowpass");
-  const rate = context?.rateHz;
-  const nyquist = rate && rate > 0 ? rate / 2 : undefined;
-
-  if (family === "fir") {
-    const taps = asNumber(values.taps);
-    if (taps === undefined) errors.push("FIR taps 为必填项");
-  }
-  if (kind === "notch") {
-    if (family === "fir") errors.push("陷波仅支持 IIR");
-    const q = asNumber(values.q);
-    if (q === undefined || q < 0.1 || q > 1000) {
-      errors.push("品质因数 Q 必须在 0.1..1000");
-    }
-  }
-  if (family === "iir" && (kind === "lowpass" || kind === "highpass")) {
-    const order = asNumber(values.order);
-    if (order === undefined) errors.push("IIR 阶数为必填项");
-    else if (![2, 4, 6, 8].includes(order)) {
-      errors.push("IIR 阶数必须是 2/4/6/8");
-    }
-  }
-
-  const band = kind === "bandpass" || kind === "bandstop";
-  if (band) {
-    const low = asNumber(values.cutoff_low_hz);
-    const high = asNumber(values.cutoff_high_hz);
-    if (low === undefined || high === undefined) {
-      errors.push("带通/带阻需要两个截止频率");
-    } else if (!(low < high)) {
-      errors.push("低截止频率必须小于高截止频率");
-    } else if (nyquist !== undefined && !(0 < low && high < nyquist)) {
-      errors.push(`截止频率必须满足 0 < f_lo < f_hi < Nyquist (${nyquist} Hz)`);
-    }
-  } else {
-    const cutoff = asNumber(values.cutoff_hz);
-    if (cutoff === undefined) {
-      errors.push("截止频率为必填项");
-    } else if (nyquist !== undefined && !(0 < cutoff && cutoff < nyquist)) {
-      errors.push(`截止频率必须满足 0 < f < Nyquist (${nyquist} Hz)`);
-    }
   }
   return errors;
 }

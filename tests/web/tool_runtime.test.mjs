@@ -35,17 +35,16 @@ print(json.dumps(contract_snapshot()))
   assert.ok(!snap.filter_directions.includes("forward"));
 });
 
-test("catalog filter direction uses causal not forward", () => {
+test("spec catalog filter direction uses causal not forward", () => {
   const fs = require("fs");
   const catalog = fs.readFileSync(
-    path.join(root, "src/web/core/tool-runtime/catalog.ts"),
+    path.join(root, "src/web/core/tool-runtime/specCatalog.ts"),
     "utf8",
   );
   assert.match(catalog, /value: "causal"/);
   assert.doesNotMatch(catalog, /value: "forward"/);
-  assert.match(catalog, /powerOfTwo: true/);
-  assert.match(catalog, /odd: true/);
   assert.match(catalog, /execution: \{mode: "server"/);
+  assert.doesNotMatch(catalog, /id: "analysis\.fft"/);
 });
 
 test("engineering catalog registers PID client tool", () => {
@@ -77,15 +76,16 @@ test("PID gain formulas match Ziegler–Nichols expectations", () => {
   assert.equal(pi.td, null);
 });
 
-test("canvasMode derives board visibility from a single mode", () => {
+test("workbench no longer exposes the composite analysis board", () => {
   const fs = require("fs");
   const source = fs.readFileSync(
-    path.join(root, "src/web/features/analysis/canvasMode.ts"),
+    path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
     "utf8",
   );
-  assert.match(source, /WorkbenchCanvasMode/);
-  assert.match(source, /deriveBoardVisible/);
-  assert.match(source, /"observe" \| "board" \| "composite"/);
+  assert.doesNotMatch(source, /综合分析/);
+  assert.doesNotMatch(source, /SampleDesk/);
+  assert.equal(fs.existsSync(path.join(root, "src/web/features/analysis/SampleDesk.tsx")), false);
+  assert.equal(fs.existsSync(path.join(root, "src/web/core/tool-runtime/catalog.ts")), false);
 });
 
 test("execution module exposes unified executeTool entry", () => {
@@ -109,32 +109,18 @@ test("WorkflowPanel default JSON uses direction not phase", () => {
   assert.doesNotMatch(source, /"phase": "zero_phase"/);
 });
 
-test("filter collect forces band IIR order 2", () => {
+test("visible parameter fields follow the V1.5 conditions", () => {
   const fs = require("fs");
   const catalog = fs.readFileSync(
-    path.join(root, "src/web/core/tool-runtime/catalog.ts"),
+    path.join(root, "src/web/core/tool-runtime/specCatalog.ts"),
     "utf8",
   );
-  assert.match(catalog, /kind === "bandpass" \|\| kind === "bandstop"/);
-  assert.match(catalog, /parameters\.order = 2/);
-  assert.match(catalog, /zero_pad: Boolean\(values\.zero_pad\)/);
-  assert.match(catalog, /value: "notch"/);
-  assert.match(catalog, /kind === "notch"/);
-  assert.match(catalog, /analysis\.time_shift/);
-  assert.match(catalog, /parameters\.shift_ns = Math\.trunc/);
-});
-
-test("composite board builds requests from the tool catalog", () => {
-  const fs = require("fs");
-  const source = fs.readFileSync(
-    path.join(root, "src/web/features/analysis/SampleDesk.tsx"),
-    "utf8",
-  );
-  assert.match(source, /getTool\(toolId\)/);
-  assert.match(source, /spectral\.frf/);
-  assert.match(source, /spectral\.psd/);
-  assert.doesNotMatch(source, /tool:"fft"/);
-  assert.doesNotMatch(source, /tool:"statistics"/);
+  assert.match(catalog, /oneOf: \["bandpass", "bandstop"\]/);
+  assert.match(catalog, /visibleFields/);
+  assert.match(catalog, /num\("bandwidthHz"/);
+  assert.doesNotMatch(catalog, /default: 5, unit: "Hz"/);
+  assert.match(catalog, /num\("minPeakHeight"/);
+  assert.match(catalog, /num\("searchBandwidthHz"/);
 });
 
 test("workbench process chain posts the existing workflow task", () => {

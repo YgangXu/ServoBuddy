@@ -1,4 +1,4 @@
-import {useCallback, useRef, type MutableRefObject} from "react";
+import {useCallback, type MutableRefObject} from "react";
 import {useWorkspaceStore} from "@/core/workspace/store";
 import {inspectDataset, type DatasetInspection} from "@/services/api/datasets";
 import {
@@ -26,17 +26,12 @@ export function useDatasetController(input: {
   setChannelIndex: (update: (prev: Record<string, DatasetInspection["channels"]>) => Record<string, DatasetInspection["channels"]>) => void;
   setParentPreview: (preview: ParentPreview) => void;
   setMessage: (message: string) => void;
-  exitComposite: () => void;
   clearResult: () => void;
   applyFullRange: (next: DatasetInspection, toolId?: string) => void;
-  boardStart: (dataset: DatasetInspection) => void;
 }) {
   const openOrFocusDatasetTab = useWorkspaceStore(state => state.openOrFocusDatasetTab);
   const setSelectedChannelIds = useWorkspaceStore(state => state.setSelectedChannelIds);
   const setVisibleChannelIds = useWorkspaceStore(state => state.setVisibleChannelIds);
-  const boardStartRef = useRef(input.boardStart);
-  boardStartRef.current = input.boardStart;
-
   const openDataset = useCallback(async (
     datasetId: string,
     options?: {preserveChannels?: boolean; focusLive?: boolean; seedChannelId?: string},
@@ -91,7 +86,6 @@ export function useDatasetController(input: {
     }
 
     input.clearResult();
-    input.exitComposite();
     input.setParentPreview(nextParent);
     input.setInspection(next);
     input.setChannelIndex(prev => ({...prev, [datasetId]: next.channels}));
@@ -109,16 +103,14 @@ export function useDatasetController(input: {
         setVisibleChannelIds([]);
       }
     }
-    boardStartRef.current(next);
     if (!existed) {
-      input.applyFullRange(next, input.toolId || "analysis.statistics");
+      input.applyFullRange(next, input.toolId || "time.statistics");
     }
     useWorkspaceStore.setState({history: {past: [], future: []}});
     return next;
   }, [
     input.applyFullRange,
     input.clearResult,
-    input.exitComposite,
     input.inspection,
     input.openSequence,
     input.selectedDatasetId,

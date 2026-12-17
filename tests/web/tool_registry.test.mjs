@@ -10,7 +10,7 @@ import path from "node:path";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const catalogSource = readFileSync(
-  path.join(root, "src/web/core/tool-runtime/catalog.ts"),
+  path.join(root, "src/web/core/tool-runtime/specCatalog.ts"),
   "utf8",
 );
 const presentationSource = readFileSync(
@@ -21,57 +21,65 @@ const presentationSource = readFileSync(
 function toolBlock(id) {
   const start = catalogSource.indexOf(`id: "${id}"`);
   assert.notEqual(start, -1, `missing tool ${id}`);
-  const next = catalogSource.indexOf("\n  {", start + 1);
-  const end = catalogSource.indexOf("\n  transformTool(", start + 1);
-  const cut = Math.min(
-    ...[next, end].filter(value => value !== -1),
-    catalogSource.length,
-  );
-  return catalogSource.slice(start, cut);
+  const next = catalogSource.indexOf("\n  tool({", start + 1);
+  return catalogSource.slice(start, next === -1 ? catalogSource.length : next);
 }
 
-test("catalog registers core analysis and derived tools", () => {
+test("catalog registers the V1.5 tools and not the retired analysis ids", () => {
   for (const id of [
-    "analysis.statistics",
-    "analysis.fft",
-    "analysis.stft",
-    "analysis.correlation",
+    "time.statistics",
+    "spectral.fft",
+    "timefreq.stft",
+    "relate.auto",
+    "signal.filter",
+    "signal.derivative",
   ]) {
     assert.match(catalogSource, new RegExp(`id: "${id}"`));
   }
-  assert.match(catalogSource, /transformTool\("analysis\.filter\.lowpass"/);
-  assert.match(catalogSource, /transformTool\("analysis\.derivative"/);
+  assert.doesNotMatch(catalogSource, /id: "analysis\.statistics"/);
+  assert.doesNotMatch(catalogSource, /id: "analysis\.fft"/);
+  assert.doesNotMatch(catalogSource, /variance_mode/);
+  assert.doesNotMatch(catalogSource, /flattop/);
 });
 
-test("FFT defaults to focus presentation without derived signal", () => {
-  const block = toolBlock("analysis.fft");
-  assert.match(block, /defaultLayout: "focus"/);
-  assert.match(block, /createDerivedSignal: false/);
+test("FFT uses the V1.5 spectrum fields and focus presentation", () => {
+  const block = toolBlock("spectral.fft");
+  assert.match(block, /int\("nfft"/);
+  assert.match(block, /flag\("removeMean"/);
+  assert.match(block, /en\("detrend"/);
+  assert.match(block, /default: "hann"/);
+  assert.match(block, /default: "singleSided"/);
+  assert.match(block, /default: "peakAmplitude"/);
+  assert.match(catalogSource, /chart === "spectrum" \|\| spec\.chart === "heatmap" \? "focus"/);
+  assert.match(catalogSource, /createDerivedSignal: derived/);
 });
 
-test("STFT uses spectrogram presentation and amplitude scaling", () => {
-  const block = toolBlock("analysis.stft");
-  assert.match(block, /chartType: "spectrogram"/);
-  assert.match(block, /defaultLayout: "focus"/);
-  assert.match(catalogSource, /default: "amplitude"/);
+test("STFT uses a heatmap and the V1.5 window contract", () => {
+  const block = toolBlock("timefreq.stft");
+  assert.match(block, /chart: "heatmap"/);
+  assert.match(block, /default: 128/);
+  assert.match(block, /default: 0\.75/);
+  assert.match(block, /default: "hann"/);
 });
 
-test("filter defaults to stack presentation and creates derived signal", () => {
-  assert.match(
-    catalogSource,
-    /transformTool\("analysis\.filter\.lowpass", "低通滤波", "filter"/,
-  );
-  assert.match(catalogSource, /defaultLayout: "stack"/);
-  assert.match(catalogSource, /createDerivedSignal: true/);
+test("filter form follows the V1.5 design-family contract", () => {
+  const block = toolBlock("signal.filter");
+  assert.match(block, /derived: true/);
+  assert.match(block, /en\("designFamily"/);
+  assert.match(block, /num\("passbandRippleDb"/);
+  assert.match(block, /num\("stopbandAttenuationDb"/);
+  assert.match(block, /num\("beta"/);
+  assert.match(block, /value: "causal"/);
+  assert.doesNotMatch(block, /value: "forward"/);
+  assert.doesNotMatch(block, /family: "iir"/);
 });
 
-test("transform tools expose form fields instead of JSON blobs", () => {
-  assert.match(catalogSource, /function transformParameterFields/);
-  assert.match(catalogSource, /label: "截止频率"/);
-  assert.match(catalogSource, /label: "滤波器族"/);
-  assert.match(catalogSource, /collectTransformParameters/);
+test("parameter forms are schema fields, not JSON blobs", () => {
+  assert.match(catalogSource, /"截止频率"/);
+  assert.match(catalogSource, /"设计方法"/);
   assert.doesNotMatch(catalogSource, /label: "运算参数"/);
   assert.doesNotMatch(catalogSource, /type: "json"/);
+  assert.doesNotMatch(catalogSource, /parametersSchema: fftSchema/);
 });
 
 test("presentation compatibility helper exists for overlay/stack/focus/grid/metrics", () => {
@@ -114,9 +122,9 @@ test("composeWorkbenchPanels routes metrics/focus/stack/overlay", async () => {
   assert.equal(compose("overlay", time, result)[0].series.length, 2);
 });
 
-test("FFT schema marks advanced and conditional Welch fields", () => {
+test("FFT schema marks conditional Welch and filter fields", () => {
   const catalog = readFileSync(
-    path.join(root, "src/web/core/tool-runtime/catalog.ts"),
+    path.join(root, "src/web/core/tool-runtime/specCatalog.ts"),
     "utf8",
   );
   const form = readFileSync(
@@ -127,8 +135,9 @@ test("FFT schema marks advanced and conditional Welch fields", () => {
     path.join(root, "src/web/features/analysis/inspector/ParamsPane.tsx"),
     "utf8",
   );
-  assert.match(catalog, /key: "peak_count"[\s\S]*?advanced: true/);
-  assert.match(catalog, /key: "segment_length"[\s\S]*?when: \{field: "method", equals: "welch"\}/);
+  assert.match(catalog, /int\("segmentLength"[\s\S]*?when: \{field: "method", equals: "welch"\}/);
+  assert.match(catalog, /num\("passbandRippleDb"[\s\S]*?oneOf: \["chebyshev1", "elliptic"\]/);
+  assert.match(catalog, /num\("biasStart"[\s\S]*?when: \{field: "removeBias", equals: true\}/);
   assert.match(form, /schemaHasAdvanced/);
   assert.match(form, /aria-label="算法参数表单"/);
   assert.match(paramsPane, /展开高级参数/);

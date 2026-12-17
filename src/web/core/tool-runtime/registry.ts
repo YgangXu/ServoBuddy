@@ -3,7 +3,6 @@
 import type {PresentationMode, ToolCategory} from "@/shared/types/analysis";
 import type {ParameterSchema} from "./schema";
 import type {PresentationPolicy} from "./presentation";
-import {ANALYSIS_TOOLS} from "./catalog";
 import {ENGINEERING_TOOLS} from "./engineeringCatalog";
 import {SPEC_TOOLS} from "./specCatalog";
 import "./clientExecutors";
@@ -155,7 +154,6 @@ export function toolsByIds(ids: string[]): ToolDefinition[] {
 
 export function ensureCatalogLoaded(): void {
   if (registry.size > 0) return;
-  for (const tool of ANALYSIS_TOOLS) registerTool({...tool, menu: false});
   for (const tool of SPEC_TOOLS) registerTool(tool);
   for (const tool of ENGINEERING_TOOLS) registerTool(tool);
 }
