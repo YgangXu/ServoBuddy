@@ -162,7 +162,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       inspectorContext: "tool",
       leftTab: "resources",
       bottomTab: "results",
-      navWidth: 240,
+      navWidth: 208,
       inspectorWidth: 280,
       dockHeight: 160,
       navCollapsed: false,

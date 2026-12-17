@@ -51,6 +51,12 @@ import type {AnalysisResultView, ResourceNode} from "@/shared/types/analysis";
 
 ensureCatalogLoaded();
 
+const resultNames:Record<string,string> = {
+  statistics:"基础统计",fft:"FFT 频谱",stft:"时频分析",response:"频率响应",
+  scatter:"散点图",transform:"信号处理",compare:"数据对比",correlation:"相关分析",
+  transient:"阶跃响应",workflow:"工作流",
+};
+
 function collectMetrics(saved: Record<string, unknown>): AnalysisResultView["metrics"] {
   const entries = saved.metric_entries;
   if (Array.isArray(entries) && entries.length) {
@@ -282,7 +288,9 @@ export function AnalysisWorkbench() {
   const setActiveTab = useWorkspaceStore(state=>state.setActiveChartTab);
   const setInspector = useWorkspaceStore(state=>state.setInspectorContext);
   const live = activeChartTabId===LIVE_CHART_TAB_ID;
-  const boardVisible = live && !!inspection && !parentPreview;
+  const [gridRequested,setGridRequested] = useState(false);
+  const setDockCollapsed=useWorkspaceStore(state=>state.setDockCollapsed);
+  const boardVisible = gridRequested && live && !!inspection && !parentPreview;
   const composite = boardVisible && overviewMode;
   const boardRaw = boardVisible && !board.dirty[board.selected] ? board.cell?.raw : undefined;
   const selectedRaw = boardVisible ? boardRaw : rawArtifact;
@@ -327,7 +335,10 @@ export function AnalysisWorkbench() {
     setActiveTab(LIVE_CHART_TAB_ID);
     setActiveResult(null);
     setRawArtifact(null);
-    setOverviewMode(true);
+    setGridRequested(false);
+    setOverviewMode(false);
+    setChartLayout("single");
+    setDockCollapsed(true);
     setInspection(next);
     setSelectedDatasetId(datasetId);
     board.start(next);
@@ -406,10 +417,11 @@ export function AnalysisWorkbench() {
     presentedArtifactId.current = artifactId;
     setRawArtifact(raw);
     setActiveResult(view);
+    setDockCollapsed(false);
     if (view.analysisResultId) {
       openOrFocusChartTab({
         resultId: view.analysisResultId,
-        label: `${view.analysisType} · ${view.analysisResultId.slice(0, 8)}`,
+        label: resultNames[view.analysisType] || view.analysisType,
       });
     }
   }, [openOrFocusChartTab,setChartLayout]);
@@ -575,11 +587,16 @@ export function AnalysisWorkbench() {
     const derived = items.filter(item => item.source_type === "derived");
     const runs = (runsQuery.data || []).filter(run => run.status === "succeeded" && run.artifact_id && run.analysis_run_id && (!run.task_type || run.task_type.startsWith("analysis.")));
 
+    const sequence = (list:typeof items) => new Map([...list].sort((a,b)=>
+      (a.created_at || a.finalized_at || a.label || "").localeCompare(b.created_at || b.finalized_at || b.label || "")
+      || a.dataset_id.localeCompare(b.dataset_id)).map((item,index)=>[item.dataset_id,index+1]));
+    const rawNumbers=sequence(originals);
+    const derivedNumbers=sequence(derived);
     const toNode = (item: typeof items[number], kind: "dataset" | "derived_signal"): ResourceNode => ({
       id: item.dataset_id,
       kind,
-      label: item.label || item.dataset_id.slice(0, 8),
-      meta: item.operation || item.source_type || item.status,
+      label: kind==="dataset" ? "Dataset "+rawNumbers.get(item.dataset_id) : (item.operation || "派生")+" "+derivedNumbers.get(item.dataset_id),
+      meta: [item.original_filename,item.label,item.created_at,item.source_type,item.status,item.dataset_id].filter(Boolean).join("\n"),
       payload: {datasetId: item.dataset_id},
       children: inspection && inspection.dataset_id === item.dataset_id
         ? inspection.channels.map(channel => ({
@@ -608,11 +625,11 @@ export function AnalysisWorkbench() {
         id: "results",
         kind: "analysis_result",
         label: "分析结果",
-        children: runs.map(run => ({
+        children: runs.map((run,index) => ({
           id: run.analysis_run_id,
           kind: "analysis_result" as const,
-          label: `${run.tool} · ${(run.label || run.analysis_run_id).slice(0, 18)}`,
-          meta: run.status,
+          label: (resultNames[run.tool] || run.tool)+" · "+(runs.length-index),
+          meta: [run.label,run.status,run.analysis_run_id].join("\n"),
         })),
       },
     ];
@@ -749,7 +766,7 @@ export function AnalysisWorkbench() {
 
   useEffect(() => {
     if (boardVisible) setChartLayout("grid");
-    else if (live) setChartLayout(parentPreview?"stack":chartLayoutForMode(presentation));
+    else if (live) setChartLayout(parentPreview?"stack":"single");
   }, [boardVisible,live,parentPreview,presentation,setChartLayout]);
 
   const panels = useMemo(() => {
@@ -768,7 +785,7 @@ export function AnalysisWorkbench() {
         id: "time",
         kind: "waveform",
         title: parentPreview ? "派生 · 当前数据集" : (
-          timeSeries.length > 1
+          timeSeries.length > 0
             ? `时域 · ${timeSeries.map(item => item.name).join(" + ")}`
             : "时域"
         ),
@@ -815,11 +832,20 @@ export function AnalysisWorkbench() {
     setMessage(failed ? "分析结束，"+failed+" 张图未生成，请查看对应图表提示" : "分析完成");
   };
   const showBoard=()=>{
+    if (boardVisible && overviewMode) {
+      setGridRequested(false);
+      setOverviewMode(false);
+      setChartLayout("single");
+      return;
+    }
+    setGridRequested(true);
+    setDockCollapsed(false);
     setActiveTab(LIVE_CHART_TAB_ID);
     setOverviewMode(true);
     setInspector("tool");
     setChartLayout("grid");
     setBottomTab("results");
+    if (!board.cell && inspection && !board.busy) void runBoard([0,1,2,3]);
   };
   const rangeBounds = inspection
     ? {
@@ -853,7 +879,7 @@ export function AnalysisWorkbench() {
             <a href="/workbench/" aria-current="page">分析</a>
             <span>学习</span><span>知识库</span><span>项目</span>
             </nav>
-            <button disabled={!inspection || !!parentPreview} aria-pressed={composite} onClick={showBoard}>综合分析</button>
+            <button disabled={!inspection || !!parentPreview} aria-pressed={composite} onClick={showBoard}>{composite?"返回波形":"综合分析"}</button>
         </div>
         <div className="chrome-row">
           <ToolLibrary onSelectTool={()=>setOverviewMode(false)} />
@@ -943,11 +969,7 @@ export function AnalysisWorkbench() {
             await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
             const next=await openDataset(datasetId);
             if (!next) return;
-            setMessage("正在生成综合图表…");
-            const failed=await board.run(next,[0,1,2,3],true);
-            if (failed===undefined) return;
-            setBottomTab("results");
-            setMessage(notice+(failed?" · "+failed+" 张图无有效结果，请查看图内提示":" · 综合分析完成"));
+            setMessage(notice);
           })().catch(error=>setMessage(String(error))).finally(()=>{importing.current=false;});
         }}
       />
@@ -995,7 +1017,8 @@ export function AnalysisWorkbench() {
       <LayoutSplitters />
 
       <ChartWorkspace
-        title={boardVisible?"综合分析":"分析画布"}
+        key={inspection?.dataset_id}
+        title={boardVisible?"综合分析":resourceTree.flatMap(group=>group.children || []).find(node=>node.id===inspection?.dataset_id)?.label || "分析画布"}
         selectedPanel={boardVisible?"board-"+board.selected:undefined}
         onPanelSelect={boardVisible?id=>{
           if (!id.startsWith("board-")) return;

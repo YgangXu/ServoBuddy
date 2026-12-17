@@ -163,7 +163,21 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     await openChromeMore(page);
     await page.getByRole("menuitem", {name: "经典分析"}).waitFor();
 
+    let autoRuns=0;
+    page.on("request",r=>{if (r.method()==="POST" && r.url().endsWith("/analysis-runs")) autoRuns++;});
     await importMotorCsv(page);
+    const trace=page.locator('.chart-panel[data-panel-id="time"] strong');
+    await trace.filter({hasText:"current"}).waitFor();
+    assert.equal(await page.locator(".chart-panel").count(),1);
+    const dataset=page.getByRole("button",{name:"Dataset 1",exact:true});
+    assert.ok(await dataset.getAttribute("title"));
+    await page.getByRole("button",{name:"voltage",exact:true}).click();
+    await trace.filter({hasText:"voltage"}).waitFor();
+    assert.equal(await page.getByLabel("显示 current").isChecked(),false);
+    await page.getByRole("button",{name:"current",exact:true}).click();
+    await trace.filter({hasText:"current"}).waitFor();
+    assert.equal(autoRuns,0);
+    await page.getByRole("button",{name:"综合分析",exact:true}).click();
     await page.locator('canvas[data-mode="scatter"][data-count="1000"]').waitFor();
     await page.locator('canvas[data-mode="bode"]').waitFor();
     assert.equal(await page.locator(".chart-panel").count(), 4);
@@ -177,7 +191,7 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     assert.equal(await page.locator(".channel-primary[aria-current=true]").innerText(),"voltage");
     assert.ok(await voltage.isDisabled());
     await page.getByRole("button",{name:"current",exact:true}).click();
-    await voltage.uncheck();
+    assert.equal(await voltage.isChecked(),false);
     assert.ok(await current.isChecked());
     await page.getByLabel("当前图表").selectOption("1");
     await page.locator(".result-body").getByText("主频", {exact:true}).waitFor();
@@ -248,11 +262,8 @@ test("React workbench: category menus list tools without search/favorites rails"
     assert.equal(aligned, true);
 
     assert.equal(await page.locator(".range-strip .overview-wrap").count(), 1);
-    const rangeStacked = await page.locator(".range-strip").evaluate(node => {
-      const style = getComputedStyle(node);
-      return style.gridTemplateColumns.split(" ").filter(Boolean).length === 1;
-    });
-    assert.equal(rangeStacked, true);
+    const rangeHeight = await page.locator(".range-strip").evaluate(node=>node.clientHeight);
+    assert.ok(rangeHeight<=74, "Sample toolbar should remain compact");
 
     await pickTool(page, "频域分析", "STFT 时频分析");
     await page.getByText("当前：STFT 时频分析").waitFor();

@@ -316,12 +316,14 @@ export function ChartWorkspace({
 
   return (
     <section className="chart-workspace" aria-label="图形工作区">
-      <div className="chart-tabs" role="tablist" aria-label="分析页签">
+      <div className="canvas-toolbar">
+      <div className="chart-tabs" title={subtitle} role="tablist" aria-label="分析页签">
         {chartTabs.map(tab => (
           <div key={tab.id} className="chart-tab">
             <button
               type="button"
               role="tab"
+              title={tab.kind==="result" ? tab.label+" · "+tab.resultId : subtitle}
               aria-selected={activeChartTabId === tab.id}
               onClick={() => setActiveChartTab(tab.id)}
             >
@@ -341,10 +343,7 @@ export function ChartWorkspace({
         ))}
       </div>
       <header className="chart-workspace-head">
-        <div>
-          <h1>{title}</h1>
-          <p className="muted">{subtitle}</p>
-        </div>
+        <h1 title={subtitle}>{title}</h1>
         <div className="chart-head-actions">
           <div className="chart-layout-tools" role="group" aria-label="展示模式">
             {modeOptions.map(option => (
@@ -396,6 +395,7 @@ export function ChartWorkspace({
           </button>
         </div>
       </header>
+      </div>
 
       {overflowPanels.length || hiddenPanelIds.length ? (
         <div className="panel-overflow-banner" role="status">
@@ -473,7 +473,7 @@ export function ChartWorkspace({
                 >
                   ⋮⋮
                 </button>
-                <strong>{panel.title}</strong>
+                <strong title={panel.title}>{panel.title}</strong>
               </div>
               <div className="chart-panel-actions">
                 <span className="mode-pill" title={PRESENTATION_LABEL[mode]}>
@@ -578,8 +578,6 @@ export function ChartWorkspace({
         ))}
       </div>
 
-      <div className="cursor-readout muted" aria-live="polite">{cursorReadout}</div>
-
       <div className="range-strip">
         <div className="overview-wrap">
           <OverviewHost
@@ -593,6 +591,7 @@ export function ChartWorkspace({
             }}
           />
         </div>
+        <div className="cursor-readout muted" title={cursorReadout} aria-live="polite">{cursorReadout}</div>
         <div className="range-controls" role="group" aria-label="分析范围">
           <label className="field">
             <span>起始样本</span>
@@ -634,11 +633,12 @@ export function ChartWorkspace({
               }}
             />
           </label>
-          <button type="button" disabled={!onSelectFullRange} onClick={() => onSelectFullRange?.()}>
+          <button type="button" title="选择工具允许的全部样本" disabled={!onSelectFullRange} onClick={() => onSelectFullRange?.()}>
             全部样本
           </button>
           <button
             type="button"
+            title="将当前缩放后的时域视图设为分析范围"
             disabled={!rangeBounds}
             onClick={() => {
               const bounds = (hostRefs.current["board-0"] ?? hostRefs.current.time)?.bounds();

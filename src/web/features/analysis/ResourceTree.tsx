@@ -36,7 +36,7 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
     <div className="resource-tree" aria-label="数据资源树">
       {tree.map(group => (
         <section key={group.id} className="resource-group">
-          <h3>{group.label}</h3>
+          <h3>{group.label}<small>{group.children?.length || 0}</small></h3>
           {!group.children?.length ? (
             <p className="muted">暂无</p>
           ) : (
@@ -46,6 +46,7 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
                   <button
                     type="button"
                     className="resource-item"
+                    title={node.meta}
                     aria-pressed={
                       node.kind === "analysis_result"
                         ? node.id === selectedResultId
@@ -65,10 +66,10 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
                     }}
                   >
                     <span>{node.label}</span>
-                    {node.meta ? <small className="muted">{node.meta}</small> : null}
+
                   </button>
                   {node.children?.length ? (
-                    <ul className="channel-list">
+                    <ul className="channel-list" aria-label="通道">
                       {node.children.map(child => (
                         <li key={child.id}>
                           <div className="channel-row">
@@ -84,16 +85,13 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
                             <button
                               type="button"
                               className="channel-primary"
-                              title="设为主通道并保留已勾选的波形"
+                              title={[child.label,child.meta,"点击单独显示，勾选可叠加"].filter(Boolean).join(" · ")}
                               aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
-                              onClick={() => {
-                                const rest = selectedChannelIds.filter(id => id !== child.id);
-                                activate([child.id, ...rest]);
-                              }}
+                              onClick={() => activate([child.id])}
                             >
                               {child.label}
                             </button>
-                            {child.meta ? <small className="muted">{child.meta}</small> : null}
+
                           </div>
                         </li>
                       ))}
