@@ -203,11 +203,22 @@ export function ChartWorkspace({title, subtitle, mode, panels, overview, rangeBo
             <input
               type="number"
               min={rangeBounds?.first ?? 0}
+              max={rangeBounds ? rangeBounds.end - 1 : undefined}
               value={analysisRange.first}
-              onChange={event => setAnalysisRange({
-                first: Number(event.target.value) || 0,
-                count: analysisRange.count,
-              })}
+              onChange={event => {
+                const first = Math.max(
+                  rangeBounds?.first ?? 0,
+                  Number(event.target.value) || 0,
+                );
+                const available = rangeBounds
+                  ? Math.max(1, rangeBounds.end - first)
+                  : analysisRange.count;
+                const limit = rangeBounds?.limit ?? available;
+                setAnalysisRange({
+                  first,
+                  count: Math.min(analysisRange.count, available, limit),
+                });
+              }}
             />
           </label>
           <label className="field">
@@ -217,10 +228,16 @@ export function ChartWorkspace({title, subtitle, mode, panels, overview, rangeBo
               min={1}
               max={rangeBounds?.limit}
               value={analysisRange.count}
-              onChange={event => setAnalysisRange({
-                first: analysisRange.first,
-                count: Math.max(1, Number(event.target.value) || 1),
-              })}
+              onChange={event => {
+                const available = rangeBounds
+                  ? Math.max(1, rangeBounds.end - analysisRange.first)
+                  : Number(event.target.value) || 1;
+                const limit = rangeBounds?.limit ?? available;
+                setAnalysisRange({
+                  first: analysisRange.first,
+                  count: Math.max(1, Math.min(limit, available, Number(event.target.value) || 1)),
+                });
+              }}
             />
           </label>
           <button type="button" disabled={!onSelectFullRange} onClick={() => onSelectFullRange?.()}>

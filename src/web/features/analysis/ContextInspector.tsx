@@ -66,8 +66,9 @@ export function ContextInspector({tool, result, datasetLabel, onRunWorkflow}: Pr
             <section>
               <h3>第二频谱图</h3>
               <label className="field">
-                <span>列</span>
+                <span>第二频谱列</span>
                 <select
+                  aria-label="第二频谱列"
                   value={spectralColumn}
                   onChange={event => setSpectralColumn(Number(event.target.value))}
                 >
@@ -110,6 +111,23 @@ export function ContextInspector({tool, result, datasetLabel, onRunWorkflow}: Pr
       {context === "result" && result ? (
         <div className="inspector-stack">
           <p><strong>{result.analysisType}</strong></p>
+          {result.analysisType === "fft" ? (
+            <section>
+              <h3>第二频谱图</h3>
+              <label className="field">
+                <span>第二频谱列</span>
+                <select
+                  aria-label="第二频谱列"
+                  value={spectralColumn}
+                  onChange={event => setSpectralColumn(Number(event.target.value))}
+                >
+                  <option value={2}>功率谱密度</option>
+                  <option value={3}>幅值谱密度</option>
+                  <option value={4}>相位</option>
+                </select>
+              </label>
+            </section>
+          ) : null}
           <section>
             <h3>来源追溯</h3>
             <pre>{JSON.stringify(result.provenance || {}, null, 2)}</pre>

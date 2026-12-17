@@ -151,6 +151,20 @@
   padding-left: 0.85rem !important;
 }
 
+.channel-primary {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.channel-primary[aria-current="true"] {
+  font-weight: 700;
+  color: var(--sb-accent-ink);
+}
+
 .chart-workspace-head {
   display: flex;
   justify-content: space-between;

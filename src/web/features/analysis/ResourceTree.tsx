@@ -65,10 +65,23 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
                           <label className="channel-row">
                             <input
                               type="checkbox"
+                              aria-label={`显示 ${child.label}`}
+                              aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
                               checked={selectedChannelIds.includes(child.id)}
                               onChange={() => toggleChannel(child.id)}
                             />
-                            <span>{child.label}</span>
+                            <button
+                              type="button"
+                              className="channel-primary"
+                              aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
+                              onClick={() => {
+                                const rest = selectedChannelIds.filter(id => id !== child.id);
+                                setSelectedChannelIds([child.id, ...rest]);
+                                setInspectorContext("data");
+                              }}
+                            >
+                              {child.label}
+                            </button>
                             {child.meta ? <small className="muted">{child.meta}</small> : null}
                           </label>
                         </li>
