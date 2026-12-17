@@ -539,7 +539,9 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.settimeout(5)
         try:
             self.dispatch()
-        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
+            # Windows often raises ConnectionAbortedError (WinError 10053) when the
+            # browser cancels a fetch; do not try to write another error response.
             pass
         except PermissionError:
             self.error(401, "INVALID_SESSION", "authentication", "Session missing or expired")
@@ -552,7 +554,9 @@ class Handler(BaseHTTPRequestHandler):
                        "conflict" if exc.code == "ANALYSIS_BUSY" else "validation", str(exc))
         except ValueError as exc:
             self.error(422, "REQUEST_REJECTED", "validation", str(exc))
-        except OSError:
+        except OSError as exc:
+            if isinstance(exc, ConnectionError):
+                return
             self.error(503, "STORAGE_UNAVAILABLE", "internal", "Storage operation failed")
 
     do_GET = handle_api

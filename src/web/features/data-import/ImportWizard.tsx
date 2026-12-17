@@ -110,7 +110,9 @@ export function ImportWizard({open, projectId, onClose, onImported, onMessage}: 
       onMessage("");
       await operation();
     } catch (error) {
-      onMessage(error instanceof Error ? error.message : String(error));
+      const text = error instanceof Error ? error.message : String(error);
+      setReport(text);
+      onMessage(text);
     } finally {
       setBusy(false);
     }

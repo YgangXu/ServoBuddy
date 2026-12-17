@@ -381,7 +381,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         inspectorCollapsed: state.inspectorCollapsed,
         dockCollapsed: state.dockCollapsed,
         chartLayout: state.chartLayout,
-        toolId: state.toolId,
+        // Do not persist toolId — otherwise “当前：低通滤波” sticks across imports/reloads.
         qualityPolicyMode: state.qualityPolicyMode,
         spectralColumn: state.spectralColumn,
         favoriteToolIds: state.favoriteToolIds,

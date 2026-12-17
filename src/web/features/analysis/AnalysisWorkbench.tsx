@@ -1055,7 +1055,10 @@ export function AnalysisWorkbench() {
         <div className="chrome-row">
           <ToolLibrary onSelectTool={()=>setOverviewMode(false)} />
           <div className="run-actions">
-            <button type="button" onClick={() => setImportOpen(true)}>导入数据</button>
+            <button type="button" onClick={() => {
+              setMessage("");
+              setImportOpen(true);
+            }}>导入数据</button>
             <button
               type="button"
               disabled={!canUndo}
@@ -1115,8 +1118,9 @@ export function AnalysisWorkbench() {
         </div>
         <div className="run-row">
           <span className="muted" aria-live="polite" title={message || undefined}>
-            {composite ? "当前：综合分析" : tool ? `当前：${tool.name}` : "未选择工具"}
-            {message ? ` · ${message.startsWith("导入完成")?"导入完成":message}` : ""}
+            {message
+              ? message
+              : (composite ? "已选：综合分析" : tool ? `已选工具：${tool.name}` : "未选择工具")}
           </span>
         </div>
       </header>

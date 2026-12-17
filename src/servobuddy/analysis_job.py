@@ -326,10 +326,18 @@ class AnalysisJobs:
             self.tasks.fail(
                 task["task_id"], attempt, token, code="TASK_INPUT_INVALID", message=str(exc),
             )
-        except Exception:
+        except Exception as exc:
+            # Keep import/export failures distinct from analysis so the toolbar does not
+            # show “低通滤波 · ANALYSIS_FAILED” after a bad dataset.import.
+            task_type = str(task.get("task_type") or "")
+            if task_type.startswith("dataset.import"):
+                code, message = "IMPORT_FAILED", f"Import failed: {exc}"
+            elif task_type.startswith("dataset.export"):
+                code, message = "EXPORT_FAILED", f"Export failed: {exc}"
+            else:
+                code, message = "ANALYSIS_FAILED", f"Analysis failed: {exc}"
             self.tasks.fail(
-                task["task_id"], attempt, token, code="ANALYSIS_FAILED", message="Analysis failed",
-                retryable=True,
+                task["task_id"], attempt, token, code=code, message=message, retryable=True,
             )
         return True
 
