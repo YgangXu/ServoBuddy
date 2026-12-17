@@ -2,7 +2,7 @@ import {useQuery} from "@tanstack/react-query";
 import {inspectDataset, type DatasetSummary} from "@/services/api/datasets";
 import {useMemo, useState} from "react";
 import {ParameterForm, schemaHasAdvanced} from "@/core/tool-runtime/ParameterForm";
-import {PRESENTATION_LABEL} from "@/core/tool-runtime/presentation";
+import {PRESENTATION_LABEL, visiblePresentationModes} from "@/core/tool-runtime/presentation";
 import type {ToolDefinition} from "@/core/tool-runtime/registry";
 import {validateClient} from "@/core/tool-runtime/schema";
 import type {AnalysisResultView, PresentationMode} from "@/shared/types/analysis";
@@ -197,10 +197,15 @@ export function ContextInspector({
           ) : null}
           <section>
             <h3>输出方式</h3>
+            {visiblePresentationModes(tool.presentation.allowedOverrides).length ? (
             <label className="field">
               <span>展示模式</span>
               <select
-                value={override || tool.presentation.defaultLayout}
+                value={
+                  visiblePresentationModes([override || tool.presentation.defaultLayout])[0]
+                  || visiblePresentationModes(tool.presentation.allowedOverrides)[0]
+                  || tool.presentation.defaultLayout
+                }
                 onChange={event => {
                   const value = event.target.value as PresentationMode;
                   setPresentationOverride(
@@ -208,11 +213,12 @@ export function ContextInspector({
                   );
                 }}
               >
-                {tool.presentation.allowedOverrides.map(mode => (
+                {visiblePresentationModes(tool.presentation.allowedOverrides).map(mode => (
                   <option key={mode} value={mode}>{PRESENTATION_LABEL[mode]}</option>
                 ))}
               </select>
             </label>
+            ) : null}
             <p
               className="muted hint-tooltip"
               title={

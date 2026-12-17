@@ -5,6 +5,8 @@ import {useWorkspaceStore} from "@/core/workspace/store";
 interface Props {
   tree: ResourceNode[];
   onOpenDataset: (datasetId: string) => void;
+  onDeleteResult?: (resultId: string) => void;
+  onDeleteDataset?: (datasetId: string, kind: "dataset" | "derived_signal") => void;
 }
 
 function tooltipFor(node: ResourceNode): string | undefined {
@@ -12,7 +14,7 @@ function tooltipFor(node: ResourceNode): string | undefined {
   return payload?.titleHint || undefined;
 }
 
-export function ResourceTree({tree, onOpenDataset}: Props) {
+export function ResourceTree({tree, onOpenDataset, onDeleteResult, onDeleteDataset}: Props) {
   const selectedDatasetId = useWorkspaceStore(state => state.selectedDatasetId);
   const selectedChannelIds = useWorkspaceStore(state => state.selectedChannelIds);
   const selectedResultId = useWorkspaceStore(state => state.selectedResultId);
@@ -37,11 +39,6 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
     }
   };
 
-  const setChannels = (channelIds: string[]) => {
-    activate(channelIds);
-    setInspectorContext("data");
-  };
-
   return (
     <div className="resource-tree" aria-label="数据资源树">
       {tree.map(group => (
@@ -56,14 +53,9 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
             <p className="muted">暂无</p>
           ) : (
             <ul>
-              {group.children.map(node => {
-                const channelIds = (node.children || [])
-                  .filter(child => child.kind === "view")
-                  .map(child => child.id);
-                const allSelected = channelIds.length > 0
-                  && channelIds.every(id => selectedChannelIds.includes(id));
-                return (
-                  <li key={node.id}>
+              {group.children.map(node => (
+                <li key={node.id}>
+                  <div className="resource-row">
                     <button
                       type="button"
                       className="resource-item"
@@ -89,57 +81,75 @@ export function ResourceTree({tree, onOpenDataset}: Props) {
                         <small className="muted">{node.meta}</small>
                       ) : null}
                     </button>
-                    {channelIds.length ? (
-                      <div className="channel-toolbar">
-                        <button
-                          type="button"
-                          className="linkish"
-                          onClick={() => setChannels(allSelected ? [] : channelIds)}
-                        >
-                          {allSelected ? "取消全选" : "全选通道"}
-                        </button>
-                      </div>
+                    {node.kind === "analysis_result" && onDeleteResult ? (
+                      <button
+                        type="button"
+                        className="resource-delete"
+                        aria-label={`删除 ${node.label}`}
+                        title="彻底删除此分析结果"
+                        onClick={event => {
+                          event.stopPropagation();
+                          onDeleteResult(node.id);
+                        }}
+                      >
+                        删除
+                      </button>
                     ) : null}
-                    {node.children?.length ? (
-                      <ul className="channel-list" aria-label="通道">
-                        {node.children.map(child => (
-                          <li key={child.id}>
-                            <div className="channel-row">
-                              <input
-                                type="checkbox"
-                                aria-label={`显示 ${child.label}`}
-                                checked={selectedChannelIds.includes(child.id)}
-                                onChange={() => toggleChannel(child.id)}
-                              />
-                              <span
-                                className="trace-color"
-                                aria-hidden="true"
-                                style={{
-                                  background: selectedChannelIds.includes(child.id)
-                                    ? COLORS[(
-                                      selectedChannelIds.indexOf(child.id)
-                                      + (node.kind === "derived_signal" ? 1 : 0)
-                                    ) % COLORS.length]
-                                    : "#dbe3ed",
-                                }}
-                              />
-                              <button
-                                type="button"
-                                className="channel-primary"
-                                title={[child.label, child.meta, "点击单独显示，勾选可叠加"].filter(Boolean).join(" · ")}
-                                aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
-                                onClick={() => activate([child.id])}
-                              >
-                                {child.label}
-                              </button>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
+                    {(node.kind === "dataset" || node.kind === "derived_signal") && onDeleteDataset ? (
+                      <button
+                        type="button"
+                        className="resource-delete"
+                        aria-label={`删除 ${node.label}`}
+                        title={node.kind === "derived_signal" ? "彻底删除此派生信号" : "彻底删除此数据集"}
+                        onClick={event => {
+                          event.stopPropagation();
+                          const kind = node.kind === "derived_signal" ? "derived_signal" as const : "dataset" as const;
+                          onDeleteDataset(String(node.payload?.datasetId || node.id), kind);
+                        }}
+                      >
+                        删除
+                      </button>
                     ) : null}
-                  </li>
-                );
-              })}
+                  </div>
+                  {node.children?.length ? (
+                    <ul className="channel-list" aria-label="通道">
+                      {node.children.map(child => (
+                        <li key={child.id}>
+                          <div className="channel-row">
+                            <input
+                              type="checkbox"
+                              aria-label={`显示 ${child.label}`}
+                              checked={selectedChannelIds.includes(child.id)}
+                              onChange={() => toggleChannel(child.id)}
+                            />
+                            <span
+                              className="trace-color"
+                              aria-hidden="true"
+                              style={{
+                                background: selectedChannelIds.includes(child.id)
+                                  ? COLORS[(
+                                    selectedChannelIds.indexOf(child.id)
+                                    + (node.kind === "derived_signal" ? 1 : 0)
+                                  ) % COLORS.length]
+                                  : "#dbe3ed",
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="channel-primary"
+                              title={[child.label, child.meta, "点击单独显示，勾选可叠加到同一张图"].filter(Boolean).join(" · ")}
+                              aria-current={selectedChannelIds[0] === child.id ? "true" : "false"}
+                              onClick={() => activate([child.id])}
+                            >
+                              {child.label}
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </li>
+              ))}
             </ul>
           )}
         </section>

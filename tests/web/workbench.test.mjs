@@ -169,7 +169,7 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     const trace=page.locator('.chart-panel[data-panel-id="time"] strong');
     await trace.filter({hasText:"current"}).waitFor();
     assert.equal(await page.locator(".chart-panel").count(),1);
-    const dataset=page.getByRole("button",{name:"Dataset 1",exact:true});
+    const dataset=page.getByRole("button",{name:"motor_test",exact:true});
     assert.ok(await dataset.getAttribute("title"));
     await page.getByRole("button",{name:"voltage",exact:true}).click();
     await trace.filter({hasText:"voltage"}).waitFor();
@@ -216,15 +216,15 @@ test("React workbench: import, pick FFT, run analysis, see metrics", {timeout: 1
     assert.equal(await page.locator(".chart-panel").count(),4);
     await page.getByText("当前：FFT 频谱分析").waitFor();
     await clickRunAndWait(page);
-    await page.getByRole("tab", {name: "结果表"}).click();
+    await page.getByRole("tab", {name: "关键指标"}).click();
     const metrics = await page.locator(".result-body").innerText();
     assert.match(metrics, /mean|rms|dominant|主频|均方根|均值|frequency|amplitude/i);
     assert.ok(await page.locator("canvas").count() > 0);
     await page.getByLabel("起始样本").fill("100");
-    await page.getByRole("tab",{name:"原始样本"}).click();
+    await page.getByRole("tab",{name:"数据信息"}).click();
     await page.locator(".sample-table tbody tr").first().waitFor();
     assert.equal(await page.locator(".sample-table tbody tr").first().locator("td").first().innerText(),"0");
-    await page.getByRole("tab",{name:"结果表"}).click();
+    await page.getByRole("tab",{name:"关键指标"}).click();
     await page.getByRole("tablist", {name: "分析页签"}).getByRole("tab").nth(1).waitFor();
     await page.getByRole("button", {name: "适应窗口"}).click();
     await page.getByText("点击波形查看光标处数值").waitFor();
@@ -440,7 +440,8 @@ test("React workbench: chart tabs open on successive runs and close back to live
     const tabs = page.getByRole("tablist", {name: "分析页签"}).getByRole("tab");
     assert.ok(await tabs.count() >= 3); // live + statistics + fft
     await page.getByRole("tab", {name: "实时波形"}).click();
-    await page.getByRole("button", {name: "仅计算指标"}).waitFor();
+    assert.equal(await page.getByRole("button", {name: "仅计算指标"}).count(), 0);
+    await page.getByLabel("分析摘要").waitFor();
     await page.getByLabel("分析页签").getByRole("button", {name: /关闭/}).first().click();
     assert.ok(await tabs.count() >= 2);
     assert.deepEqual(errors, []);
@@ -532,37 +533,38 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
 
     // A0 import + dataset info
     await importMotorCsv(page, {units: true});
-    await page.getByRole("tab", {name: "数据集信息"}).click();
-    await page.getByText("已校验完成", {exact: true}).waitFor();
+    await page.getByRole("tab", {name: "数据信息"}).click();
+    await page.getByText(/原始数据|派生数据/).first().waitFor();
     await page.getByText(/1000/).first().waitFor();
 
     // A1 range defaults to full span
     const countInput = page.getByLabel("样本数量");
     assert.equal(await countInput.inputValue(), "1000");
-    await page.getByText(/1000 \/ 1000 样本/).waitFor();
+    await page.getByText(/1000\/1000/).waitFor();
     await page.getByLabel("起始样本").fill("100");
     await page.getByLabel("起始样本").press("Tab");
-    await page.getByText(/900 \/ 1000 样本/).waitFor();
-    await page.getByRole("button", {name: "全部样本"}).click();
-    await page.getByText(/1000 \/ 1000 样本/).waitFor();
+    await page.getByText(/900\/1000/).waitFor();
+    await page.getByRole("button", {name: "全部", exact: true}).click();
+    await page.getByText(/1000\/1000/).waitFor();
 
-    // Channel selection: free multi-select (no locked/grey primary)
+    // Channel selection: free multi-select on one shared plot (no 全选通道 text)
+    assert.equal(await page.getByRole("button", {name: "全选通道"}).count(), 0);
     await page.getByLabel("显示 voltage").check();
     assert.equal(await page.getByLabel("显示 current").isChecked(), true);
     assert.equal(await page.getByLabel("显示 voltage").isChecked(), true);
     assert.equal(await page.getByLabel("显示 current").isDisabled(), false);
     assert.equal(await page.getByLabel("显示 voltage").isDisabled(), false);
     await page.getByText(/voltage|时域/).first().waitFor();
-    await page.getByRole("button", {name: "取消全选"}).click();
+    await page.getByLabel("显示 current").uncheck();
     assert.equal(await page.getByLabel("显示 current").isChecked(), false);
-    await page.getByRole("button", {name: "全选通道"}).click();
+    await page.getByLabel("显示 current").check();
     assert.equal(await page.getByLabel("显示 current").isChecked(), true);
     assert.equal(await page.getByLabel("显示 voltage").isChecked(), true);
 
     // A1 statistics + crest factor
     await pickTool(page, "时域分析", "基础统计");
     await page.getByText("当前：基础统计").waitFor();
-    await page.getByRole("tab", {name: "结果表"}).click();
+    await page.getByRole("tab", {name: "关键指标"}).click();
     await clickRunAndWait(page);
     await page.locator(".result-body").getByText("峰值因数", {exact: true}).waitFor();
 
@@ -573,10 +575,10 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     await page.getByLabel("窗函数").selectOption("flattop");
     await page.getByRole("button", {name: "展开高级参数"}).click();
     await page.getByLabel(/频带/).fill("0-80, 80-200");
-    await page.getByRole("tab", {name: "结果表"}).click();
+    await page.getByRole("tab", {name: "关键指标"}).click();
     await clickRunAndWait(page);
     await page.locator(".result-body").getByText("信噪比", {exact: true}).waitFor();
-    await page.getByRole("tab", {name: "频谱特征"}).click();
+    await page.getByRole("tab", {name: "分析结果"}).click();
     assert.ok(await page.locator(".result-body table tbody tr").count() >= 1);
     // presentArtifact leaves inspector on "result"; column control is available there for FFT.
     await page.getByLabel("第二频谱列").selectOption("3");
@@ -605,8 +607,9 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     await page.getByLabel("频谱方法").selectOption("welch");
     await page.getByLabel("NFFT").fill("256");
     await page.getByLabel("段长").fill("256");
-    await page.getByRole("tab", {name: "结果表"}).click();
+    await page.getByRole("tab", {name: "关键指标"}).click();
     await clickRunAndWait(page);
+    await page.getByRole("tab", {name: "分析结果"}).click();
     await page.locator(".result-body").getByText("分段数", {exact: true}).waitFor();
 
     // A3 derived filter
@@ -627,7 +630,7 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     // A3 autocorrelation
     await pickTool(page, "数据比较", "相关分析");
     await page.getByLabel("最大滞后").fill("60");
-    await page.getByRole("tab", {name: "结果表"}).click();
+    await page.getByRole("tab", {name: "关键指标"}).click();
     await clickRunAndWait(page);
     await page.locator(".result-body").getByText(/最佳滞后|best_lag/i).first().waitFor();
 
@@ -638,15 +641,15 @@ test("React workbench A0–A5 parity: range, stats, FFT features, derived, STFT,
     await page.getByRole("tab", {name: "资源"}).click();
     await page.locator(".resource-group").filter({hasText: "原始数据"})
       .locator("button.resource-item").first().click();
-    await page.getByRole("tab", {name: "数据集信息"}).click();
-    await page.getByText("已校验完成", {exact: true}).waitFor();
+    await page.getByRole("tab", {name: "数据信息"}).click();
+    await page.getByText(/原始数据|派生数据/).first().waitFor();
     await pickTool(page, "时域分析", "基础统计");
     await page.getByLabel("样本数量").fill("1000");
     await page.getByLabel("派生步骤 JSON").fill(JSON.stringify([
       {operation: "detrend", parameters: {mode: "linear"}},
       {operation: "derivative", parameters: {order: 1}},
     ]));
-    await page.getByRole("tab", {name: "结果表"}).click();
+    await page.getByRole("tab", {name: "关键指标"}).click();
     await clickRunAndWait(page, "运行工作流", {doneText: "工作流完成"});
     await page.locator(".result-body").getByText("均值", {exact: true}).waitFor();
 

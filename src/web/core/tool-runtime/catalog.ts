@@ -338,7 +338,7 @@ export const ANALYSIS_TOOLS: ToolDefinition[] = [
       defaultLayout: "metrics",
       metricsPanel: true,
       createDerivedSignal: false,
-      allowedOverrides: ["metrics"],
+      allowedOverrides: ["metrics", "stack"],
     },
     backendTool: "statistics",
     buildRequest: values => ({

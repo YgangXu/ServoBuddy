@@ -75,6 +75,35 @@ class AnalysisTaskTests(unittest.TestCase):
                 self.assertGreater(saved["metrics"]["response_bins"], 0)
                 self.assertEqual(len(saved["bins"][0]), 6)
 
+    def test_discard_run_hides_history_and_derived_output(self):
+        info = self.record()
+        self.jobs.start()
+        accepted = self.jobs.submit({
+            "tool": "transform", "operation": "sqrt", "count": 16,
+            "input": {
+                "dataset_id": info["dataset_id"],
+                "channel_id": info["channels"][0]["channel_id"],
+                "first": info["first"],
+                "manifest_hash": info["manifest_hash"],
+            },
+            "parameters": {},
+        }, "discard-transform-0001")
+        task = self.wait(accepted["task_id"])
+        self.assertEqual(task["status"], "succeeded", task)
+        content = json.loads(self.jobs.read_content(task["artifact_id"])[0])
+        derived_id = content["metrics"]["derived"]["dataset_id"]
+        self.assertTrue(any(item["dataset_id"] == derived_id for item in self.store.list_datasets()))
+        self.assertTrue(any(
+            run["analysis_run_id"] == accepted["analysis_run_id"] for run in self.jobs.list_runs()
+        ))
+        result = self.jobs.discard_run(accepted["analysis_run_id"])
+        self.assertEqual(result["status"], "discarded")
+        self.assertIn(derived_id, result["discarded_datasets"])
+        self.assertFalse(any(
+            run["analysis_run_id"] == accepted["analysis_run_id"] for run in self.jobs.list_runs()
+        ))
+        self.assertFalse(any(item["dataset_id"] == derived_id for item in self.store.list_datasets()))
+
     def test_sb_m0_api_010_queued_task_keeps_snapshot_and_reopens_artifact(self):
         info = self.record()
         manifest = self.store.workspace / info["dataset_id"] / "manifest.json"
@@ -259,3 +288,46 @@ class AnalysisHttpTests(unittest.TestCase):
         self.assertEqual(saved["sources"][0]["manifest_hash"], info["manifest_hash"])
         self.assertGreater(saved["series_count"], 0)
         self.assertEqual(len(saved["bins"]), saved["series_count"])
+
+    def test_delete_analysis_run_discards_history(self):
+        self.login()
+        app = self.server.app
+        stream = Stream(Simulator(), app.project_id)
+        stream.start()
+        stream.start_recording(app.store)
+        stream.step(32)
+        dataset_id = stream.stop_recording()
+        stream.stop()
+        info = app.analysis.inspect(dataset_id)
+        body = {
+            "tool": "statistics", "count": 16, "variance_mode": "population",
+            "input": {
+                "dataset_id": dataset_id, "channel_id": info["channels"][0]["channel_id"],
+                "first": info["first"], "manifest_hash": info["manifest_hash"],
+            },
+        }
+        status, headers, payload = self.request(
+            f"/api/v1/projects/{app.project_id}/analysis-runs",
+            method="POST", body=body, headers={"Idempotency-Key": "http-discard-key"},
+        )
+        self.assertEqual(status, 202, payload)
+        accepted = json.loads(payload)
+        deadline = time.monotonic() + 5
+        task = None
+        while time.monotonic() < deadline:
+            status, _, task_payload = self.request(f"/api/v1/tasks/{accepted['task_id']}")
+            task = json.loads(task_payload)
+            if task["status"] in ("succeeded", "failed"):
+                break
+            time.sleep(0.02)
+        self.assertEqual(task["status"], "succeeded")
+        status, _, payload = self.request(
+            f"/api/v1/analysis-runs/{accepted['analysis_run_id']}", method="DELETE",
+        )
+        self.assertEqual(status, 200, payload)
+        discarded = json.loads(payload)
+        self.assertEqual(discarded["status"], "discarded")
+        status, _, listed = self.request(f"/api/v1/projects/{app.project_id}/analysis-runs")
+        self.assertEqual(status, 200)
+        runs = json.loads(listed)
+        self.assertFalse(any(run["analysis_run_id"] == accepted["analysis_run_id"] for run in runs))

@@ -51,7 +51,7 @@ export interface WorkspaceState {
   presentationOverride?: PresentationMode;
   inspectorContext: InspectorContext;
   leftTab: "resources" | "history";
-  bottomTab: "results" | "features" | "samples" | "dataset" | "messages";
+  bottomTab: "metrics" | "results" | "data" | "messages";
   navWidth: number;
   inspectorWidth: number;
   dockHeight: number;
@@ -161,7 +161,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       presentationOverride: undefined,
       inspectorContext: "tool",
       leftTab: "resources",
-      bottomTab: "results",
+      bottomTab: "metrics",
       navWidth: 208,
       inspectorWidth: 280,
       dockHeight: 160,
@@ -203,7 +203,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           activeChartTabId: routed.activeChartTabId,
           selectedResultId: next.resultId,
           inspectorContext: "result",
-          bottomTab: "results",
+          bottomTab: "metrics",
         };
       }),
       setActiveChartTab: tabId => set(state => {
@@ -220,7 +220,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           activeChartTabId: tabId,
           selectedResultId: tab.resultId,
           inspectorContext: "result",
-          bottomTab: "results",
+          bottomTab: "metrics",
         };
       }),
       closeChartTab: tabId => set(state => {
@@ -261,7 +261,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         return {
           selectedResultId,
           inspectorContext: selectedResultId ? "result" : "tool",
-          bottomTab: "results",
+          bottomTab: "metrics",
         };
       }),
       setAnalysisRange: analysisRange => set(state => withHistory(state, {analysisRange})),

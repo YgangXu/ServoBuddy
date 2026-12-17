@@ -242,6 +242,17 @@ class Handler(BaseHTTPRequestHandler):
         app = server.app
         project = f"/api/v1/projects/{app.project_id}"
         source = f"/api/v1/datasources/{app.source.id}"
+        if self.command == "DELETE":
+            if match := re.fullmatch(rf"/api/v1/analysis-runs/({DATASET_ID})", path):
+                result = app.jobs.discard_run(match[1])
+                self.respond(200, result)
+                return
+            if match := re.fullmatch(rf"/api/v1/datasets/({DATASET_ID})", path):
+                result = app.store.discard(match[1])
+                self.respond(200, result)
+                return
+            self.error(404, "NOT_FOUND", "not_found", "Resource unavailable")
+            return
         if get:
             if path == "/api/v1/events/stream":
                 self.stream_events(session)
@@ -544,6 +555,7 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = handle_api
     do_POST = handle_api
+    do_DELETE = handle_api
 
 
 def main():

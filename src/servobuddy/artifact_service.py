@@ -101,6 +101,22 @@ class ArtifactService:
         if final.exists():
             raise AppError(409, "ARTIFACT_IMMUTABLE", "conflict", "Completed Artifact cannot be replaced")
 
+    def archive(self, artifact_id: str) -> dict:
+        """Soft-archive an artifact so it is no longer treated as complete content."""
+        with self._db() as connection, connection:
+            row = self._row(artifact_id, connection)
+            if row is None:
+                raise LookupError("Artifact unavailable")
+            if row["lifecycle_status"] == "archived":
+                return _dto(row)
+            connection.execute(
+                """UPDATE artifacts SET lifecycle_status='archived'
+                   WHERE artifact_id=? AND project_id=?""",
+                (artifact_id, self.project_id),
+            )
+            row = self._row(artifact_id, connection)
+        return _dto(row)
+
     def _write_files(self, artifact_id, content, media_type, source_refs, generator) -> str:
         final = self.root / artifact_id
         if final.exists():

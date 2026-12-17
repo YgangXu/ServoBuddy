@@ -3,7 +3,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {ToolLibrary} from "./ToolLibrary";
 import {ResourceTree} from "./ResourceTree";
-import {ChartWorkspace, type PanelSpec} from "./ChartWorkspace";
+import {ChartWorkspace, type ChartViewActions, type PanelSpec} from "./ChartWorkspace";
 import {ResultInspector} from "./ResultInspector";
 import {ContextInspector} from "./ContextInspector";
 import {ImportWizard} from "@/features/data-import/ImportWizard";
@@ -29,6 +29,8 @@ import {getAuthToken} from "@/services/api/client";
 import {
   createAnalysisRun,
   createAnalysisWorkflow,
+  discardAnalysisRun,
+  discardDataset,
   fetchProjects,
   inspectDataset,
   listAnalysisRuns,
@@ -37,6 +39,7 @@ import {
   rerunAnalysisRun,
   type DatasetInspection,
 } from "@/services/api/datasets";
+import {derivedDatasetLabel, originalDatasetLabel} from "./resourceLabels";
 import {
   COLORS,
   buildFrame,
@@ -248,6 +251,7 @@ export function AnalysisWorkbench() {
   const [timeFrame, setTimeFrame] = useState<DisplayFrame | null>(null);
   const [resultPanels, setResultPanels] = useState<PanelSpec[]>([]);
   const [importOpen, setImportOpen] = useState(false);
+  const viewActionsRef = useRef<ChartViewActions | null>(null);
 
   useEffect(() => {
     // Seed defaults once when the catalog tool is known and the draft is still empty.
@@ -344,7 +348,7 @@ export function AnalysisWorkbench() {
     board.start(next);
     applyFullRange(next,"analysis.statistics");
     useWorkspaceStore.setState({history:{past:[],future:[]}});
-    setBottomTab("dataset");
+    setBottomTab("data");
 
     const source = next.source as {
       type?: string;
@@ -606,9 +610,12 @@ export function AnalysisWorkbench() {
     const rawNumbers=sequence(originals);
     const derivedNumbers=sequence(derived);
     const toNode = (item: typeof items[number], kind: "dataset" | "derived_signal"): ResourceNode => {
-      const label = kind==="dataset"
-        ? "Dataset "+rawNumbers.get(item.dataset_id)
-        : (item.operation || "派生")+" "+derivedNumbers.get(item.dataset_id);
+      const sequence = kind === "dataset"
+        ? (rawNumbers.get(item.dataset_id) || 1)
+        : (derivedNumbers.get(item.dataset_id) || 1);
+      const label = kind === "dataset"
+        ? originalDatasetLabel(item, sequence)
+        : derivedDatasetLabel(item, sequence);
       const time = formatLocalTime(item.created_at || item.finalized_at);
       return {
         id: item.dataset_id,
@@ -738,7 +745,7 @@ export function AnalysisWorkbench() {
       if (datasetSequence!==openSequence.current) return;
       const artifactId = String(task.artifact_id || "");
       if (artifactId) await presentArtifact(artifactId);
-      setBottomTab("results");
+      setBottomTab("metrics");
       if (tool?.presentation.createDerivedSignal) {
         await datasetsQuery.refetch();
       }
@@ -856,7 +863,7 @@ export function AnalysisWorkbench() {
     setMessage("综合分析运行中…");
     const failed=await board.run(inspection,indices);
     if (failed===undefined) return;
-    setBottomTab("results");
+    setBottomTab("metrics");
     setMessage(failed ? "分析结束，"+failed+" 张图未生成，请查看对应图表提示" : "分析完成");
   };
   const showBoard=()=>{
@@ -872,7 +879,7 @@ export function AnalysisWorkbench() {
     setOverviewMode(true);
     setInspector("tool");
     setChartLayout("grid");
-    setBottomTab("results");
+    setBottomTab("metrics");
     if (!board.cell && inspection && !board.busy) void runBoard([0,1,2,3]);
   };
   const rangeBounds = inspection
@@ -1026,11 +1033,51 @@ export function AnalysisWorkbench() {
               <ResourceTree
                 tree={resourceTree.filter(node => node.id !== "results")}
                 onOpenDataset={id => void openDataset(id)}
+                onDeleteDataset={(datasetId, kind) => {
+                  const tip = kind === "derived_signal"
+                    ? "确定彻底删除此派生信号？删除后不可从历史恢复。"
+                    : "确定彻底删除此数据集？删除后不可从历史恢复。";
+                  if (!window.confirm(tip)) return;
+                  void discardDataset(datasetId)
+                    .then(async () => {
+                      if (selectedDatasetId === datasetId) {
+                        setInspection(null);
+                        setSelectedDatasetId(undefined);
+                        setSelectedChannelIds([]);
+                      }
+                      await queryClient.invalidateQueries({queryKey: ["datasets"]});
+                      setMessage(kind === "derived_signal" ? "派生信号已删除" : "数据集已删除");
+                    })
+                    .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
+                }}
               />
             ) : (
               <ResourceTree
                 tree={resourceTree.filter(node => node.id === "results")}
                 onOpenDataset={id => void openDataset(id)}
+                onDeleteResult={resultId => {
+                  if (!window.confirm("确定彻底删除此分析结果？相关派生数据也会一并移除。")) return;
+                  void discardAnalysisRun(resultId)
+                    .then(async result => {
+                      if (selectedResultId === resultId) {
+                        setSelectedResultId(undefined);
+                        setActiveResult(null);
+                        setRawArtifact(null);
+                        setResultPanels([]);
+                        setActiveTab(LIVE_CHART_TAB_ID);
+                      }
+                      const removed = result.discarded_datasets || [];
+                      if (removed.includes(selectedDatasetId || "")) {
+                        setInspection(null);
+                        setSelectedDatasetId(undefined);
+                        setSelectedChannelIds([]);
+                      }
+                      await queryClient.invalidateQueries({queryKey: ["analysis-runs"]});
+                      await queryClient.invalidateQueries({queryKey: ["datasets"]});
+                      setMessage("分析结果已删除");
+                    })
+                    .catch(error => setMessage(error instanceof Error ? error.message : String(error)));
+                }}
               />
             )}
           </>
@@ -1047,17 +1094,18 @@ export function AnalysisWorkbench() {
           if (!id.startsWith("board-")) return;
           setOverviewMode(true);
           board.select(Number(id.slice(6)));
-          setBottomTab("results");
+          setBottomTab("metrics");
         }:undefined}
         subtitle={!live && source ? (resultDataset?.label || source.dataset_id.slice(0,8))+" · "+source.channel_name+" · 样本 "+source.first+"–"+(source.first+source.count-1) : inspection
           ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
           : "请选择数据集"}
         mode={boardVisible?"grid":presentation}
-        allowedModes={boardVisible?["metrics","grid"]:tool?.presentation.allowedOverrides || []}
+        allowedModes={boardVisible?["grid"]:tool?.presentation.allowedOverrides || []}
         panels={boardVisible?boardPanels:panels}
         overview={{frame: timeFrame, series: timeSeries}}
         rangeBounds={rangeBounds}
         onSelectFullRange={inspection ? () => applyFullRange(inspection,composite?"analysis.statistics":toolId) : undefined}
+        onViewActions={actions => { viewActionsRef.current = actions; }}
       />
 
       <ContextInspector
@@ -1075,6 +1123,9 @@ export function AnalysisWorkbench() {
         result={displayed}
         inspection={resultDataset}
         onOpenDerived={id => void openDataset(id)}
+        rangeBounds={rangeBounds}
+        onSelectFullRange={inspection ? () => applyFullRange(inspection, composite ? "analysis.statistics" : toolId) : undefined}
+        onUseCurrentView={() => viewActionsRef.current?.useCurrentView()}
       />
     </main>
   );

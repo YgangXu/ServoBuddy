@@ -64,8 +64,9 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
     if (!chart || !frame) return;
     chart.highlight = highlight;
     chart.cursor = null;
-    chart.fit();
+    // Fit after the new series land so Y autoscale matches the visible units/channels.
     chart.update(frame, series);
+    chart.fit();
   }, [frame, series, highlight, axisLabel]);
 
   return (

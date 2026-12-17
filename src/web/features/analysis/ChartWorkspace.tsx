@@ -97,6 +97,11 @@ export type PanelSpec = WaveformPanel | SpectrogramPanel | {
   id: string; title: string; kind: "measurement"; data: Measurement; emptyHint?: string;
 };
 
+export type ChartViewActions = {
+  useCurrentView: () => void;
+  fitAll: () => void;
+};
+
 interface Props {
   title: string;
   subtitle: string;
@@ -111,6 +116,8 @@ interface Props {
   };
   rangeBounds?: {first: number; end: number; total: number; limit: number} | null;
   onSelectFullRange?: () => void;
+  onViewActions?: (actions: ChartViewActions) => void;
+  onCursorReadout?: (text: string) => void;
 }
 
 const LAYOUT_LABEL: Record<ChartLayoutTemplate, string> = {
@@ -177,6 +184,8 @@ export function ChartWorkspace({
   overview,
   rangeBounds,
   onSelectFullRange,
+  onViewActions,
+  onCursorReadout,
 }: Props) {
   const chartLayout = useWorkspaceStore(state => state.chartLayout);
   const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
@@ -206,8 +215,45 @@ export function ChartWorkspace({
     copySerial.current = 0;
   }, [activeChartTabId]);
 
+  const seriesSignature = useMemo(
+    () => panels
+      .filter(panel => panel.kind === "waveform")
+      .map(panel => panel.series.map(item => item.name || "").join("+"))
+      .join("|"),
+    [panels],
+  );
+
+  useEffect(() => {
+    // Channel toggles share one plot; refit so mixed units rescale the Y axis.
+    const id = window.setTimeout(() => {
+      for (const handle of Object.values(hostRefs.current)) handle?.fit();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [seriesSignature]);
+
+  useEffect(() => {
+    onViewActions?.({
+      fitAll: () => {
+        for (const handle of Object.values(hostRefs.current)) handle?.fit();
+      },
+      useCurrentView: () => {
+        const bounds = (hostRefs.current["board-0"] ?? hostRefs.current.time)?.bounds();
+        if (!bounds || !rangeBounds) return;
+        const from = Math.max(rangeBounds.first, Math.ceil(bounds.first));
+        const to = Math.min(rangeBounds.end - 1, Math.floor(bounds.last));
+        setAnalysisRange({
+          first: from,
+          count: Math.max(1, Math.min(rangeBounds.limit, to - from + 1)),
+        });
+      },
+    });
+  }, [onViewActions, rangeBounds, setAnalysisRange]);
+
   const modeOptions = useMemo(() => {
-    const unique = new Set<PresentationMode>([mode, ...allowedModes]);
+    // Metrics always live in the bottom dock — no separate "仅计算指标" mode.
+    const unique = new Set<PresentationMode>(
+      [mode, ...allowedModes].filter(option => option !== "metrics"),
+    );
     return [...unique];
   }, [allowedModes, mode]);
 
@@ -221,7 +267,7 @@ export function ChartWorkspace({
         frame: null,
         series: [] as WaveformSeries[],
         emptyHint: mode === "metrics"
-          ? "仅计算指标：结果在底部结果表"
+          ? "指标结果在下方结果栏"
           : "从左侧打开数据集或运行分析",
       }];
     let ordered = base;
@@ -565,7 +611,11 @@ export function ChartWorkspace({
                   highlight={panel.id === "time" || panel.id === "board-0" || panel.id.startsWith("time__") ? selection : null}
                   axisLabel={panel.axisLabel}
                   aria-label={panel.title}
-                  onCursor={index => setCursorReadout(formatCursor(index, panel))}
+                  onCursor={index => {
+                    const text = formatCursor(index, panel);
+                    setCursorReadout(text);
+                    onCursorReadout?.(text);
+                  }}
                 />
               ) : (
                 <div className="empty">
@@ -586,84 +636,20 @@ export function ChartWorkspace({
             selection={selection}
             onChange={(first, count) => {
               if (!rangeBounds) return;
-              const start=Math.max(rangeBounds.first,Math.min(rangeBounds.end-1,Math.round(first)));
-              setAnalysisRange({first:start,count:Math.max(1,Math.min(Math.round(count),rangeBounds.limit,rangeBounds.end-start))});
+              const start = Math.max(rangeBounds.first, Math.min(rangeBounds.end - 1, Math.round(first)));
+              setAnalysisRange({
+                first: start,
+                count: Math.max(1, Math.min(Math.round(count), rangeBounds.limit, rangeBounds.end - start)),
+              });
             }}
           />
         </div>
         <div className="cursor-readout muted" title={cursorReadout} aria-live="polite">{cursorReadout}</div>
-        <div className="range-controls" role="group" aria-label="分析范围">
-          <label className="field">
-            <span>起始样本</span>
-            <input
-              type="number"
-              min={rangeBounds?.first ?? 0}
-              max={rangeBounds ? rangeBounds.end - 1 : undefined}
-              value={analysisRange.first}
-              onChange={event => {
-                const first = Math.min((rangeBounds?.end ?? Number.MAX_SAFE_INTEGER)-1,
-                  Math.max(rangeBounds?.first ?? 0, Math.trunc(Number(event.target.value) || 0)));
-                const available = rangeBounds
-                  ? Math.max(1, rangeBounds.end - first)
-                  : analysisRange.count;
-                const limit = rangeBounds?.limit ?? available;
-                setAnalysisRange({
-                  first,
-                  count: Math.min(analysisRange.count, available, limit),
-                });
-              }}
-            />
-          </label>
-          <label className="field">
-            <span>样本数量</span>
-            <input
-              type="number"
-              min={1}
-              max={rangeBounds?.limit}
-              value={analysisRange.count}
-              onChange={event => {
-                const available = rangeBounds
-                  ? Math.max(1, rangeBounds.end - analysisRange.first)
-                  : Number(event.target.value) || 1;
-                const limit = rangeBounds?.limit ?? available;
-                setAnalysisRange({
-                  first: analysisRange.first,
-                  count: Math.max(1, Math.min(limit, available, Math.trunc(Number(event.target.value) || 1))),
-                });
-              }}
-            />
-          </label>
-          <button type="button" title="选择工具允许的全部样本" disabled={!onSelectFullRange} onClick={() => onSelectFullRange?.()}>
-            全部样本
+        {onSelectFullRange ? (
+          <button type="button" className="overview-full-btn" title="选择工具允许的全部样本" onClick={() => onSelectFullRange()}>
+            全选区
           </button>
-          <button
-            type="button"
-            title="将当前缩放后的时域视图设为分析范围"
-            disabled={!rangeBounds}
-            onClick={() => {
-              const bounds = (hostRefs.current["board-0"] ?? hostRefs.current.time)?.bounds();
-              if (!bounds || !rangeBounds) return;
-              const from = Math.max(rangeBounds.first, Math.ceil(bounds.first));
-              const to = Math.min(rangeBounds.end - 1, Math.floor(bounds.last));
-              setAnalysisRange({
-                first: from,
-                count: Math.max(1, Math.min(rangeBounds.limit, to - from + 1)),
-              });
-            }}
-          >
-            当前视图
-          </button>
-          {rangeBounds ? (
-            <span className="range-hint muted">
-              {analysisRange.count} / {rangeBounds.total} 样本
-              {analysisRange.count === rangeBounds.limit && analysisRange.count < rangeBounds.total
-                ? ` · 当前工具单次最多 ${rangeBounds.limit} 样本`
-                : ""}
-            </span>
-          ) : (
-            <span className="range-hint muted">打开数据集后自动选择全部样本。</span>
-          )}
-        </div>
+        ) : null}
       </div>
     </section>
   );
