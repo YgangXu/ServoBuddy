@@ -378,14 +378,22 @@ test("Tool Library is category dropdowns only", () => {
     "utf8",
   );
   const css = readFileSync(path.join(root, "src/web/features/analysis/analysis.css"), "utf8");
+  const store = readFileSync(
+    path.join(root, "src/web/core/workspace/store.ts"),
+    "utf8",
+  );
   assert.match(source, /aria-label="工具分类"/);
   assert.match(source, /CategoryMenu/);
   assert.match(source, /role="menu"/);
   assert.doesNotMatch(source, /搜索分析工具/);
   assert.doesNotMatch(source, /常用工具/);
   assert.doesNotMatch(source, /最近使用/);
+  assert.doesNotMatch(source, /has-selection/);
   assert.match(css, /\.tool-menu-row/);
   assert.doesNotMatch(css, /\.tool-library-rails/);
+  assert.doesNotMatch(css, /has-selection/);
+  assert.match(store, /toolId: ""/);
+  assert.doesNotMatch(store, /toolId: "analysis\.statistics"/);
 });
 
 test("classic analysis page assets are removed and Task Center opens workbench", () => {

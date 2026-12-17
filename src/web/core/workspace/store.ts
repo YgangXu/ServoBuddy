@@ -155,7 +155,8 @@ function withHistory(
 export const useWorkspaceStore = create<WorkspaceState>()(
   persist(
     (set, get) => ({
-      toolId: "analysis.statistics",
+      // No tool selected until the user picks one — category menus stay grey.
+      toolId: "",
       toolQuery: "",
       parameterDraft: {},
       presentationOverride: undefined,

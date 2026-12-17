@@ -30,8 +30,6 @@ function CategoryMenu({
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const selectedHere = tools.some(tool => tool.id === toolId);
-
   useEffect(() => {
     if (!open) return;
     const onPointer = (event: MouseEvent) => {
@@ -49,7 +47,7 @@ function CategoryMenu({
   }, [open]);
 
   return (
-    <div className={`tool-menu${open ? " is-open" : ""}${selectedHere ? " has-selection" : ""}`} ref={rootRef}>
+    <div className={`tool-menu${open ? " is-open" : ""}`} ref={rootRef}>
       <button
         type="button"
         className="tool-menu-trigger"
