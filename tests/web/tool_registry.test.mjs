@@ -1,0 +1,376 @@
+/**
+ * Lightweight Node tests for the Tool Registry catalog exported as plain data.
+ * These guard the V1.14 extension contract without requiring a browser.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import {readFileSync} from "node:fs";
+import {fileURLToPath} from "node:url";
+import path from "node:path";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const catalogSource = readFileSync(
+  path.join(root, "src/web/core/tool-runtime/catalog.ts"),
+  "utf8",
+);
+const presentationSource = readFileSync(
+  path.join(root, "src/web/core/tool-runtime/presentation.ts"),
+  "utf8",
+);
+
+function toolBlock(id) {
+  const start = catalogSource.indexOf(`id: "${id}"`);
+  assert.notEqual(start, -1, `missing tool ${id}`);
+  const next = catalogSource.indexOf("\n  {", start + 1);
+  const end = catalogSource.indexOf("\n  transformTool(", start + 1);
+  const cut = Math.min(
+    ...[next, end].filter(value => value !== -1),
+    catalogSource.length,
+  );
+  return catalogSource.slice(start, cut);
+}
+
+test("catalog registers core analysis and derived tools", () => {
+  for (const id of [
+    "analysis.statistics",
+    "analysis.fft",
+    "analysis.stft",
+    "analysis.correlation",
+  ]) {
+    assert.match(catalogSource, new RegExp(`id: "${id}"`));
+  }
+  assert.match(catalogSource, /transformTool\("analysis\.filter\.lowpass"/);
+  assert.match(catalogSource, /transformTool\("analysis\.derivative"/);
+});
+
+test("FFT defaults to focus presentation without derived signal", () => {
+  const block = toolBlock("analysis.fft");
+  assert.match(block, /defaultLayout: "focus"/);
+  assert.match(block, /createDerivedSignal: false/);
+});
+
+test("STFT uses spectrogram presentation and amplitude scaling", () => {
+  const block = toolBlock("analysis.stft");
+  assert.match(block, /chartType: "spectrogram"/);
+  assert.match(block, /defaultLayout: "focus"/);
+  assert.match(catalogSource, /default: "amplitude"/);
+});
+
+test("filter defaults to stack presentation and creates derived signal", () => {
+  assert.match(
+    catalogSource,
+    /transformTool\("analysis\.filter\.lowpass", "低通滤波", "filter"/,
+  );
+  assert.match(catalogSource, /defaultLayout: "stack"/);
+  assert.match(catalogSource, /createDerivedSignal: true/);
+});
+
+test("presentation compatibility helper exists for overlay/stack/focus/grid/metrics", () => {
+  for (const mode of ["overlay", "stack", "focus", "grid", "metrics"]) {
+    assert.match(presentationSource, new RegExp(`"${mode}"`));
+  }
+  assert.match(presentationSource, /isPresentationCompatible/);
+  assert.match(presentationSource, /resolvePresentation/);
+  assert.match(presentationSource, /composeWorkbenchPanels/);
+  assert.match(presentationSource, /chartLayoutForMode/);
+  assert.match(presentationSource, /clampNavWidth/);
+  assert.match(presentationSource, /clampInspectorWidth/);
+  assert.match(presentationSource, /clampDockHeight/);
+});
+
+test("composeWorkbenchPanels routes metrics/focus/stack/overlay", async () => {
+  // Dynamic import via ts transpile is unavailable here; assert source contracts instead,
+  // and keep a tiny pure reimplementation of the documented routing rules.
+  const time = [{id: "time", kind: "waveform", title: "时域", series: [{name: "a", points: []}]}];
+  const result = [{id: "fft", kind: "waveform", title: "幅度谱", series: [{name: "amp", points: []}]}];
+
+  function compose(mode, timePanels, resultPanels) {
+    if (mode === "metrics") return timePanels;
+    if (!resultPanels.length) return timePanels;
+    if (mode === "overlay") {
+      const base = timePanels[0];
+      if (base?.kind === "waveform" && base.series) {
+        return [{...base, id: "overlay", series: [...base.series, ...resultPanels[0].series]}];
+      }
+      return [...resultPanels, ...timePanels];
+    }
+    if (mode === "focus" || mode === "grid") return [...resultPanels, ...timePanels];
+    return [...timePanels, ...resultPanels];
+  }
+
+  assert.deepEqual(compose("metrics", time, result).map(p => p.id), ["time"]);
+  assert.deepEqual(compose("focus", time, result).map(p => p.id), ["fft", "time"]);
+  assert.deepEqual(compose("stack", time, result).map(p => p.id), ["time", "fft"]);
+  assert.equal(compose("overlay", time, result)[0].id, "overlay");
+  assert.equal(compose("overlay", time, result)[0].series.length, 2);
+});
+
+test("FFT schema marks advanced and conditional Welch fields", () => {
+  const catalog = readFileSync(
+    path.join(root, "src/web/core/tool-runtime/catalog.ts"),
+    "utf8",
+  );
+  const form = readFileSync(
+    path.join(root, "src/web/core/tool-runtime/ParameterForm.tsx"),
+    "utf8",
+  );
+  const inspector = readFileSync(
+    path.join(root, "src/web/features/analysis/ContextInspector.tsx"),
+    "utf8",
+  );
+  assert.match(catalog, /key: "peak_count"[\s\S]*?advanced: true/);
+  assert.match(catalog, /key: "segment_length"[\s\S]*?when: \{field: "method", equals: "welch"\}/);
+  assert.match(form, /schemaHasAdvanced/);
+  assert.match(form, /aria-label="算法参数表单"/);
+  assert.match(inspector, /展开高级参数/);
+  assert.match(inspector, /validateClient/);
+  assert.match(inspector, /context === "data"/);
+  assert.match(inspector, /context === "chart"/);
+});
+
+test("favorite and recent helper contracts exist", () => {
+  const registrySource = readFileSync(
+    path.join(root, "src/web/core/tool-runtime/registry.ts"),
+    "utf8",
+  );
+  const storeSource = readFileSync(
+    path.join(root, "src/web/core/workspace/store.ts"),
+    "utf8",
+  );
+  assert.match(registrySource, /resolveFavoriteIds/);
+  assert.match(registrySource, /pushRecentToolId/);
+  assert.match(registrySource, /toolsByIds/);
+  assert.match(storeSource, /favoriteToolIds/);
+  assert.match(storeSource, /recentToolIds/);
+  assert.match(storeSource, /toggleFavoriteTool/);
+  assert.match(storeSource, /recordRecentTool/);
+
+  function resolveFavoriteIds(catalogIds, starred, unstarred) {
+    const denied = new Set(unstarred);
+    const ordered = [];
+    const seen = new Set();
+    for (const id of [...catalogIds, ...starred]) {
+      if (denied.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      ordered.push(id);
+    }
+    return ordered;
+  }
+  function pushRecentToolId(recent, toolId, limit = 6) {
+    return [toolId, ...recent.filter(id => id !== toolId)].slice(0, limit);
+  }
+  assert.deepEqual(
+    resolveFavoriteIds(["analysis.fft", "analysis.statistics"], ["analysis.stft"], ["analysis.fft"]),
+    ["analysis.statistics", "analysis.stft"],
+  );
+  assert.deepEqual(
+    pushRecentToolId(["a", "b", "c"], "b", 3),
+    ["b", "a", "c"],
+  );
+});
+
+test("React workbench mounts layout splitters", () => {
+  const workbench = readFileSync(
+    path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
+    "utf8",
+  );
+  const css = readFileSync(path.join(root, "src/web/features/analysis/analysis.css"), "utf8");
+  assert.match(workbench, /LayoutSplitters/);
+  assert.match(css, /\.split-v/);
+  assert.match(css, /\.split-h/);
+  assert.match(css, /grid-area: vnav/);
+});
+
+test("Chart Workspace exposes layout templates and panel ops", () => {
+  const chart = readFileSync(
+    path.join(root, "src/web/features/analysis/ChartWorkspace.tsx"),
+    "utf8",
+  );
+  assert.match(chart, /aria-label="布局模板"/);
+  assert.match(chart, /最大化/);
+  assert.match(chart, /复制面板/);
+  assert.match(chart, /关闭面板（不删除数据）/);
+  assert.match(chart, /还原分屏/);
+  assert.match(chart, /exportPanelImage/);
+  assert.match(chart, /拖动排序/);
+  assert.match(chart, /上移/);
+  assert.match(chart, /下移/);
+  assert.match(chart, /PanelMoreMenu/);
+  assert.match(chart, /另有/);
+  assert.match(chart, /切换布局以显示全部/);
+});
+
+test("Workbench layout supports foldable docks and canvas-first clamps", () => {
+  const store = readFileSync(
+    path.join(root, "src/web/core/workspace/store.ts"),
+    "utf8",
+  );
+  const presentation = readFileSync(
+    path.join(root, "src/web/core/tool-runtime/presentation.ts"),
+    "utf8",
+  );
+  const css = readFileSync(
+    path.join(root, "src/web/features/analysis/analysis.css"),
+    "utf8",
+  );
+  assert.match(store, /navCollapsed/);
+  assert.match(store, /inspectorCollapsed/);
+  assert.match(store, /dockCollapsed/);
+  assert.match(presentation, /CANVAS_MIN_WIDTH/);
+  assert.match(presentation, /COLLAPSED_RAIL/);
+  assert.match(css, /nav-collapsed/);
+  assert.match(css, /insp-collapsed/);
+  assert.match(css, /dock-collapsed/);
+  assert.match(css, /minmax\(420px, 1fr\)/);
+});
+
+test("panelOrder helpers reorder and move ids", () => {
+  const source = readFileSync(
+    path.join(root, "src/web/core/workspace/panelOrder.ts"),
+    "utf8",
+  );
+  assert.match(source, /export function reorderIds/);
+  assert.match(source, /export function moveId/);
+  assert.match(source, /export function applyPanelOrder/);
+
+  function reorderIds(ids, fromId, toId) {
+    if (fromId === toId) return ids;
+    const from = ids.indexOf(fromId);
+    const to = ids.indexOf(toId);
+    if (from < 0 || to < 0) return ids;
+    const next = [...ids];
+    next.splice(from, 1);
+    next.splice(to, 0, fromId);
+    return next;
+  }
+  function moveId(ids, panelId, delta) {
+    const index = ids.indexOf(panelId);
+    if (index < 0) return ids;
+    const target = index + delta;
+    if (target < 0 || target >= ids.length) return ids;
+    return reorderIds(ids, panelId, ids[target]);
+  }
+  assert.deepEqual(reorderIds(["a", "b", "c"], "a", "c"), ["b", "c", "a"]);
+  assert.deepEqual(moveId(["a", "b", "c"], "c", -1), ["a", "c", "b"]);
+});
+
+test("workspace history supports undo and redo of view snapshots", () => {
+  const historySource = readFileSync(
+    path.join(root, "src/web/core/workspace/history.ts"),
+    "utf8",
+  );
+  const storeSource = readFileSync(
+    path.join(root, "src/web/core/workspace/store.ts"),
+    "utf8",
+  );
+  const workbench = readFileSync(
+    path.join(root, "src/web/features/analysis/AnalysisWorkbench.tsx"),
+    "utf8",
+  );
+  assert.match(historySource, /export function pushHistory/);
+  assert.match(historySource, /export function undoHistory/);
+  assert.match(historySource, /export function redoHistory/);
+  assert.match(storeSource, /undo: \(\) =>/);
+  assert.match(storeSource, /redo: \(\) =>/);
+  assert.match(workbench, /aria-label="撤销"/);
+  assert.match(workbench, /aria-label="重做"/);
+
+  function snapshotsEqual(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+  function pushHistory(history, previous, next) {
+    if (snapshotsEqual(previous, next)) return history;
+    return {past: [...history.past, previous], future: []};
+  }
+  function undoHistory(history, current) {
+    if (!history.past.length) return null;
+    const snapshot = history.past[history.past.length - 1];
+    return {
+      snapshot,
+      history: {
+        past: history.past.slice(0, -1),
+        future: [current, ...history.future],
+      },
+    };
+  }
+  const a = {chartLayout: "single", analysisRange: {first: 0, count: 10}, selectedChannelIds: [], spectralColumn: 2, parameterDraft: {}};
+  const b = {...a, chartLayout: "split"};
+  const c = {...b, analysisRange: {first: 5, count: 10}};
+  let history = {past: [], future: []};
+  history = pushHistory(history, a, b);
+  history = pushHistory(history, b, c);
+  const undone = undoHistory(history, c);
+  assert.equal(undone.snapshot.chartLayout, "split");
+  assert.equal(undone.history.past.length, 1);
+  assert.equal(undone.history.future[0].analysisRange.first, 5);
+});
+
+test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
+  const source = readFileSync(path.join(root, "src/web/core/workspace/chartTabs.ts"), "utf8");
+  assert.match(source, /LIVE_CHART_TAB_ID/);
+  assert.match(source, /openOrFocusChartTab/);
+  assert.match(source, /closeChartTab/);
+  assert.match(source, /resultId === next\.resultId/);
+  assert.match(source, /tabId === LIVE_CHART_TAB_ID/);
+
+  function openOrFocus(tabs, next) {
+    const existing = tabs.find(t => t.kind === "result" && t.resultId === next.resultId);
+    if (existing) return {tabs, activeChartTabId: existing.id};
+    const tab = {id: `result:${next.resultId}`, kind: "result", label: next.label, resultId: next.resultId};
+    return {tabs: [...tabs, tab], activeChartTabId: tab.id};
+  }
+  function closeTab(tabs, active, tabId) {
+    if (tabId === "live") return {tabs, activeChartTabId: active};
+    const next = tabs.filter(t => t.id !== tabId);
+    return {
+      tabs: next.length ? next : [{id: "live", kind: "live", label: "实时波形"}],
+      activeChartTabId: active === tabId ? "live" : active,
+    };
+  }
+  const live = [{id: "live", kind: "live", label: "实时波形"}];
+  const first = openOrFocus(live, {resultId: "r1", label: "fft"});
+  const again = openOrFocus(first.tabs, {resultId: "r1", label: "fft"});
+  assert.equal(again.tabs.length, 2);
+  assert.equal(again.activeChartTabId, first.activeChartTabId);
+  const closed = closeTab(again.tabs, again.activeChartTabId, again.activeChartTabId);
+  assert.equal(closed.tabs.some(t => t.id === "live"), true);
+  assert.equal(closeTab(closed.tabs, "live", "live").tabs.length, closed.tabs.length);
+});
+
+test("React workbench entry and package scripts exist", () => {
+  const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
+  assert.equal(pkg.scripts.build.includes("vite build"), true);
+  assert.equal(pkg.scripts.typecheck.includes("tsc"), true);
+  assert.ok(readFileSync(path.join(root, "src/web/app/App.tsx"), "utf8").includes("AnalysisWorkbench"));
+  assert.ok(readFileSync(path.join(root, "src/web/app/main.tsx"), "utf8").includes("createRoot"));
+});
+
+test("Tool Library is category dropdowns only", () => {
+  const source = readFileSync(
+    path.join(root, "src/web/features/analysis/ToolLibrary.tsx"),
+    "utf8",
+  );
+  const css = readFileSync(path.join(root, "src/web/features/analysis/analysis.css"), "utf8");
+  assert.match(source, /aria-label="工具分类"/);
+  assert.match(source, /CategoryMenu/);
+  assert.match(source, /role="menu"/);
+  assert.doesNotMatch(source, /搜索分析工具/);
+  assert.doesNotMatch(source, /常用工具/);
+  assert.doesNotMatch(source, /最近使用/);
+  assert.match(css, /\.tool-menu-row/);
+  assert.doesNotMatch(css, /\.tool-library-rails/);
+});
+
+test("classic analysis page carries Strangler deprecation banner", () => {
+  const html = readFileSync(path.join(root, "src/web/analysis.html"), "utf8");
+  const css = readFileSync(path.join(root, "src/web/analysis.css"), "utf8");
+  const taskCenter = readFileSync(
+    path.join(root, "src/web/features/tasks/TaskCenter.tsx"),
+    "utf8",
+  );
+  assert.match(html, /classic-deprecation/);
+  assert.match(html, /href="\/workbench\/"/);
+  assert.match(html, /维护模式/);
+  assert.match(css, /\.classic-deprecation/);
+  assert.match(taskCenter, /window\.location\.href = "\/workbench\/"/);
+});

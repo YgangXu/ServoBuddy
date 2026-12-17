@@ -1,0 +1,22 @@
+.task-entry{position:relative;display:inline-flex;align-items:center}
+.task-entry button{min-height:31px}
+.task-badge{position:absolute;top:-4px;right:-6px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#c33a4a;color:#fff;font-size:10px;font-weight:700;line-height:16px;text-align:center}
+.task-badge[hidden]{display:none}
+.task-drawer{position:fixed;inset:0;z-index:40;pointer-events:none}
+.task-drawer[data-open=true]{pointer-events:auto}
+.task-drawer-backdrop{position:absolute;inset:0;background:rgba(23,42,62,.28);opacity:0;transition:opacity .18s ease}
+.task-drawer[data-open=true] .task-drawer-backdrop{opacity:1}
+.task-panel{position:absolute;top:0;right:0;width:min(380px,100vw);height:100%;background:var(--paper);border-left:1px solid var(--line);box-shadow:none;transform:translateX(100%);transition:transform .2s ease;display:flex;flex-direction:column}
+.task-drawer[data-open=true] .task-panel{transform:translateX(0)}
+.task-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.task-panel-head h2{margin:0;font-size:16px}
+.task-panel-body{flex:1;overflow:auto;padding:10px 12px 18px}
+.task-empty{color:var(--muted);padding:18px 8px;font-size:12px}
+.task-card{border:1px solid var(--line);border-radius:6px;padding:10px 11px;margin-bottom:8px;background:#fbfcfe}
+.task-card-top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.task-card strong{font-size:13px}
+.task-card small,.task-meta{display:block;color:var(--muted);font-size:11px;margin-top:3px;overflow-wrap:anywhere}
+.task-status{font-size:11px;font-weight:700;white-space:nowrap}
+.task-actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.task-actions button{min-height:26px;font-size:11px;padding:2px 8px}
+.task-error{margin-top:6px;color:#9a3444;font-size:11px}

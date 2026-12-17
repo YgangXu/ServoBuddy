@@ -1,0 +1,314 @@
+/** Workspace / UI state owned by Zustand (not server authority). */
+
+import {create} from "zustand";
+import {persist} from "zustand/middleware";
+import type {PresentationMode, QualityPolicy} from "@/shared/types/analysis";
+import {pushRecentToolId} from "@/core/tool-runtime/registry";
+import {
+  LIVE_CHART_TAB_ID,
+  closeChartTab as closeChartTabPure,
+  createLiveChartTab,
+  openOrFocusChartTab as openOrFocusChartTabPure,
+  type ChartTab,
+} from "./chartTabs";
+import {
+  type HistoryState,
+  type UndoableSnapshot,
+  pushHistory,
+  redoHistory,
+  undoHistory,
+} from "./history";
+
+export type InspectorContext =
+  | "tool"
+  | "chart"
+  | "data"
+  | "derived"
+  | "result";
+
+export type ChartLayoutTemplate = "single" | "stack" | "split" | "grid";
+
+export type QualityPolicyMode = "valid" | "valid_saturated";
+
+export const QUALITY_POLICIES: Record<QualityPolicyMode, QualityPolicy> = {
+  valid: {include_codes: [0], exclude_codes: [1, 2, 3, 4]},
+  valid_saturated: {include_codes: [0, 2], exclude_codes: [1, 3, 4]},
+};
+
+export interface ComparisonSelection {
+  datasetId: string;
+  channelId: string;
+  first: number;
+  manifestHash?: string;
+}
+
+export type {ChartTab};
+
+export interface WorkspaceState {
+  toolId: string;
+  toolQuery: string;
+  parameterDraft: Record<string, unknown>;
+  presentationOverride?: PresentationMode;
+  inspectorContext: InspectorContext;
+  leftTab: "resources" | "history";
+  bottomTab: "results" | "features" | "samples" | "dataset" | "messages";
+  navWidth: number;
+  inspectorWidth: number;
+  dockHeight: number;
+  /** Fold left resource tree to a thin rail. */
+  navCollapsed: boolean;
+  /** Fold right context inspector to a thin rail. */
+  inspectorCollapsed: boolean;
+  /** Fold bottom result inspector to tabs-only strip. */
+  dockCollapsed: boolean;
+  chartLayout: ChartLayoutTemplate;
+  chartTabs: ChartTab[];
+  activeChartTabId: string;
+  /** User-starred tool ids (in addition to catalog favorites). */
+  favoriteToolIds: string[];
+  /** User-unstarred catalog favorites. */
+  unfavoriteToolIds: string[];
+  /** Most-recently-used tool ids (newest first). */
+  recentToolIds: string[];
+  selectedDatasetId?: string;
+  selectedChannelIds: string[];
+  selectedResultId?: string;
+  analysisRange: {first: number; count: number};
+  qualityPolicyMode: QualityPolicyMode;
+  comparison?: ComparisonSelection;
+  spectralColumn: number;
+  message: string;
+  history: HistoryState;
+  setToolId: (toolId: string) => void;
+  setToolQuery: (query: string) => void;
+  setParameterDraft: (draft: Record<string, unknown>) => void;
+  /** Replace draft without recording undo history (tool defaults / hydration). */
+  hydrateParameterDraft: (draft: Record<string, unknown>) => void;
+  patchParameterDraft: (patch: Record<string, unknown>) => void;
+  setPresentationOverride: (mode?: PresentationMode) => void;
+  setInspectorContext: (context: InspectorContext) => void;
+  setLeftTab: (tab: "resources" | "history") => void;
+  setBottomTab: (tab: WorkspaceState["bottomTab"]) => void;
+  setSizes: (sizes: Partial<Pick<WorkspaceState, "navWidth" | "inspectorWidth" | "dockHeight">>) => void;
+  setNavCollapsed: (collapsed: boolean) => void;
+  setInspectorCollapsed: (collapsed: boolean) => void;
+  setDockCollapsed: (collapsed: boolean) => void;
+  setChartLayout: (layout: ChartLayoutTemplate) => void;
+  openOrFocusChartTab: (next: {resultId: string; label: string}) => void;
+  setActiveChartTab: (tabId: string) => void;
+  closeChartTab: (tabId: string) => void;
+  toggleFavoriteTool: (toolId: string, catalogFavorite: boolean) => void;
+  recordRecentTool: (toolId: string) => void;
+  setSelectedDatasetId: (id?: string) => void;
+  setSelectedChannelIds: (ids: string[]) => void;
+  setSelectedResultId: (id?: string) => void;
+  setAnalysisRange: (range: {first: number; count: number}) => void;
+  setQualityPolicyMode: (mode: QualityPolicyMode) => void;
+  setComparison: (comparison?: ComparisonSelection) => void;
+  setSpectralColumn: (column: number) => void;
+  setMessage: (message: string) => void;
+  undo: () => boolean;
+  redo: () => boolean;
+  canUndo: () => boolean;
+  canRedo: () => boolean;
+}
+
+export function toolSampleLimit(toolId: string): number {
+  return toolId === "analysis.fft" ? 8192 : 32768;
+}
+
+function captureUndoable(state: WorkspaceState): UndoableSnapshot {
+  return {
+    presentationOverride: state.presentationOverride,
+    chartLayout: state.chartLayout,
+    analysisRange: {...state.analysisRange},
+    selectedChannelIds: [...state.selectedChannelIds],
+    spectralColumn: state.spectralColumn,
+    parameterDraft: {...state.parameterDraft},
+  };
+}
+
+function applyUndoable(snapshot: UndoableSnapshot) {
+  return {
+    presentationOverride: snapshot.presentationOverride as PresentationMode | undefined,
+    chartLayout: snapshot.chartLayout as ChartLayoutTemplate,
+    analysisRange: {...snapshot.analysisRange},
+    selectedChannelIds: [...snapshot.selectedChannelIds],
+    spectralColumn: snapshot.spectralColumn,
+    parameterDraft: {...snapshot.parameterDraft},
+  };
+}
+
+function withHistory(
+  state: WorkspaceState,
+  patch: Partial<WorkspaceState>,
+): Partial<WorkspaceState> {
+  const next = {...state, ...patch} as WorkspaceState;
+  const previous = captureUndoable(state);
+  const upcoming = captureUndoable(next);
+  return {
+    ...patch,
+    history: pushHistory(state.history, previous, upcoming),
+  };
+}
+
+export const useWorkspaceStore = create<WorkspaceState>()(
+  persist(
+    (set, get) => ({
+      toolId: "analysis.statistics",
+      toolQuery: "",
+      parameterDraft: {},
+      presentationOverride: undefined,
+      inspectorContext: "tool",
+      leftTab: "resources",
+      bottomTab: "results",
+      navWidth: 240,
+      inspectorWidth: 280,
+      dockHeight: 160,
+      navCollapsed: false,
+      inspectorCollapsed: false,
+      dockCollapsed: false,
+      chartLayout: "single",
+      chartTabs: [createLiveChartTab()],
+      activeChartTabId: LIVE_CHART_TAB_ID,
+      favoriteToolIds: [],
+      unfavoriteToolIds: [],
+      recentToolIds: [],
+      selectedChannelIds: [],
+      analysisRange: {first: 0, count: 2048},
+      qualityPolicyMode: "valid",
+      spectralColumn: 2,
+      message: "",
+      history: {past: [], future: []},
+      setToolId: toolId => set({toolId, inspectorContext: "tool"}),
+      setToolQuery: toolQuery => set({toolQuery}),
+      setParameterDraft: parameterDraft => set(state => withHistory(state, {parameterDraft})),
+      hydrateParameterDraft: parameterDraft => set({parameterDraft}),
+      patchParameterDraft: patch => set(state => withHistory(state, {
+        parameterDraft: {...state.parameterDraft, ...patch},
+      })),
+      setPresentationOverride: presentationOverride => set(state => withHistory(state, {presentationOverride})),
+      setInspectorContext: inspectorContext => set({inspectorContext}),
+      setLeftTab: leftTab => set({leftTab}),
+      setBottomTab: bottomTab => set({bottomTab}),
+      setSizes: sizes => set(sizes),
+      setNavCollapsed: navCollapsed => set({navCollapsed}),
+      setInspectorCollapsed: inspectorCollapsed => set({inspectorCollapsed}),
+      setDockCollapsed: dockCollapsed => set({dockCollapsed}),
+      setChartLayout: chartLayout => set(state => withHistory(state, {chartLayout})),
+      openOrFocusChartTab: next => set(state => {
+        const routed = openOrFocusChartTabPure(state.chartTabs, next);
+        return {
+          chartTabs: routed.tabs,
+          activeChartTabId: routed.activeChartTabId,
+          selectedResultId: next.resultId,
+          inspectorContext: "result",
+          bottomTab: "results",
+        };
+      }),
+      setActiveChartTab: tabId => set(state => {
+        const tab = state.chartTabs.find(item => item.id === tabId);
+        if (!tab) return state;
+        if (tab.kind === "live") {
+          return {
+            activeChartTabId: tabId,
+            selectedResultId: undefined,
+            inspectorContext: "data",
+          };
+        }
+        return {
+          activeChartTabId: tabId,
+          selectedResultId: tab.resultId,
+          inspectorContext: "result",
+          bottomTab: "results",
+        };
+      }),
+      closeChartTab: tabId => set(state => {
+        const routed = closeChartTabPure(state.chartTabs, state.activeChartTabId, tabId);
+        const active = routed.tabs.find(item => item.id === routed.activeChartTabId);
+        return {
+          chartTabs: routed.tabs,
+          activeChartTabId: routed.activeChartTabId,
+          selectedResultId: active?.kind === "result" ? active.resultId : undefined,
+          inspectorContext: active?.kind === "result" ? "result" : "data",
+        };
+      }),
+      toggleFavoriteTool: (toolId, catalogFavorite) => set(state => {
+        const starred = new Set(state.favoriteToolIds);
+        const unstarred = new Set(state.unfavoriteToolIds);
+        const isFavorite = catalogFavorite
+          ? !unstarred.has(toolId)
+          : starred.has(toolId);
+        if (isFavorite) {
+          starred.delete(toolId);
+          if (catalogFavorite) unstarred.add(toolId);
+        } else {
+          unstarred.delete(toolId);
+          if (!catalogFavorite) starred.add(toolId);
+        }
+        return {
+          favoriteToolIds: [...starred],
+          unfavoriteToolIds: [...unstarred],
+        };
+      }),
+      recordRecentTool: toolId => set(state => ({
+        recentToolIds: pushRecentToolId(state.recentToolIds, toolId),
+      })),
+      setSelectedDatasetId: selectedDatasetId => set({selectedDatasetId}),
+      setSelectedChannelIds: selectedChannelIds => set(state => withHistory(state, {selectedChannelIds})),
+      setSelectedResultId: selectedResultId => set(state => {
+        if (state.selectedResultId === selectedResultId) return state;
+        return {
+          selectedResultId,
+          inspectorContext: selectedResultId ? "result" : "tool",
+          bottomTab: "results",
+        };
+      }),
+      setAnalysisRange: analysisRange => set(state => withHistory(state, {analysisRange})),
+      setQualityPolicyMode: qualityPolicyMode => set({qualityPolicyMode}),
+      setComparison: comparison => set({comparison}),
+      setSpectralColumn: spectralColumn => set(state => withHistory(state, {spectralColumn})),
+      setMessage: message => set({message}),
+      undo: () => {
+        const state = get();
+        const stepped = undoHistory(state.history, captureUndoable(state));
+        if (!stepped) return false;
+        set({
+          ...applyUndoable(stepped.snapshot),
+          history: stepped.history,
+        });
+        return true;
+      },
+      redo: () => {
+        const state = get();
+        const stepped = redoHistory(state.history, captureUndoable(state));
+        if (!stepped) return false;
+        set({
+          ...applyUndoable(stepped.snapshot),
+          history: stepped.history,
+        });
+        return true;
+      },
+      canUndo: () => get().history.past.length > 0,
+      canRedo: () => get().history.future.length > 0,
+    }),
+    {
+      name: "servobuddy.workbench.layout.v1",
+      partialize: state => ({
+        navWidth: state.navWidth,
+        inspectorWidth: state.inspectorWidth,
+        dockHeight: state.dockHeight,
+        navCollapsed: state.navCollapsed,
+        inspectorCollapsed: state.inspectorCollapsed,
+        dockCollapsed: state.dockCollapsed,
+        chartLayout: state.chartLayout,
+        toolId: state.toolId,
+        qualityPolicyMode: state.qualityPolicyMode,
+        spectralColumn: state.spectralColumn,
+        favoriteToolIds: state.favoriteToolIds,
+        unfavoriteToolIds: state.unfavoriteToolIds,
+        recentToolIds: state.recentToolIds,
+      }),
+    },
+  ),
+);

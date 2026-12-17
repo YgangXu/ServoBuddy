@@ -1,0 +1,17 @@
+[
+  {
+    "name": "RFC 8785 section 3.2.2 sample",
+    "input": {"numbers":[333333333.33333329,1E30,4.50,2e-3,0.000000000000000000000000001],"string":"\u20ac$\u000f\u000aA'B\"\\\"/","literals":[null,true,false]},
+    "canonical": "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"\u20ac$\\u000f\\nA'B\\\"\\\\\\\"/\"}"
+  },
+  {
+    "name": "UTF-16 property order and numeric boundaries",
+    "input": {"\ue000":"private","\ud83d\ude00":"emoji","\u00e9":-0.0,"e\u0301":[1e-6,1e-7,1e20,1e21],"nested":{"z":true,"a":null}},
+    "canonical": "{\"e\u0301\":[0.000001,1e-7,100000000000000000000,1e+21],\"nested\":{\"a\":null,\"z\":true},\"\u00e9\":0,\"\ud83d\ude00\":\"emoji\",\"\ue000\":\"private\"}"
+  },
+  {
+    "name": "largest safe signed JSON integers",
+    "input": {"positive":9007199254740991,"negative":-9007199254740991},
+    "canonical": "{\"negative\":-9007199254740991,\"positive\":9007199254740991}"
+  }
+]

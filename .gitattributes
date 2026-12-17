@@ -1,0 +1,3 @@
+samples/acceptance/*.csv -text
+samples/acceptance/*.txt -text
+samples/acceptance/*.xlsx binary

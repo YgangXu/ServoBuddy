@@ -4,10 +4,10 @@
 > **本文档是 ServoBuddy 当前唯一受维护的产品与软件设计基线。**
 > 后续 PRD、SDD、DDD、ADR、TDD 内容均在本文件内维护，不再拆分生成其他独立设计文档。
 >
-> - 文档版本：V1.9-Review
-> - 修订日期：2026-12-16
-> - 修订性质：基于原上传合订本及审查意见的统一整改
-> - 当前状态：**V1.9-Review / Conditional Pass；允许契约原型和测试夹具，不批准 MVP-0 正式业务实现；MVP-0 通过后按本版准入要求进入 MVP-1 硬件只读观测；须通过第 15 章门禁并完成复审后方可标记 Accepted**
+> - 文档版本：V1.14-Review（可扩展分析工作台交互架构见 §7.12.6；前端技术栈见 §3.12；A0～A5 实现状态与证据见 §10.3）
+> - 修订日期：2026-12-17
+> - 修订性质：在 V1.13 六引擎与 React 技术路线之上，原位冻结可扩展分析工作台：工具库入口、五种图形展示模式、AnalysisResult 多视图绑定、动态 Context Inspector、Dataset/DerivedSignal/AnalysisResult/View 四类对象与保存/展示解耦、多页签 Chart Workspace；明确暂停继续堆叠分析按钮式扩展，优先补齐六个基础机制。不改变 D01～D05、Python 后端权威计算边界和既有 REST/SSE 契约
+> - 当前状态：**V1.11-Review / Conditional Pass；既有 Gate 1 批准范围仍为 TASK-001；A1 模块级证据见 §10.3；A0 首刀（CSV/TXT/XLSX）范围批准已记入 §15.3，允许按 §7.11.1.0 开工；模块交付和最终发布分别按 Gate 2、Gate 3 执行**
 > - 产品决议 D01～D05：保持用户已确认状态，不擅自修改
 >
 > **重要：**本文档中的 `CONFIRMED` 仅用于用户已明确确认的决议；`PROPOSED` 为待评审建议；`VALIDATE` 为必须通过原型/测试验证的事项；`ACCEPTED` 只能在评审记录和验收证据齐备后使用。本文不会把尚未验证的性能数字或技术选型伪装成已冻结事实。
@@ -37,7 +37,7 @@
 - 任何 `PROPOSED` / `VALIDATE` 项不得在没有证据时改为 `ACCEPTED`。
 - 任何性能目标必须记录测试环境、负载、结果和测试证据。
 - 任何模块不得自行定义与本文件冲突的 ID、Task、Dataset、Artifact、Event 或 Error 结构。
-- 只有完成对应开发准入门禁，才可进入该模块正式实现。
+- 正式编码以 Gate 1 批准为前提；模块合并及进入下一依赖阶段须满足对应 Gate 2，最终发布须通过 Gate 3。
 - 本文件是唯一设计文档主线；代码仓库中的 JSON Schema、OpenAPI、自动化测试属于实现契约和验证资产，不构成第二份设计文档。
 
 ## 0.2 文档内部优先级
@@ -77,6 +77,14 @@
 | V1.7-Review | 2026-12-16 | 深化 MVP-0 后端执行闭环：细化 Task Attempt/Lease/Worker Pool/重试/取消；补充 ToolInvocation、Agent Plan 与 Context Resolver；定义 Artifact staging/Hash/原子提交/恢复；明确 Statistics/FFT 输入输出和固定测试向量；补充 API 幂等、分页、SSE 重连、错误语义及专项验收用例 |
 | V1.8-Review | 2026-12-16 | 补齐 TaskAttempt 持久化结构与优先级/取消字段；完善 AnalysisRun 与 Task 一对一快照关系；补齐 Analysis Run、Tool Invocation、SSE Ticket API 及请求/响应契约；扩展对应 API 自动化验收用例和 Schema 冻结清单 |
 | V1.9-Review | 2026-12-16 | 完成前端工作区与交互体系设计：前端分层和 Feature 边界、Workspace/Panel/Layout Contract、状态所有权、导航与恢复、Design System、Chat UI Command、Artifact Viewer/Task Center、Monitor DisplayFrame/Renderer、Live/Replay 交互语义；增加 UI P0 需求、NFR、ADR、未决项和 E2E 测试门禁 |
+| V1.10-Review | 2026-12-16 | 原位扩展基础数据分析工作台：统一 Signal/DerivedSignal/AnalysisResult 语义，补齐时域统计、FFT/PSD/ASD、数学运算、滤波、相关性、重采样和数据对比；明确分析工作台布局、算法参考测试、数值容差、分阶段交付与 Gate 2 验收；暂缓 AI 实现优先级但保留产品范围 |
+| V1.10-A1 | 2026-12-16 | 记录 A1 实现状态：Dataset Query Port、Signal Reference、quality_policy、时域统计（含 median/skewness/kurtosis_excess 与显式 variance_mode）、AnalysisResult metric_entries；固定向量测试 SB-M0-ANL-002/004/017；未宣称 A2～A5 完成 |
+| V1.11-Review | 2026-12-16 | 新增 Data Import & Normalization A0：定义文件 Adapter、结构识别、导入预览与人工映射、单位/时间轴校验、原始来源追溯、标准 Dataset 生成条件及异步/多速率边界；增加需求、模块契约和测试门禁 |
+| V1.11-A0-Decisions | 2026-12-16 | 冻结 A0 实施决议：首刀 CSV/TXT/XLSX；复用 uniform float32 Profile + `source.type=import`；均匀容差；`dataset.import` Task；精度/单位/缺失值/时间默认策略；MAT/NPY 顺延 A0.1 |
+| V1.11-A0-Gate | 2026-12-16 | §15.3 记录 A0 首刀范围批准（产品/架构）；获准按 §7.11.1.0 正式编码 CSV/TXT/XLSX；不含 A0.1；Gate 2 仍须 SB-M0-IMP-* 证据 |
+| V1.12-A0A5 | 2026-12-16 | 记录 A0～A5 实现状态与测试证据（§10.3）：A2 窗函数/Welch/峰值/THD/频带/SNR/STFT；A3 微积分、FIR/IIR/Notch、重采样、相关、信号运算与派生 Dataset（`source.type=derived` + derivation，§7.12.4.1，待评审确认）；A4 中文工作台与导入向导；A5 时间对齐对比、误差指标、工作流与重跑。修复：常量序列偏度/峰度返回未定义、导入时间戳 float32 精度丢失。Gate 2 仍待评审 |
+| V1.13-Frontend-Architecture | 2026-12-17 | 冻结 React + TypeScript + Vite 技术栈及 TanStack Query / Zustand 状态分工；新增 §3.12 前端目录边界、Workspace/Tool/Visualization/Result/Resource/Inspector 六引擎、ChartSpec、渐进迁移和前端验收门禁；保留 Python 后端、REST/SSE、现有 Waveform 与 D01～D05。此修订为设计基线，不代表代码迁移或 Gate 2 已完成 |
+| V1.14-Extensible-Workbench | 2026-12-17 | 产品确认：固定「左数据/中波形/右参数/下结果」五区不足以支撑工具持续扩展。扩展 §7.12.6 与 §3.12：工具库（分类/搜索/收藏）+ Schema 驱动动态参数检查器 + 多图形 Chart Workspace + 与 AnalysisResult 绑定的 Result Inspector + 数据资源树；定义 Overlay/Stack/Focus/Grid/Metrics 五种展示模式；明确 Dataset、DerivedSignal、AnalysisResult、View 四类对象及保存与展示解耦。现有五区实现视为过渡脚手架。此修订为设计基线，不代表工作台重构或 Gate 2 已完成 |
 
 ---
 
@@ -98,7 +106,7 @@ ServoBuddy 是面向伺服控制研发的通用工程平台，产品交互为 **
 
 ## 1.3 产品愿景与交付范围分离
 
-完整产品愿景保留通用伺服研发平台的全部能力；阶段划分只决定实现顺序，不代表缩减产品方向。ServoBuddy 面向电机、伺服、运动控制和嵌入式控制研发，统一覆盖真实硬件、离线数据和虚拟仿真。
+完整产品愿景保留通用伺服研发平台的全部能力；阶段划分只决定实现顺序，不代表缩减产品方向。ServoBuddy 面向电机、伺服、运动控制和嵌入式控制研发，统一覆盖真实硬件、离线数据和虚拟仿真。基础数据分析工作台采用专业完整型定位，优先保证数值定义、计算准确性和可重复验证，再扩展图表交互与分析工作流。
 
 ### MVP-0：模拟器驱动的最小可运行闭环（首个开发目标）
 
@@ -119,6 +127,12 @@ ServoBuddy 是面向伺服控制研发的通用工程平台，产品交互为 **
 11. 本地 API 安全、审计日志和错误呈现。
 12. Hardware/DataSource Adapter 的接口边界和契约测试夹具；MVP-0 不要求真实 Probe 驱动。
 
+**当前开发优先级调整（不改变产品决议 D01～D05）：**
+
+现阶段暂停 AI Chat / Agent 的新增业务功能开发，不删除其 MVP-0 产品需求、契约或最终验收要求。当前优先完成 Data Engine / Dataset / Monitor 的可靠性，并将基础 Analysis Service 与 Analysis Workbench 作为紧随其后的重点开发方向。AI Provider、Agent 工作流和报告自动生成待基础分析能力稳定后再推进；不得为等待 AI 而阻塞独立的分析模块开发。
+
+基础分析相关能力按 A0～A5 分阶段交付：A0 外部数据导入与标准化（决议见 §7.11.1.0）是吃外部文件时的前置能力；已有 Simulator Dataset 的 A1 可不阻塞于 A0 编码完成。顺序上优先合入/稳定 A1，随后批准并实施 A0 首刀，再进入 A2。A0 首刀范围批准已记入 §15.3（V1.11-A0-Gate）；Gate 2 仍须 SB-M0-IMP-* 证据。
+
 **MVP-0 明确不做：**
 
 - 真实硬件连接、真实 MCU 调试会话和物理设备写操作。
@@ -127,6 +141,7 @@ ServoBuddy 是面向伺服控制研发的通用工程平台，产品交互为 **
 - 云端团队协作和远程设备控制。
 - 完整三维数字孪生。
 - 大而全的自动辨识算法库。
+- 系统辨识与控制系统专用频率响应分析（Bode、Nyquist、Nichols、开环/闭环、灵敏度等）及控制器设计；列入后续独立规划，不属于本轮基础分析工作台。
 - 复杂可视化建模画布。
 - 未经验证的高采样率全量浏览器推流。
 
@@ -204,6 +219,8 @@ MVP-0 通过验收后，优先打通一条最小真实硬件链路，再扩展�
 - `PRD-SEC-NNN`：Security。
 - `PRD-NFR-NNN`：非功能需求。
 - `PRD-UI-NNN`：前端工作区、交互面板和可视化体验。
+- `PRD-ANL-NNN`：基础数据分析、数值计算、信号处理和分析工作台。
+- `PRD-IMP-NNN`：外部文件导入、结构识别、映射、标准化与来源追溯。
 
 ## 2.2 MVP-0 P0 需求清单
 
@@ -233,6 +250,23 @@ MVP-0 通过验收后，优先打通一条最小真实硬件链路，再扩展�
 | PRD-UI-006 | Artifact Viewer | 已完成报告/图表可从资产列表和 Chat 结果重新打开 | MVP-0 |
 | PRD-UI-007 | Task Center | 长任务状态、进度、错误和取消能力可见且与后端状态一致 | MVP-0 |
 | PRD-UI-008 | UI 状态恢复 | 工作区布局和选中资源可恢复；运行态连接/任务按后端真实状态重建 | MVP-0 |
+| PRD-ANL-001 | 统一分析输入与结果快照 | AnalysisRun 固定 Dataset Hash、通道、样本窗口、质量策略、参数和算法版本 | MVP-0 / A1 |
+| PRD-ANL-002 | 时域统计与测量 | 统计定义、单位、有效样本计数和边界行为有固定参考测试 | MVP-0 / A1 |
+| PRD-ANL-003 | 频谱分析 | FFT、幅值/相位谱、PSD、ASD、窗函数和 Welch 参数可追溯且通过数值验证 | MVP-0 / A2 |
+| PRD-ANL-004 | 数学运算与信号处理 | 微分、积分、滤波、去均值/趋势、归一化和重采样定义明确并通过参考测试 | MVP-0 / A3 |
+| PRD-ANL-005 | 信号关系与数据对比 | 自/互相关、同一 Dataset 多通道运算和时间对齐可追溯；跨 Dataset 比较在 A5 交付 | MVP-0 / A3-A5 |
+| PRD-ANL-006 | 分析工作台 | 工具库入口、动态参数检查器、多图形工作区、联动游标、结果表、布局恢复；展示模式与数据类型兼容 | MVP-0 / A4+ |
+| PRD-ANL-007 | 分析流程与结果管理 | Dataset / DerivedSignal / AnalysisResult / View 分管；Artifact、工作流可重复执行；保存与展示解耦 | MVP-0 / A5 |
+| PRD-ANL-009 | 可扩展工具注册 | 新算法以 Tool Registry + Parameter Schema + 默认展示策略接入，不改工作台骨架 | MVP-0 / A4+ |
+| PRD-ANL-008 | 算法准确性门禁 | 每个算法有解析/参考向量、边界测试、容差和版本记录 | MVP-0 / A1-A5 |
+| PRD-IMP-001 | 常见工程文件导入 | A0 首刀：CSV/TXT、XLSX；A0.1：MAT v4/v5/v7、NPY/NPZ。按版本矩阵验证 | MVP-0 / A0 |
+| PRD-IMP-002 | 非规范结构识别 | 编码、分隔符、表头、数据区域、Sheet、行列方向及候选时间列识别 | MVP-0 / A0 |
+| PRD-IMP-003 | 导入预览与人工映射 | 用户可确认数据区域、时间列、通道列、单位、dtype 和转置 | MVP-0 / A0 |
+| PRD-IMP-004 | 时间轴与采样校验 | 识别均匀/非均匀、重复/倒序/缺失时间戳和多速率分组，不擅自重采样 | MVP-0 / A0 |
+| PRD-IMP-005 | 单位与数值类型 | 保留原始单位；白名单单位可显式换算；数值落到 float32 的规则见 §7.11.1.0 | MVP-0 / A0 |
+| PRD-IMP-006 | 来源追溯与复现 | 原文件 Hash、映射快照、Adapter 版本和导入诊断可追溯 | MVP-0 / A0 |
+| PRD-IMP-007 | 标准 Dataset 生成 | 仅兼容既有 Dataset Profile 的数据可生成 complete Dataset；否则保留 ImportAsset | MVP-0 / A0 |
+| PRD-IMP-008 | 导入安全与资源控制 | 文件、路径、压缩比、维度、内存和解析时间受控；不执行宏/脚本 | MVP-0 / A0 |
 
 ## 2.3 MVP-1 / 后续需求
 
@@ -473,13 +507,14 @@ MVP-0 至少划分以下 Feature：
 | Project | Project API | 项目列表、创建、打开、归档 |
 | DataSource | DataSource API + Event | Simulator 连接、变量发现、连接状态 |
 | Monitor | DisplayFrame + Stream API | 多通道波形、通道配置、时间轴交互 |
+| Analysis | AnalysisRun / AnalysisResult API + Task API / SSE | 分析请求、参数快照、结果与运行状态 |
 | Dataset | Dataset API | 录制、完整性、查询和回放入口 |
 | AI Chat | Agent Run / Tool Invocation API + SSE | 对话、计划/工具执行状态、结果引用 |
 | Task Center | Task API + SSE | 后台任务列表、进度、错误、取消 |
 | Artifact | Artifact API | 报告、图表和导出产物打开/预览 |
 | Settings / Diagnostics | Config / Health API | 本地服务状态、诊断和受控配置 |
 
-Feature 可以组合展示其他 Feature 的公开 DTO，但不得持有其私有数据模型。
+Feature 可以组合展示其他 Feature 的公开 DTO，但不得持有其私有数据模型。Analysis Workbench 是独立 Feature，复用 Dataset Query、Analysis Application 和 Artifact API；不得直接读取 Dataset 文件或 Data Engine 内部缓冲。
 
 ## 3.8 Workspace Manager 与 Panel Contract
 
@@ -490,6 +525,9 @@ Workspace 是当前用户围绕一个 Project 组织工作的 UI 容器；Panel 
 - `monitor`：实时 Stream 或 Dataset Replay 波形。
 - `ai_chat`：Agent 对话与执行过程。
 - `dataset_inspector`：Dataset 元数据、完整性和通道信息。
+- `analysis_workbench`：信号选择、预处理、算法参数、分析图表和结果联动。
+- `analysis_result`：单次 AnalysisResult 的指标、警告、参数快照和图表引用。
+- `signal_inspector`：信号单位、采样信息、质量统计和来源链查看。
 - `task_center`：Task 运行状态。
 - `artifact_viewer`：报告、图表和导出文件查看。
 - `variable_explorer`：DataSource 变量发现与通道选择。
@@ -579,6 +617,8 @@ application_start
 | Workspace State | Panel Tree、活动面板、布局比例 | Workspace Manager | 本地持久化、Schema 版本化 |
 | Ephemeral UI State | 弹窗、输入草稿、Hover、当前选择 | 当前 UI | 内存态；默认不持久化 |
 | Stream Display State | 最新显示帧、绘图窗口、游标 | DisplayFrame Adapter | 有界环形缓冲；可丢弃并重建 |
+| Analysis State | AnalysisRun、AnalysisResult、DerivedSignal 元数据 | Analysis API / Task API | 持久化快照；大数组使用有界结果引用，不放入全局 UI Store |
+| Analysis View State | 图表布局、轴范围、游标、可见通道和参数草稿 | Analysis Workbench | 面板级持久化；不改变算法输入快照 |
 | Form Draft State | 尚未提交的配置表单 | 对应 Feature | 局部状态；显式保存/放弃 |
 | Agent Interaction State | 当前输入、流式文本、临时计划预览 | Agent Run / UI | 持久化部分由后端提供，临时部分仅内存 |
 
@@ -613,6 +653,220 @@ Design System v0 只冻结基础规范，不冻结最终品牌视觉：
 - 键盘焦点可见；常用操作提供键盘可达性；快捷键不得覆盖浏览器/操作系统保留组合。
 - 深色/浅色主题不作为 MVP-0 准入阻塞项；但 Token 设计不得把颜色写死在业务组件中。
 
+
+## 3.12 前端技术栈决议与总体实施架构
+
+本节在既有 §3.7～§3.11 前端分层、Feature 边界、Workspace/Panel Contract 和状态所有权设计上，冻结首期前端技术路线。**前端采用 React + TypeScript + Vite；沿用本地 Python 服务和现有 REST/SSE/API 契约，按 Feature 渐进迁移，不重写后端、不一次性推倒现有页面。**
+
+### 3.12.1 技术选型
+
+| 层次 | 冻结选型 | 职责与边界 |
+|---|---|---|
+| UI 框架 | React | 组件组织、交互与页面生命周期；不承载领域事实 |
+| 语言 | TypeScript | UI、Panel、Tool、Chart、Result 和 API DTO 的静态类型 |
+| 构建 | Vite | 开发服务器、模块构建、静态资源打包；不作为生产后端 |
+| Server State | TanStack Query | REST 查询、缓存、请求去重、失效与刷新；数据权威仍在后端 |
+| Workspace/UI State | Zustand | 面板树、活动面板、布局比例和轻量跨组件交互状态 |
+| 局部交互状态 | React useState/useReducer | 输入草稿、弹窗、临时选择和局部表单状态 |
+| 表单 | 基于版本化 Parameter Schema 的自建表单渲染器 | 统一生成输入控件；前端校验用于反馈，后端校验仍为权威 |
+| 样式与控件 | 自建 Design System + CSS Variables | 统一 Token、紧凑/标准控件、主题与可访问性；避免绑定重型 UI 套件 |
+| E2E | Playwright | 工作区、面板、工具参数、图表联动、恢复和 API 交互验证 |
+| 图表 | 现有 Canvas Waveform + Apache ECharts（按图形类型接入） | Waveform 负责高频时域波形；ECharts 负责常规分析图表，性能边界按固定负载验证 |
+
+React、TypeScript、Vite、TanStack Query、Zustand 与自建 Design System 作为本轮批准的技术基线。ECharts 用于常规分析图表；大规模 STFT/高密度数据的渲染方式仍须通过基准测试决定，不预先承诺所有场景均由 ECharts 承担。
+
+不引入 Vue 与 React 双框架共存，不引入微前端，不拆分多个前端工程，不引入通用低代码平台或重量级插件市场。前端构建产物由现有 Python 本地服务托管；开发阶段可运行 Vite Dev Server，生产运行不要求额外启动 Node.js 服务。D01 本地 Web + 本地服务边界保持不变，未来 Tauri 封装不改变本节模块边界。
+
+### 3.12.2 前端目录与模块边界
+
+建议采用单一前端工程、Feature-based 目录组织。以下为目标结构，迁移期间允许旧模块与新模块短期并存；不得为追求目录一致而批量移动尚未迁移的代码。
+
+```text
+src/web/
+├── app/
+│   ├── App.tsx
+│   ├── AppShell.tsx
+│   ├── routes.tsx
+│   └── providers.tsx
+├── core/
+│   ├── workspace/       # WorkspaceManager、PanelRegistry、LayoutEngine
+│   ├── tool-runtime/    # ToolRegistry、参数渲染、执行适配
+│   ├── visualization/  # ChartRegistry、Renderer、Waveform Adapter
+│   └── design-system/  # 基础控件、Token、主题、可访问性
+├── features/
+│   ├── analysis/        # Analysis Workbench、工具、结果、Signal
+│   ├── monitor/
+│   ├── dataset/
+│   ├── data-import/
+│   ├── task-center/
+│   └── project/
+├── services/
+│   ├── api/             # REST DTO 与 API Client
+│   ├── events/          # SSE 订阅与事件映射
+│   └── queries/         # TanStack Query 定义
+└── shared/
+    ├── hooks/
+    ├── utils/
+    └── types/
+```
+
+依赖方向固定为：`app → features/core → services/shared`。具体规则：
+
+- `app` 负责启动、Provider、路由和全局 Shell，不包含分析算法或领域规则。
+- `core` 只提供可复用基础设施，不知道 FFT、滤波、Dataset 导入等具体业务语义。
+- `features` 按业务能力组织；Feature 之间不得 import 对方私有状态、Repository 或内部组件。
+- `services` 负责 API、SSE 和查询缓存适配，不承载页面布局与业务算法。
+- 跨 Feature 联动通过稳定资源引用、UI Command、公开 DTO 和事件契约完成。
+- 不允许 Feature 直接访问 SQLite、文件系统、Dataset 文件路径或 Data Engine 内部缓冲。
+
+### 3.12.3 六个核心前端引擎
+
+| 引擎 | 主要职责 | 关键契约 |
+|---|---|---|
+| Workspace Manager | 面板注册、创建/关闭/聚焦、分栏/页签、布局保存恢复 | §3.8 Panel Contract / Layout Contract |
+| Tool Runtime | 工具注册、参数 Schema、输入约束、执行请求与结果路由 | Tool Definition / Parameter Schema |
+| Visualization Runtime | 图表注册、图形选择、数据适配、绘制生命周期与交互 | ChartSpec / Series Reference |
+| Result Inspector | 指标、图表、表格、警告、派生资源与来源链统一呈现 | AnalysisResult |
+| Data Resource Manager | Dataset、Signal、DerivedSignal、AnalysisResult 资源导航与引用 | 稳定 Resource Reference |
+| Context Inspector | 根据当前工具/图表/数据/结果上下文展示属性 | Selection Context / View State |
+
+这些引擎是前端职责边界，不要求全部建设成独立 npm 包或独立进程。优先保持模块简单、依赖单向，只有出现真实复用和独立演进需求时才抽取包。
+
+### 3.12.4 Tool Runtime 与参数 Schema
+
+工具页面不得继续通过大量 DOM ID、工具名称条件分支或页面私有逻辑收集参数。每个可执行工具须注册版本化定义，至少包含：
+
+- Identity：稳定 tool_id、名称、分类、工具版本和参数 Schema 版本。
+- Input：输入资源类型、通道数量、样本窗口、时间轴、单位及质量策略要求。
+- Parameters：字段类型、默认值、枚举、范围、单位、条件显示、必填性和约束。
+- Execution：后端 Application API / Task 类型、请求 DTO 和幂等要求。
+- Output：指标、ChartSpec、表格、派生 Dataset/Signal、警告和 Artifact 引用。
+- Presentation：默认展示模式（overlay / stack / focus / grid / metrics）、是否创建 DerivedSignal、是否默认打开结果面板、兼容的用户覆写选项。
+
+工具入口不得继续依赖顶部平铺按钮作为唯一扩展方式。Tool Registry 同时服务分类菜单、可搜索工具库和常用工具收藏；UI、Chat 与未来 AI Agent 共用同一注册表。新增算法原则上只增加算法实现、参数 Schema 与注册信息，不修改工作台骨架。
+
+参数 Schema 的权威约束由后端维护或发布；前端可基于 Schema 动态生成 select、number、text、checkbox、slider、单位输入和条件参数组。前端校验只用于即时反馈，后端必须再次完整校验，不能信任客户端提交值。修改影响计算结果的参数必须创建新的 AnalysisRun/Task，禁止覆盖历史运行和结果。
+
+工具执行不得调用任意 Python、JavaScript、Shell 或动态代码。只允许 Tool Registry 中已登记、经后端授权的白名单操作；AI Chat 与 UI 共用相同的后端 Tool/Application Contract。
+
+### 3.12.5 Visualization Runtime 与 ChartSpec
+
+算法服务返回结构化结果与图表描述，Renderer 负责显示；Renderer 不执行权威数值计算，不修改原始样本。统一 ChartSpec 至少包含：
+
+- chart_id、chart_type、result_ref / source_refs；
+- series_refs、X/Y 轴定义、单位和质量说明；
+- 图例、显示模式、必要的显示元数据；
+- 面板级 view_state 引用或默认视图配置。
+
+ChartRegistry 将 chart_type 映射到对应 Renderer。首期图形映射如下：
+
+| 图形 | 首选 Renderer | 约束 |
+|---|---|---|
+| 高密度时域波形 | 现有 Canvas Waveform | 保留现有绘制、游标和有界缓存能力，以 Adapter 接入 React |
+| FFT 幅值/相位谱 | ECharts | 原始频谱数据来自后端结果 |
+| PSD / ASD | ECharts | 明确物理单位与归一化标度 |
+| STFT / Spectrogram | ECharts 候选 | 大矩阵必须有界；性能不满足时采用专用 Canvas/WebGL Renderer |
+| 直方图、相关函数、指标趋势 | ECharts | 仅负责显示与交互 |
+| 多通道对比 | Waveform / ECharts 按数据规模选择 | 不同物理单位使用独立 Y 轴或分图显示 |
+
+同一时间基准的时域图可共享游标和缩放；频域图通过 source_ref 关联分析窗口。精确游标读数必须读取原始/派生样本窗口或权威数据接口，不得将显示降采样点作为测量真值。高频显示使用独立有界 Buffer / Worker 消息通道，不进入普通 React Store。Renderer 卸载必须释放 Canvas、Observer、事件监听、Worker 消息订阅和绘制资源。
+
+### 3.12.6 AnalysisResult 与资源呈现
+
+前端统一消费后端 AnalysisResult，不为每种分析工具建设独立结果页面。结果呈现至少覆盖：
+
+| 字段 | 前端呈现 |
+|---|---|
+| result_id / analysis_run_id | 结果身份、运行记录与打开入口 |
+| input_snapshot | Dataset/Manifest Hash、通道、样本窗和质量策略 |
+| algorithm / parameters | 算法名称、版本与冻结参数 |
+| metrics[] | 指标卡片或指标表 |
+| charts[] | 通过 ChartRegistry 渲染的图形 |
+| tables[] | 峰值、谐波、特征和比较数据表 |
+| derived_signals[] | 派生 Dataset/Signal 资源入口 |
+| warnings[] | 质量、边界、算法和资源限制警告 |
+| provenance | 原始输入、派生链、算法版本和 Artifact 来源追溯 |
+
+AnalysisResult、AnalysisRun、Task 和 Artifact 的权威状态仍由后端 API 提供。前端不得伪造成功终态，不得将大数组放入普通 API DTO、Agent 上下文或全局 Store；大数据通过有界查询窗口、序列引用或 Artifact 读取。
+
+### 3.12.7 Context Inspector 与工作台布局
+
+工作台骨架保持统一，内容随当前工具、选中资源和 AnalysisResult 动态变化；详细交互与对象边界见 §7.12.6。区域职责：
+
+- 顶部：工具库入口（分类 / 搜索 / 收藏）与运行控制，不把全部工具平铺为永久按钮。
+- 左侧：Data Resource Tree（原始 Dataset、DerivedSignal、AnalysisResult、工作流与导出入口）。
+- 中央：Chart Workspace——多分析页签 + 页签内多图形面板，而不是单一固定波形槽位。
+- 右侧：Context Inspector，按选中对象切换职责，不把所有工具参数堆在同一静态表单中。
+- 底部：Result Inspector，与当前选中的 AnalysisResult 绑定显示指标、特征表、警告与来源。
+
+右侧 Inspector 按当前选择上下文切换：
+
+- Tool Context：输入资源、算法参数、质量策略、执行设置与默认/可选展示模式。
+- Chart Context：坐标轴、线型、颜色、显示范围、图例与曲线可见性。
+- Data Context：采样率、单位、时间基准、通道、质量统计与来源链。
+- Derived Context：生成算法、参数、父信号引用与单位传播。
+- Result Context：历史参数、算法版本、警告、指标定义与追溯信息。
+
+MVP-0 工作区交互范围：
+
+| 能力 | 优先级 |
+|---|---|
+| 多分析页签、页签内单图/上下/左右/四宫格布局 | P0 |
+| 面板关闭/聚焦/最大化与恢复 | P0 |
+| 布局保存、版本校验和重启恢复 | P0 |
+| 左右面板与底部结果区折叠 | P0 |
+| 图表复制、独立图表分屏、拖动排序 | P1 |
+| 撤销/重做、复杂自由拖拽停靠 | P2 |
+| 浮动窗口、多显示器 | P2 |
+
+不在首期实现复杂 IDE 级自由拖拽停靠系统。布局仍按 §3.8 的 split/tabs 树结构存储，保存相对比例而非屏幕绝对像素。面板关闭或隐藏曲线仅释放/改变 View，不得隐式删除 Dataset、DerivedSignal、AnalysisResult，也不得隐式停止 DataSource、Recording 或 Task。
+
+### 3.12.8 前端状态管理与性能隔离
+
+继续执行 §3.9 的状态所有权规则，并明确技术落点：
+
+| 状态 | 实现方式 | 禁止事项 |
+|---|---|---|
+| Server State | TanStack Query | 不在 Zustand 复制一份权威 DTO |
+| Workspace State | Zustand + 版本化 Layout 持久化 | 不保存原始波形、大型结果数组或凭据 |
+| Ephemeral UI State | React 局部状态 | 不把临时输入草稿当作已提交资源 |
+| Stream Display State | 有界 Buffer / Worker / Renderer 私有状态 | 不进入普通 Store，不反向阻塞采集/写盘 |
+| Analysis State | 后端 AnalysisRun/Result API + Query Cache | 不由浏览器生成权威计算结果 |
+| Analysis View State | 面板级 view_state | 不修改 AnalysisRun 输入快照 |
+| Form Draft State | Feature 局部状态 | 显式提交前不改变后端资源 |
+
+SSE 事件只作为状态变化提示，收到事件后按需查询权威资源；不得把事件直接当成完整资源 DTO。Query Cache、Workspace Layout、Display Buffer 必须彼此分离。大数组、波形点和 STFT 矩阵不得通过普通 Store 触发全局组件重渲染。
+
+### 3.12.9 渐进迁移策略与兼容约束
+
+迁移采取 Strangler / Adapter 方式，按 Feature 逐步替换，不进行一次性全站重写。**在可扩展工作台六个基础机制落地前，暂停以“再加一个顶部分析按钮/条件表单分支”的方式扩展新工具。**
+
+1. 建立 Vite + React + TypeScript 基础工程、类型检查、构建和 Playwright 入口；保持 Python 本地服务、REST/SSE 和现有 API 不变。
+2. 先接入 App Shell、Design System、Workspace Manager 和 API/Query Adapter；使用既有 Panel/Layout Contract。
+3. 以 Analysis Workbench 作为首个迁移 Feature，按 §7.12.6 统一重构：Tool Registry、Parameter Schema、AnalysisResult 绑定、Chart Workspace、Result Inspector、Data Resource Tree；逐步替换旧 `workbench.js`、`tools.js`、`results.js`、`layout.js`、`nav.js` 的 UI 编排。
+4. 按需保留 `charts.js` 和 Waveform，通过 React Adapter 管理实例生命周期；把工具参数收集迁移到 Schema 驱动的 Tool Runtime。
+5. 接入 ChartRegistry、五种展示模式路由、Result Inspector 与资源树；验证“选中某次 AnalysisResult 时图形/指标/参数/来源同步切换”。
+6. Analysis 通过独立 E2E 与回归后，再评估 Monitor 等 Feature 的迁移；不要求同一批次重写 Monitor。
+
+迁移期间允许旧五区页面与新工作台并存，但同一资源不得出现两套写入权威。不得复制 Python 分析算法到浏览器，不得改变 Dataset Binary/Manifest、Task 生命周期、Artifact 不可变性、API 安全边界或 D01～D05。未完成测试的迁移不得标记为完成；旧实现只有在新实现覆盖既有功能和测试后才能删除。
+
+### 3.12.10 前端验收与架构门禁
+
+| 验收项 | 最低要求 |
+|---|---|
+| 工程构建 | TypeScript typecheck、Vite production build 在 CI 通过 |
+| 依赖边界 | Feature 不访问其他 Feature 私有实现；core 不依赖业务 Feature |
+| API 兼容 | 现有 REST/SSE DTO、错误、幂等和权限语义不回退 |
+| Workspace | Panel/Layout Schema 校验、布局恢复、失效资源降级、面板卸载清理 |
+| Tool Runtime | Schema 动态渲染、条件参数、前后端校验、幂等执行；工具库分类/搜索/收藏共用注册表 |
+| Result | 指标、图表、表格、警告、派生资源和来源追溯完整；选中结果时视图同步切换 |
+| Visualization | 五种展示模式路由、共享游标、单位/轴语义、精确读数、过期响应丢弃和资源释放 |
+| Resource Tree | Dataset / DerivedSignal / AnalysisResult / View 分管；关闭图形不删数据；删除派生前检查依赖 |
+| 性能 | 固定数据集下测量帧率、交互延迟、内存峰值和大数据绘制；不得影响采集/写盘 |
+| 回归 | 现有 Analysis / Monitor Playwright 用例继续通过；迁移前后结果和行为一致 |
+
+本节为前端设计与技术基线，不代表 React 迁移已经实施或 Gate 2 已通过。实现进度和验收证据必须在对应 TASK、CI 与 Gate 记录中维护。
+
 ---
 
 # 4. 统一领域对象与资产生命周期
@@ -629,7 +883,17 @@ Design System v0 只冻结基础规范，不冻结最终品牌视觉：
 | HardwareSession | 一次设备连接/调试会话及能力快照 | Project / 运行时 |
 | VariableDefinition | 变量名称、类型、地址/符号引用、单位和访问能力 | Firmware / Device Revision |
 | DataSource | 统一数据源及连接配置引用 | Project 或运行时 |
+| ImportJob | 一次文件导入执行、配置快照和诊断结果 | Project |
+| ImportSource | 原始文件不可变来源记录、Hash 和存储引用 | Project |
+| ImportProfile | 可复用、版本化的解析与列映射配置 | Project / 全局模板 |
+| ImportPreview | 候选数据区域、结构、时间轴和单位的临时识别结果 | Import Service |
+| ImportAsset | 暂不符合 Dataset Profile、但已保留来源和解析诊断的导入资产 | Project |
+| ImportReport | 一次导入的结构化识别、校验、警告和提交结果 | Import Service |
 | Stream | 一段实时数据订阅及采集会话 | Project / 运行时 |
+| Signal | 对原始或派生样本窗口的不可变分析引用，携带时间基准、单位和质量策略 | Analysis 引用，不拥有原始样本 |
+| DerivedSignal | 由明确数学/信号处理操作生成的派生信号及其来源链 | Analysis Service |
+| AnalysisRun | 一次带不可变输入与参数快照的分析执行 | Project |
+| AnalysisResult | 一次分析计算的结构化指标、序列引用、警告和算法元数据 | Analysis Service |
 | Algorithm | 算法定义和版本 | 可为全局资产 |
 | Model | 模型定义和版本 | 可为全局资产或项目派生资产 |
 | Twin | 设备与模型的映射实例 | Project |
@@ -650,7 +914,8 @@ Design System v0 只冻结基础规范，不冻结最终品牌视觉：
 | Hardware & Firmware | Device Profile/Instance、Probe 能力、Hardware Session、固件登记、符号发现 | Device、FirmwareImage、Probe Capability、HardwareSession、VariableDefinition | 波形缓存、Dataset 写盘、UI 绘图 |
 | DataSource & Data Engine | DataSource 生命周期、变量绑定、采样调度、时间基准、质量码、缓冲、流控制 | DataSource、Stream、Acquisition State | Probe 厂商协议、Dataset 最终持久化、UI 绘图 |
 | Dataset & Experiment | 实验运行追溯、原始样本持久化、Manifest、完整性、回放与导出 | Experiment、ExperimentRun、Dataset、Dataset Manifest | 设备连接、波形绘制 |
-| Monitor & Analysis | 实时显示会话、视图配置、统计/FFT/滤波分析及结果 | Monitor View/Session、Analysis Run/Result | 直接连接硬件、持有原始样本事实 |
+| Data Import | 外部文件探测、解析、预览、映射、校验和标准化提交 | ImportJob、ImportSource、ImportProfile | 分析算法、修改原始 Dataset、静默猜测时间轴/单位 |
+| Monitor & Analysis | 实时显示会话、视图配置、基础数值分析、频谱、数学处理、数据对比及结果 | Monitor View/Session、Signal Reference、DerivedSignal、AnalysisRun/Result | 直接连接硬件、持有原始样本事实、修改 Dataset 原始样本 |
 | Agent & Tool Registry | Agent 编排、工具注册、权限策略执行、上下文与审计关联 | AgentRun、Tool Invocation、Tool Registry | 直接访问 Repository、Probe SDK 或设备内存 |
 | Task Service | 后台任务排队、租约、重试、取消和恢复 | Task、Task Attempt、Task Lease | 业务分析算法和资源领域数据 |
 | Artifact Service | 派生产物元数据、内容提交、Hash 和生命周期 | Artifact Metadata / Content Reference | 原始 Dataset 样本所有权 |
@@ -881,7 +1146,7 @@ Dataset 状态：
 - `corrupt`：发现已写数据的 Header、长度、CRC、Manifest Hash 等结构性损坏。
 - `archived`：已完成或不完整的数据集被逻辑归档；归档不改变原始数据内容。
 
-允许的异常迁移：`pending -> incomplete`、`recording -> incomplete`、`finalizing -> incomplete|corrupt`；`complete|incomplete|corrupt -> archived`。终态不得回退为 recording。MVP-0 不支持从 incomplete 自动续录。
+允许的异常迁移：`pending -> incomplete`、`recording -> incomplete`、`finalizing -> incomplete|corrupt`；`complete|incomplete|corrupt -> archived`。启动恢复确认已完成 Dataset 的关键文件缺失或完整性校验失败时，允许 `complete -> corrupt`，记录诊断并禁止回放，保留文件与引用。终态不得回退为 recording。MVP-0 不支持从 incomplete 自动续录。
 
 写入与 Finalize：
 1. 创建 Dataset 数据库记录，初始状态为 `pending`，分配临时目录。
@@ -1040,7 +1305,7 @@ MVP-0 恢复规则：
 
 | Task 类型 | 恢复规则 |
 |---|---|
-| `analysis.statistics`、`analysis.fft` | 过期 lease 转 `retry_wait`，以新 attempt 幂等重试 |
+| `analysis.statistics`、`analysis.fft` 及 V1.12 登记的其他 `analysis.*` | 过期 lease 转 `retry_wait`，以新 attempt 幂等重试；`analysis.transform`/`analysis.workflow` 重试会生成新的派生 Dataset，旧的未引用派生 Dataset 保留为孤立数据 |
 | `artifact.create_report` | 先按幂等键检查 Artifact 是否已原子提交；已提交则任务成功，否则新 attempt 重试 |
 | Dataset 录制 | 不按分析任务重试；恢复时将 Dataset 标记 `incomplete` |
 | 未声明恢复策略的任务 | 标记 `failed`，错误码 `TASK_INTERRUPTED`，提示用户 |
@@ -1367,7 +1632,7 @@ MVP-0 最小端点：
 | Tasks | `GET /api/v1/tasks`、`GET /api/v1/tasks/{id}`、`POST /api/v1/tasks/{id}/cancel` | 任务查询和取消 |
 | Agent Runs | `POST /api/v1/agent/runs`、`GET /api/v1/agent/runs/{id}`、`POST /api/v1/agent/runs/{id}/cancel` | AI 编排、查询和取消 |
 | Tool Invocations | `GET /api/v1/agent/runs/{id}/tool-invocations`、`GET /api/v1/tool-invocations/{id}` | 工具调用审计与结果引用查询 |
-| Analysis Runs | `POST /api/v1/projects/{id}/analysis-runs`、`GET /api/v1/analysis-runs/{id}` | 创建统计/FFT 分析 Task，返回 202 |
+| Analysis Runs | `POST /api/v1/projects/{id}/analysis-runs`、`GET /api/v1/analysis-runs/{id}`、`POST /api/v1/projects/{id}/analysis-workflows`、`POST /api/v1/analysis-runs/{id}/rerun` | 创建分析/工作流 Task 或以冻结请求重跑，均需 Idempotency-Key，返回 202 + Location |
 | Event Tickets | `POST /api/v1/events/tickets` | 为已认证 Session 申请一次性 SSE Ticket |
 | Artifacts | `GET /api/v1/projects/{id}/artifacts`、`GET /api/v1/artifacts/{id}`、`GET /api/v1/artifacts/{id}/content` | 产物查询和内容下载 |
 | Events | `GET /api/v1/events/stream` | SSE 事件流 |
@@ -1383,7 +1648,7 @@ MVP-1 Hardware API 仅在 Hardware Read-only 准入通过后启用。创建 Hard
 
 导出必须使用 `POST`，不得通过 GET 产生持久化副作用。请求携带 Idempotency-Key，创建导出 Task 并返回 `202 Accepted` 与 `task_id`；Task 成功后创建新的 Export Artifact。`GET /api/v1/artifacts/{id}/content` 只负责下载已完成 Artifact，不创建或修改资源。
 
-MVP-0 正式实现前必须生成 OpenAPI 3.1 文档，并对全部端点执行 Schema 正反例、状态码、权限、分页、幂等、并发冲突和前后端类型一致性测试。
+API 模块在 Gate 2 验收前须生成所负责端点的 OpenAPI 3.1 定义，并执行适用的 Schema 正反例、状态码、权限、分页、幂等、并发冲突和前后端类型一致性测试；Gate 3 对全部 MVP-0 端点复核。
 
 Dataset 导出采用 CSV + sidecar JSON Manifest：
 - CSV 列顺序固定为 `sample_index,time_ns`，随后按 `layout_index` 为每个通道输出 `<channel_name>,<channel_name>__quality_code` 两列。
@@ -1699,7 +1964,7 @@ Application Use Case
 7. 需要产物时调用 Artifact Service；Artifact 完成后 Task 才可成功。
 8. Task Service 原子提交终态、Attempt 记录和 Outbox 事件。
 
-**MVP-0 Worker 类型：**`analysis.statistics`、`analysis.fft`、`artifact.create_report`、`dataset.export`。未登记类型一律拒绝，不允许模型动态创建 Worker 类型。
+**MVP-0 Worker 类型：**`analysis.statistics`、`analysis.fft`、`analysis.stft`、`analysis.compare`、`analysis.correlation`、`analysis.transient`、`analysis.transform`、`analysis.workflow`、`artifact.create_report`、`dataset.export`、`dataset.import`（V1.12-A0A5 登记 A2～A5 类型）。未登记类型一律拒绝，不允许模型动态创建 Worker 类型。
 
 ## 7.10 Artifact Service 与报告生成流程
 
@@ -1717,6 +1982,73 @@ Artifact Service 是派生产物的唯一创建入口。任何模块不得直接
 报告必须区分“测量结果”“算法计算结果”“AI 解释”和“用户备注”；AI 解释不得伪装为测量值。若分析结果缺失、Dataset incomplete 或来源 Hash 不匹配，默认拒绝生成正式分析报告，或明确标记为非正式诊断草稿。
 
 ## 7.11 Agent Orchestrator 执行细节
+
+## 7.11.1 Data Import & Normalization（A0 外部数据导入与标准化）
+
+Data Import 位于外部文件与 Dataset/Analysis 之间，是独立的导入应用能力。它负责解析、结构解释、校验和标准化，不负责分析算法。统一流程：文件探测 → 有限预览 → 用户确认映射 → 全量校验 → 标准化 → 原子提交。自动识别只提供候选建议，不能替代用户对关键语义的确认。
+
+### 7.11.1.0 A0 实施决议（已冻结）
+
+下列决议用于收敛实现，避免过度防御导致无法开工。A0 首刀范围批准见 §15.3（V1.11-A0-Gate）；**不改变 D01～D05，不修改 Binary Chunk v0 / quality code 枚举。**
+
+| # | 议题 | 决议 |
+|---|---|---|
+| 1 | Gate | A0 **单独**做范围批准，不绑进 TASK-001 Simulator 切片。 |
+| 2 | 首刀格式 | **A0 = CSV/TXT + XLSX**。MAT v4/v5/v7、NPY/NPZ 定为 **A0.1**，首刀不做。旧 XLS / HDF5 / TDMS / MDF / 厂商 Binary 更后。 |
+| 3 | Dataset 身份 | 导入成功后复用现有 `simulator.uniform.float32.v0` 存储布局；`source.type = "import"`，并写入 provenance（源 Hash、映射快照、Adapter 版本）。**不新开 Profile。** |
+| 4 | 数值落地 | 通道写入前转为 float32。可表示则转换并在 ImportReport 记精度警告；溢出或非有限 → 该样本 `DECODE_ERROR`（value=0.0f）；整列全失败则拒绝提交 Dataset。 |
+| 5 | 均匀容差 | 判定 Uniform：时间严格单调；`period = median(Δt)`；每个间隔满足 `abs(Δt - period) ≤ max(1 ns, 1e-6 × period)`。否则 Non-uniform，不得生成 complete Dataset。 |
+| 6 | Task/API | Probe/Preview/Map **同步**。Commit 走长任务 **`dataset.import`**（Idempotency-Key）；结果进 Task Center。 |
+| 7 | 单位 | 首刀白名单：`s/ms/us/ns`、`A/mA`、`V/mV`、`deg/rad`、`Hz/kHz`、无量纲/`1`。白名单外允许用户填比例+偏置；量纲冲突拒绝。只记录、不猜。 |
+| 8 | 缺失/异常 | 空单元格/`NaN` → `MISSING`；无法解析的文本 → `DECODE_ERROR`；`Inf` → `DECODE_ERROR`。禁止填 0 冒充有效。饱和仅当用户给出阈值时标记 `SATURATED`。 |
+| 9 | 时间默认 | 相对时间：`t0_ns=0`，`clock_domain=import_relative`。绝对时间无时区：提交前必须选时区，禁止默认 UTC。 |
+| 10 | ImportAsset | 不兼容数据可查看与导出 ImportReport；与 Project 同寿并纳入备份。重采样/对齐只能显式新 Task（属 A3），生成新 Derived Dataset。 |
+| 11 | 导出往返 | 必须能无歧义导入本产品导出的 CSV + sidecar。第三方文件仍走映射向导。 |
+| 12 | 明确不做 | 自动插值、滤波、去趋势、静默重采样、多文件乱合并、执行宏/公式/脚本。 |
+
+### 7.11.1.1 格式范围
+
+**A0 首刀（本决议）：**
+- CSV/TXT：编码、分隔符、引号/转义、注释行、十进制符号；必须兼容本产品导出 CSV+sidecar。
+- XLSX：多 Sheet、区域选择、多行表头、空行和合并单元格诊断；只读缓存值，不执行公式。
+
+**A0.1（紧随，不堵 A0 Gate 2）：** MAT v4/v5/v7（不含 v7.3）、NPY/NPZ。
+
+**更后 Adapter：**旧式 XLS、MAT v7.3/HDF5、TDMS、MDF/MF4、厂商专有 Binary。凭内容/签名识别，不凭扩展名宣称兼容。
+
+### 7.11.1.2 导入流程与映射
+
+1. **Source**：用户明确选择文件；记录文件名、大小、探测类型和 SHA-256。原始文件只读保留。
+2. **Probe**：Adapter 探测格式版本、编码/分隔符、Sheet、候选表头和数据区域。
+3. **Preview**：展示有限样本与候选映射；大文件不得整体载入内存。
+4. **Map**：用户确认数据区域、Sheet、表头、行列方向、时间列、通道列、名称、dtype、单位。
+5. **Validate**：分块校验全量数据（类型、时间轴、缺失、NaN/Inf、资源上限）。
+6. **Normalize**：仅执行已确认的列映射、转置、白名单/显式单位换算、float32 落地；不得插值/滤波/重采样/填缺。
+7. **Commit**：均匀且合规 → `dataset.import` Task → Dataset staging/finalize。否则保留 ImportAsset + ImportReport，不伪造 complete Dataset。
+
+列名缺失/重复时先给导入作用域临时显示名，确认后再生成稳定 `channel_id`。ImportProfile 可复用；结构不匹配必须重新预览，禁止盲套。
+
+### 7.11.1.3 时间轴与 Dataset Profile 边界
+
+时间只来自用户指定时间列、文件明确采样率/起始时间，或用户输入；不得按行数或列名猜采样率。
+
+- **Uniform**：满足 §7.11.1.0 容差 → 可写 complete Dataset（`period_ns` 取自 median Δt）。
+- **Non-uniform / Multi-rate / Invalid**：保留为 ImportAsset（`profile_incompatible` / `analysis_not_ready`），不得进要求均匀采样的分析。
+
+A0 不修改 Binary v0。后续重采样/对齐属 A3，必须生成新 Derived Dataset，不得覆盖原始导入结果。
+
+### 7.11.1.4 单位、类型、缺失值和安全
+
+- 保留原始列名、单位字符串、dtype；规范单位与换算按 §7.11.1.0。
+- 缺失/异常映射按 §7.11.1.0；非数值列只作元数据。
+- 路径限制在授权 Workspace；防 Zip Slip/压缩炸弹；限制大小、维度、解析时间与内存（具体阈值 Benchmark 后写入 NFR，实现先用保守默认并在配置中明示）。
+- 预览与正式导入共用同一解析语义。
+
+### 7.11.1.5 追溯与输出
+
+ImportJob 固定：源 SHA-256、Adapter 名/版本、映射快照、时间轴与通道映射、单位换算、异常计数、目标 Dataset ID/Manifest Hash 或失败原因。
+
+输出：ImportSource、ImportJob、ImportProfile、ImportReport；成功时另有 standard Dataset（`source.type=import` + provenance）。A1+ 只消费 complete 且 Profile 兼容的 Dataset，不直接读原文件或 ImportAsset。
 
 Agent Orchestrator 采用状态驱动编排，不把模型对话历史当作事务状态。
 
@@ -1736,74 +2068,301 @@ Agent Orchestrator 采用状态驱动编排，不把模型对话历史当作事�
 - 模型超时或 Provider 断连不应自动取消已经成功创建的 Task；Agent Run 状态可等待恢复或标记失败，但 Task 保持自身真实状态。
 - 同一 Agent Run 的 ToolInvocation 按 `step_id` + `tool_id` + 输入 Hash 建立幂等键，避免 Provider 重试造成重复副作用。
 
-## 7.12 MVP-0 Analysis Service 详细设计
+## 7.12 基础 Analysis Service 与 Analysis Workbench 详细设计
 
-Analysis Service 是纯计算领域服务，不连接 DataSource、不操作 UI、不直接写 Artifact。它接收已验证 Dataset 样本窗口和显式参数，返回可序列化的 AnalysisResult。
+基础分析按 A0→A1→A2→A3→A4→A5 依赖顺序交付。A0 将外部文件解析并标准化为符合既有 Dataset Profile 的 Dataset；A1 及后续分析只通过 Dataset Query Port 读取已完成 Dataset。Analysis Service 不直接解析用户文件、不连接 DataSource、不操作 UI、不直接写 Artifact。它读取已验证、有界的样本窗口，返回统一 AnalysisResult / DerivedSignal。浏览器只负责交互与绘制，不承担权威数值计算。
 
 ### 7.12.0 AnalysisRun 与 Task 的关系
 
-`AnalysisRun` 保存一次分析请求的不可变输入快照和结果引用；`Task` 负责调度执行。两者一对一关联于 MVP-0：
-- AnalysisRun 创建后绑定 Dataset Manifest Hash、通道、样本窗口、质量策略、算法参数和算法版本。
-- Task 可重试多次，但 AnalysisRun 的输入快照不变。
-- AnalysisRun 状态通过 Task 状态投影为 `queued / running / succeeded / failed / cancelled`；不得维护两套相互矛盾的执行状态。
-- AnalysisRun 完成后保存 `result_ref`；需要可视化时再由 Artifact Service 创建 spectrum/plot Artifact。
-- 用户修改任一输入参数必须创建新的 AnalysisRun 和 Task，不得覆盖旧结果。
+`AnalysisRun` 保存一次分析请求的不可变输入快照和结果引用；`Task` 负责调度执行。两者一对一关联：
+- AnalysisRun 创建后绑定 Dataset Manifest Hash、通道、样本窗口、时间基准、质量策略、算法参数、参数 Schema 版本和算法版本。
+- Task 可重试多次，但 AnalysisRun 的输入快照不变；每次 attempt 记录实际执行环境和依赖版本。
+- AnalysisRun 状态由 Task 状态投影为 `queued / running / succeeded / failed / cancelled`，不得维护两套相互矛盾的执行状态。
+- 用户修改任一影响结果的参数，必须创建新的 AnalysisRun 和 Task，不得覆盖旧结果。
+- AnalysisRun 完成后保存 result_ref；大数组使用有界序列引用或 Artifact，不放入普通 API 响应或 Agent 上下文。
 
-### 7.12.1 统一输入与输出
+### 7.12.1 统一 Signal、输入与结果模型
 
-输入至少包含：
-- `dataset_id`、`manifest_hash`、`channel_id[]`。
-- `from_sample_index`、`sample_count`。
-- `quality_policy`：明确纳入/排除的质量码。
-- `analysis_type`、参数 Schema 版本、算法版本。
-- `resource_limits` 和 `correlation_id`。
+**Signal Reference** 是数据引用，不是第二份原始数据。至少包含：
+- `signal_id`、`source_dataset_id`、`source_manifest_hash`、`channel_id`。
+- `from_sample_index`、`sample_count`、`time_base`、`sampling_rate` 或显式时间戳引用。
+- `unit`、`dtype`、质量策略和有效样本计数。
+- 若为派生信号，包含 `derived_signal_id`、操作定义版本及完整 source_refs。
 
-输出至少包含：
-- `analysis_result_id`、`analysis_type`、`algorithm_version`。
-- 输入 Dataset/Manifest Hash、通道和样本窗口。
-- `metrics[]`：名称、数值、单位、有效样本数、质量过滤计数。
-- `warnings[]`、`limitations[]`、`computed_at`。
-- 可选的 `series_ref` / `artifact_ref`；不把大数组直接放入 Agent 上下文。
+AnalysisRun 输入至少包含 Dataset/Manifest Hash、Signal Reference 列表、样本窗口、quality_policy、analysis_type、参数 Schema 版本、参数值、algorithm_version、resource_limits 和 correlation_id。
 
-### 7.12.2 统计分析 v1
+**DerivedSignal** 记录输入 Signal 引用、操作名称/版本、参数、时间轴处理、单位传播规则、输出数据类型、输出样本范围和内容 Hash。原始 Dataset 永远不可被分析操作覆盖；派生结果必须作为新资产或有界临时结果保存。
 
-MVP-0 最小统计指标：
-- 有效样本数 `N_valid`、排除样本数及各质量码计数。
-- Mean、Min、Max、Peak-to-Peak、RMS、标准差（明确总体/样本定义）。
-- 计算前检查单位、非有限值、有效样本数和时间窗口。
-- MVP-0 标准差采用总体标准差（分母 N）；RMS 定义为 `sqrt(sum(x_i^2)/N)`；Peak-to-Peak 为 `max-min`。
-- `N_valid = 0` 时返回 `ANALYSIS_NO_VALID_SAMPLES`；不得返回 0 作为伪结果。
-- 所有指标记录单位；单位未知时保留 `unit=null`，不得推断。
+**AnalysisResult** 是一次分析计算的统一输出对象；前端以“一个结果、多个关联视图”消费，而不是按工具拆独立结果页。至少包含：
+- `analysis_result_id`、`analysis_run_id`、`analysis_type`、`algorithm_version`、`implementation_version`、参数 Schema 版本与冻结参数。
+- 输入 Dataset/Manifest Hash、Signal/Channel、样本窗口、时间范围和质量策略。
+- `metrics[]`：名称、数值、单位、有效样本数、排除样本数和定义标识。
+- `tables[]`：峰值、谐波、特征或比较表（可为空）。
+- `series_ref[]` / `charts[]` / `artifact_ref[]`：有界序列、ChartSpec 或 Artifact 引用。
+- `derived_signal_refs[]`：若该次运行创建了派生信号，记录其稳定引用（可为空）。
+- `presentation_hint`：工具默认展示模式及兼容覆写；不强制覆盖用户 View。
+- `warnings[]`、`limitations[]`、`computed_at`、依赖库版本、执行环境摘要与 provenance。
 
-### 7.12.3 FFT 分析 v1
+选中某条 AnalysisResult 时，中央图形、底部指标/特征表、右侧参数与来源信息必须同步切换到该结果；禁止出现“图是本次、指标是上次”的状态撕裂。
 
-FFT 的窗函数、NFFT、重叠率、单/双边谱、幅值归一化和频率分辨率按 §10.3 保存。额外约束：
-- 输入必须为统一采样率的连续窗口；MVP-0 不支持异步/多速率 FFT。
-- 缺失、饱和或时钟不确定样本的处理必须由 `quality_policy` 明确；默认不跨越缺失区间拼接。
-- 频率轴由实际采样率与 NFFT 计算；不得用 UI 显示采样率代替 Dataset 元数据。
-- FFT 结果必须保存有效样本数、被排除样本数、窗函数增益/等效噪声带宽（若用于幅值/PSD解释）和算法库版本。
-- 不满足最小长度、NFFT 或资源限制时返回明确错误，不静默缩短窗口。
+### 7.12.2 时域统计与测量
 
-### 7.12.4 可复现性
+基础指标至少包括：
+- 样本信息：总样本数、有效样本数、排除样本数及各质量码计数。
+- 位置/幅值：Mean、Median、Min、Max、Peak、Peak-to-Peak、RMS。
+- 离散程度：总体/样本 Variance、总体/样本 Standard Deviation。
+- 分布特征：Skewness、Kurtosis（明确 Pearson 或 excess 定义及偏差修正）。
+- 信号质量：SNR、Noise RMS、Crest Factor；仅在输入和噪声定义充分时提供。
+- 瞬态测量：Rise Time、Fall Time、Overshoot、Settling Time、Peak Time；阈值、参考值、稳态区间和容差带必须作为参数显式输入。
 
-同一 Dataset Hash、通道、样本窗口、质量策略、参数和算法版本必须产生可比较结果。浮点计算允许的数值容差由每个算法测试向量定义；不得用“结果大致相同”作为验收标准。
+冻结的基础定义：
+- Mean = `sum(x_i) / N`。
+- RMS = `sqrt(sum(x_i^2) / N)`。
+- Peak-to-Peak = `max(x_i) - min(x_i)`。
+- 总体方差分母为 N；样本方差分母为 N-1，API 参数必须明确选择，不允许含糊的默认值。
+- 无有效样本返回 `ANALYSIS_NO_VALID_SAMPLES`；N 不满足算法最小要求时返回明确错误，不以 0、NaN 或空数组伪装成功。
+- 所有结果携带单位；未知单位保持 null，不得根据变量名推断。
 
----
+### 7.12.3 频谱分析
 
-## 8.9 Analysis Service 输入边界与验收数据
+频谱工具集包括：
+- FFT：复数双边谱、单边谱、幅值谱、功率谱和相位谱。
+- PSD / ASD：Periodogram、Welch PSD、ASD。
+- 预处理：去均值、常数/线性去趋势、窗函数。
+- 窗函数：Rectangular、Hann、Hamming、Blackman、Flat Top；其他窗函数按验证结果扩展。
+- 谱处理：分段、重叠、线性功率平均；幅值平均不得冒充功率平均。
+- 峰值：峰值频率、幅值、峰宽和显著度；峰值检测参数必须记录。
+- 谐波与频带：基频/谐波幅值、THD、指定频带积分和频带 RMS。
+- 时频：STFT / Spectrogram，记录窗长、Hop Size、窗函数和幅值/功率标度。
+
+输入必须为明确的统一采样率连续窗口。MVP-0 不支持异步/多速率 FFT；不得用显示帧或降采样数据作为正式分析输入。缺失、饱和、时钟不确定样本按 quality_policy 处理，默认不跨越缺失区间拼接。频率轴只能由 Dataset 时间基准和实际采样率计算。
+
+FFT、PSD、ASD 是不同物理量，必须分别定义单位与归一化。单边谱的 DC、Nyquist 和内部频点倍增规则必须明确；幅值谱记录窗函数 coherent gain，PSD 记录采样率、窗函数能量归一化及等效噪声带宽。NFFT 不足、输入过短或资源超限时返回明确错误，不得静默补零/截断改变分析语义；若用户显式选择 zero-padding，必须记录其仅加密频率采样网格、不提高真实分辨率。
+
+### 7.12.4 数学运算与信号处理
+
+支持的基础操作：
+- 逐点运算：加、减、乘、除、绝对值、平方、开方、比例和偏置。
+- 微积分：一阶/二阶微分、定积分和累积积分。
+- 预处理：去均值、常数/线性去趋势、归一化。
+- 滤波：FIR / IIR 低通、高通、带通、带阻/Notch；记录滤波器族、阶数、截止频率、系数、初始状态和执行方向。
+- 重采样：插值、降采样、升采样；降采样必须先执行满足要求的抗混叠滤波。
+- 时间处理：时间偏移、延迟和显式时间对齐。
+
+必须定义并测试：
+- 微分方法、端点处理和不等时间步长行为；微分对高频噪声的放大必须通过警告或预处理参数体现。
+- 积分方法、初始条件、积分常数和缺失区间处理；不允许跨缺失区间静默累积。
+- 实时因果滤波与离线零相位滤波是不同操作；零相位滤波不得用于声称实时行为。
+- IIR 初始状态、FIR 边界填充、滤波延迟/相位影响必须可追溯。
+- 除法零值、开方负值、溢出和非有限输出采用明确错误或质量标记策略。
+- 单位按运算传播；例如角度对秒微分得到角速度单位，两个不兼容单位不得直接相加。
+- 两信号逐点运算前必须具有兼容时间轴；重采样/对齐策略显式记录，不自动猜测。
+
+#### 7.12.4.1 派生信号持久化（V1.12-A0A5 实现，待评审确认）
+
+每次信号处理（`analysis.transform`）的结果写为一个新的完整 Dataset，复用 `simulator.uniform.float32.v0` 存储布局，`source.type = "derived"`，并在 Manifest `source.derivation` 中记录：`derived_signal_id`、`operation` 与 `operation_version`、白名单参数、`source_refs`（源 Dataset ID、Manifest Hash、通道、起始样本与样本数，1～2 个）、`unit_rule`、`time_axis`（t0、周期与变换规则）、`details`（滤波器族/系数/方向/初始状态/群延迟等）及 `warnings`。源 Dataset 永不修改；A1/A2/对比/回放直接消费派生 Dataset，无需新的读取路径。`contracts/dataset-minimal.schema.json` 以 `allOf` 约束 `import` 必带 `provenance`、`derived` 必带 `derivation`。
+
+约定：
+- 逐点运算按 quality 传播；除零、负数开方、float32 溢出标记为 DECODE_ERROR（值 0.0）并给出警告；不兼容单位相加/相减返回 `ANALYSIS_UNIT_MISMATCH`。
+- 微分（中心差分，端点二阶单侧）、积分（梯形）、去趋势、归一化、滤波、重采样要求窗口内样本全部有效，否则 `ANALYSIS_NONCONTIGUOUS`，不跨缺失区间。
+- 滤波：FIR 为 Hamming 窗 sinc（奇数阶，≤255 taps，线性相位，群延迟 (N-1)/2 样本）；IIR 低/高通为 Butterworth（2/4/6/8 阶，双线性预畸变二阶节），带通/带阻/Notch 为 RBJ 二阶节；`direction=zero_phase` 为前后向滤波 + 奇对称延拓，明确标注非因果。
+- 降采样先执行零相位 FIR 抗混叠（截止 0.8·Nyquist/factor）；升采样为线性插值，输出上限 131072 样本。
+- 互相关滞后约定：正滞后表示第二信号滞后于第一信号；`coefficient` 归一化为有偏估计 / (σx·σy)。
+
+### 7.12.5 相关性与数据对比
+
+支持自相关、互相关、协方差、信号差值、误差序列、同一 Dataset 多通道比较及不同 Dataset 对比。比较结果必须记录：
+- 输入 Dataset/Manifest Hash、通道和各自样本窗口。
+- 时间对齐方法、插值/重采样方法、共同有效区间和质量策略。
+- 相关系数定义、归一化方式、滞后范围和滞后符号约定。
+- 差值/误差的单位、参考信号和计算方向。
+
+时间轴不一致时禁止直接逐点运算；不能证明同步关系时必须显示对齐限制，不得将相关性解释为因果关系。
+
+实现约定（V1.12-A0A5）：对比与双信号运算支持两种显式对齐——`offset`（按各自选定窗口的相对样本序号配对）与 `time`（同一时钟域下按绝对时间求共同区间；要求采样周期相同且 t0 差为周期整数倍，否则 `ANALYSIS_ALIGNMENT_UNSUPPORTED`，不隐式重采样）。误差定义为 `comparison - reference`，输出平均误差、RMSE、最大绝对误差及配对数；单位不同时不计算误差指标并给出警告。
+
+### 7.12.6 Analysis Workbench 与可视化边界
+
+Analysis Workbench 作为独立 Feature，复用 Workspace Manager、Panel Contract、Analysis API、Dataset Query API 和 Artifact Viewer，不另建平行工作区框架。
+
+**产品确认（V1.14）：**分析页面不能继续按固定「左侧数据、中央单一波形、右侧参数、下方结果」做永久性交互骨架。随着工具数量增加，固定五区与顶部平铺按钮会迅速拥挤，并迫使每个新算法同时改命令条、条件表单、绘图槽位和结果区。目标是：**布局骨架统一，内容随分析任务动态变化；工具、图形、计算结果和派生数据相互关联但独立管理。**
+
+现有五区命令条实现视为过渡脚手架，保留其已验证的 A0～A5 能力与测试；后续统一工作台重构以本节与 §3.12 为准，而不是继续逐个按钮打补丁。
+
+#### 7.12.6.1 六个基础机制（优先于继续堆工具）
+
+在继续大规模增加分析小工具之前，先冻结并实现以下机制：
+
+| # | 机制 | 职责 |
+|---|---|---|
+| 1 | Tool Registry | 统一工具身份、分类、输入/输出类型、参数 Schema、默认展示策略 |
+| 2 | Parameter Schema | Schema 驱动动态表单与前后端校验 |
+| 3 | AnalysisResult | 一次运行的统一输出：指标、序列/图表、特征表、派生引用、警告、provenance |
+| 4 | Chart Workspace | 多分析页签 + 页签内多图形面板；布局模板与联动 |
+| 5 | Result Inspector | 与当前 AnalysisResult 绑定的通用指标/表格/警告面板 |
+| 6 | Data Resource Tree | 原始 Dataset、DerivedSignal、AnalysisResult、工作流与导出的资源导航 |
+
+原则：以后新增第 N 个工具，主要增加算法实现、参数定义和注册信息，而不是重构工作台。UI 与 AI 共用同一 Tool/Application Contract。
+
+#### 7.12.6.2 推荐布局骨架
+
+| 区域 | 内容 | 约束 |
+|---|---|---|
+| 顶部 | 工具库入口、常用工具、运行/停止、保存/导出 | 不把全部工具永久平铺 |
+| 左侧 | 数据资源树：原始数据 / 派生信号 / 分析结果 / 工作流 / 报告导出 | 可折叠；支持搜索过滤 |
+| 中央 | Chart Workspace：多页签；页签内单图、上下、左右或四宫格等多图布局 | 每张图独立管理数据引用与 View |
+| 右侧 | Context Inspector：随选中对象动态切换 | 同一时刻只展示当前需要的信息 |
+| 底部 | Result Inspector：指标、特征表、消息/警告；可折叠 | 必须绑定当前 AnalysisResult |
+
+所有面板可独立调整与折叠。中央区域不是固定的一个波形显示器，而是可容纳多个图形面板的分析画布。
+
+#### 7.12.6.3 工具库入口
+
+不建议把所有工具平铺在顶部。工具入口采用三类共用同一 Tool Registry 的方式：
+
+1. 分类菜单：时域分析、频域分析、信号处理、数学运算、数据比较等。
+2. 可搜索工具库：按名称、别名、输出类型检索。
+3. 常用工具收藏：用户或默认配置的快捷入口。
+
+每个工具注册至少包含：稳定 `tool_id`、分类、显示名、输入类型、参数 Schema、输出类型集合、默认 `presentation`（展示模式、是否创建 DerivedSignal、是否打开结果面板）。示例（契约示意，非已实现 JSON 文件）：
+
+```json
+{
+  "id": "analysis.fft",
+  "category": "spectral",
+  "name": "FFT 频谱分析",
+  "input": "uniform_time_signal",
+  "parameters_schema": "fft_parameters",
+  "outputs": ["frequency_series", "scalar_metrics", "feature_table"],
+  "presentation": {
+    "default_layout": "focus",
+    "chart_type": "spectrum",
+    "metrics_panel": true,
+    "create_derived_signal": false
+  }
+}
+```
+
+#### 7.12.6.4 五种图形展示模式
+
+工具输出的图形放置方式不得使用单一固定规则；按物理含义、坐标域、单位和分析目的选择。每个工具有默认策略，用户可在数据类型兼容的前提下选择叠加、新建图形、新建分析页签或仅计算结果。
+
+| 模式 | 含义 | 适用 | 示例 |
+|---|---|---|---|
+| Overlay | 原图叠加同坐标域、同物理量系列 | 相同单位与坐标域比较 | 滤波前后、指令 vs 实际、多通道同单位 |
+| Stack | 上下分图，共享时间轴与光标 | 同时间域但不同物理量，或需清晰对比处理前后 | 微分、积分、误差、滤波前后 |
+| Focus | 结果成为主图，原图缩小为预览 | 结果与输入属于不同坐标域 | FFT、PSD、STFT、直方图、相关函数 |
+| Grid | 多图组合同时观察 | 一个工具产生多个相关图形 | 幅频+相频、多轴频谱、多滤波效果 |
+| Metrics | 不产生新图，保留当前图，只更新结果面板 | 纯标量/表格计算 | Mean、RMS、Std、Peak-Peak、偏度、峭度 |
+
+兼容性规则：不同坐标域不得默认 Overlay；不同物理单位叠加必须使用独立 Y 轴或改用 Stack/Grid；频域/时频结果不得伪装成时域 Dataset 通道。
+
+#### 7.12.6.5 图形 + 指标的统一结果绑定
+
+多数工具同时产生图形与计算指标（例如 FFT 的频谱曲线 + 主峰频率/幅值/THD/分辨率/噪声底 + 谐波表）。采用 **一个 AnalysisResult，多个关联视图**：
+
+- 中央画布渲染 `charts[]` / `series_ref[]`；
+- 底部 Result Inspector 渲染 `metrics[]`、`tables[]`、`warnings[]`；
+- 右侧 Inspector 显示该结果的冻结参数与 provenance；
+- 资源树中的分析记录条目打开同一 `analysis_result_id`。
+
+点击某次分析记录时，图形、指标、参数、来源同步切换。禁止跨结果拼凑视图状态。
+
+#### 7.12.6.6 动态参数与 Context Inspector
+
+右侧检查器由当前工具的 Parameter Schema 动态生成，而不是在同一 HTML 中堆叠全部工具表单再靠显示/隐藏分支维护。典型结构：
+
+- 公共输入：分析信号、采样频率、分析范围/窗口；
+- 算法参数：随 Schema 变化的字段与条件参数组；
+- 高级参数：默认折叠；
+- 输出方式：自动默认展示策略，允许兼容范围内的用户覆写。
+
+前端校验只做即时反馈；后端完整校验仍为权威。修改影响计算结果的参数必须创建新的 AnalysisRun/Task。
+
+#### 7.12.6.7 四类对象与保存 / 展示解耦
+
+不得把所有输出都叫作 Dataset。工作台明确区分：
+
+| 对象 | 含义 | 持久化 | 典型来源 |
+|---|---|---|---|
+| Dataset | 原始录制或外部导入的时域数据 | 持久；不可覆盖 | 录制、A0 导入 |
+| DerivedSignal | 滤波、微分、积分、重采样、数学运算等产生的新信号 | 持久为派生资产（当前实现可为 `source.type=derived` 的 Dataset，语义上仍是 DerivedSignal） | `analysis.transform` 等 |
+| AnalysisResult | 统计指标、频谱、相关、时频矩阵、特征表等分析结果 | 持久；与 AnalysisRun 绑定 | FFT/PSD/STFT/统计/相关等 |
+| View | 曲线叠加、颜色、缩放、布局、光标等显示状态 | 本地/工作区布局；不冒充领域结果 | 用户交互 |
+
+默认保存策略：
+
+| 操作 | 生成 DerivedSignal | 保存 AnalysisResult | 默认展示 |
+|---|---|---|---|
+| RMS / 基础统计 | 否 | 是 | Metrics |
+| FFT / PSD / STFT | 否（频域/时频结果不是默认时域 Dataset） | 是 | Focus |
+| 低通滤波 / 微分 / 积分 / 重采样 / 两信号运算 | 是 | 是 | Stack 或 Overlay（按单位兼容性） |
+| 信号叠加显示 / 图形缩放 / 显隐曲线 | 否 | 否 | 仅改 View |
+
+解耦规则：
+- 保存了的数据不必立即显示在画布上；
+- 关闭图形 ≠ 删除数据；隐藏曲线 ≠ 删除分析结果；
+- 正式运行默认保存；临时预览可不落持久结果；
+- 删除 DerivedSignal 前必须检查是否存在依赖它的 AnalysisResult / 工作流节点；
+- 连续执行多次分析时，默认更新或追加结果记录，而不是自动堆满中央画布。
+
+资源树建议组织：原始数据 → 派生信号 → 分析结果 → 分析工作流 → 报告与导出。
+
+#### 7.12.6.8 Chart Workspace
+
+中央画布支持多个分析页签；每个页签内部可有多个图形面板。MVP-0 布局模板：
+
+- 单图；
+- 上下分图；
+- 左右分图；
+- 四宫格。
+
+每张图独立管理：数据/结果引用、坐标轴、缩放、光标和显示状态。同一时间域图形可联动游标与缩放；频域图通过 `source_ref` 关联对应时域分析窗口。图形面板支持最大化、关闭、复制、拖动排序、导出图片、添加或移除曲线。精确游标读数必须读取原始/派生样本或权威结果接口，不得把显示降采样点当测量真值。Renderer 只负责绘制，不执行权威数值计算。
+
+#### 7.12.6.9 与当前实现的过渡关系
+
+| 项目 | 当前过渡实现 | 目标设计（本节） |
+|---|---|---|
+| 工具入口 | 固定命令条按钮 / 下拉 | 分类工具库 + 搜索 + 收藏 |
+| 参数面板 | 手工条件表单 | Schema 驱动动态 Inspector |
+| 图形布局 | 预定义槽位（时域/对比等） | 动态多图工作区 + 五种展示模式 |
+| 分析结果 | 按工具分支渲染 | 统一 AnalysisResult 多视图绑定 |
+| 派生数据 | 主要以派生 Dataset 落盘 | DerivedSignal 语义 + 来源管理（存储可继续复用 Dataset Profile） |
+| 多次分析 | 切换“当前结果” | 多页签 / 多图 / 独立历史记录 |
+| 扩展方式 | 改多个前端模块 | 以 Tool Registry 为主要扩展入口 |
+
+交互底线仍保持：
+- 同一时间基准的时域图共享游标和缩放；
+- 不同物理单位使用独立 Y 轴或分图；
+- 修改计算参数必须创建新的 AnalysisRun；
+- 工作区布局可保存/恢复；左右与底部可折叠，中央绘图区优先获得空间；
+- 高频显示使用有界缓存与 Worker/批量消息，不进入普通 UI Store。
+
+### 7.12.7 Analysis Workflow 与结果管理
+
+基础工作流为：Dataset/Channel 选择 → 预处理 → 数学/信号处理 → 统计/频谱/相关性分析 → 图表与结果 → 保存/导出。工作流步骤使用白名单操作及版本化参数，不执行任意 Python、JavaScript 或 Shell 代码。
+
+每个节点记录输入引用、参数、算法版本、输出引用和警告。相同输入快照与相同版本应可重复执行；用户修改步骤必须生成新结果，不覆盖历史结果。工作流编排采用简单有向无环步骤序列，暂不引入通用可视化编程语言、任意插件执行环境或分布式计算。
+
+实现约定（V1.12-A0A5）：`analysis.workflow` Task 接收 1～8 个白名单 `transform` 步骤加一个终端分析（非 transform）；全部参数在入队前校验。每步生成派生 Dataset，节点记录输入/输出引用、参数和版本；Artifact `source_refs` 包含原始输入与全部派生 Dataset。`POST /api/v1/analysis-runs/{id}/rerun`（需 Idempotency-Key）以原冻结请求创建新的 AnalysisRun/Task，历史结果不变。
+
+### 7.12.8 可复现性与数值约定
+
+同一 Dataset Hash、通道、样本窗口、质量策略、参数、算法版本和依赖版本必须产生可比较结果。每个算法定义绝对/相对误差、频率/相位容差或序列误差度量；不同算法不得套用单一容差。浮点结果不要求跨硬件逐位一致，但必须满足固定容差。所有随机算法（若未来引入）必须记录种子。
+
+## 8.9 Data Import 输入边界与验收数据
+
+A0 固定测试样本覆盖 CSV/TXT 的不同编码、分隔符、十进制符号、前置说明、多行表头、无表头、空行和转义；XLSX 多 Sheet、合并单元格及公式缓存值缺失；MAT 支持版本的多变量/独立时间向量；NPY/NPZ 多键、多维数组和 dtype。还需覆盖行列转置、任意时间列、重复/倒序/缺失时间戳、非均匀/多速率、缺失值、NaN/Inf、混合类型、重复列名、未知/不兼容单位及人工映射覆盖自动建议。
+
+安全测试覆盖 ZIP 路径穿越、压缩炸弹限制、异常数组维度、超大文件、解析超时及宏/公式/脚本不执行。必须验证相同源 Hash + 映射快照 + Adapter 版本得到可比较结果；失败不产生伪 complete Dataset；不兼容数据保留为 Import Asset 并阻止进入不支持的分析算法；原文件和原 Dataset 不被覆盖。
+
+## 8.10 Analysis Service 输入边界与验收数据
 
 Analysis Service 通过 Dataset Query Port 获取有界窗口，不允许直接访问 Dataset 文件路径、SQLite 表或 Data Engine 内部缓冲。
 
-**MVP-0 固定测试向量：**
-- 常量序列：验证 Mean、Min/Max、RMS、标准差为预期值。
-- 对称序列：验证 Peak-to-Peak 与总体标准差。
-- 已知幅值/频率正弦：验证 FFT 主峰频率和幅值容差。
-- 双频信号：验证两个峰值可分辨。
-- 含 MISSING / SATURATED / CLOCK_UNCERTAIN 的序列：验证 quality_policy 和有效样本计数。
-- 全部样本无效：必须返回 `ANALYSIS_NO_VALID_SAMPLES`。
-- 非有限值和非法时间基准：必须拒绝，不得输出可信分析结果。
+固定测试向量包括常量、对称、脉冲、阶跃、斜坡、单/双频正弦、非整周期正弦、白噪声、已知方差噪声、趋势叠加信号、解析导数/积分信号、已知滤波响应和延迟信号对。必须覆盖 FFT/PSD/ASD、窗函数增益、频带积分、微积分、滤波、相关性、重采样、时间对齐和质量策略。
 
-每个测试向量必须在测试代码中固定输入数据、单位、采样率、参数、预期指标和容差，并记录算法版本。测试数据不得仅以截图或人工观察作为证据。
+边界测试覆盖空窗口、样本不足、NaN/Inf、质量全无效、缺失区间、非均匀时间轴、零除数、负数开方、数值溢出和资源超限。每个向量固定输入、单位、采样率、参数、参考结果、容差及算法版本。解析解优先；SciPy 固定版本为首选交叉参考，MATLAB 用于关键算法抽样复核。截图和人工观察不能代替数值证据。
 
 ## 7.13 Chat 与 Workspace 联动契约
 
@@ -2131,7 +2690,7 @@ Monitor View 配置与原始 Dataset 分离，至少包括：
 - 测试 Dataset Manifest Hash、测试代码 Commit 和报告位置。
 
 ---
-## 8.10 Monitor UI 与 Visualization Runtime
+## 8.11 Monitor UI 与 Visualization Runtime
 
 Monitor UI 只消费经过 Data Engine 生成的 DisplayFrame 或 Dataset 有界样本窗口。它不直接订阅 Adapter 内部对象，不直接读取 Dataset 文件，也不向 DataSource 回写数据。
 
@@ -2210,7 +2769,7 @@ ValidatedSampleBatch
 - 每个 Panel 关闭时释放 Renderer、Worker、Buffer 和事件订阅；由后端管理的 Stream/Recording 生命周期保持不变。
 - 绘制帧目标沿用 §10.1 的 30 FPS 基线；60 FPS 仅作为常规交互争取目标，必须在固定硬件和数据负载下测量。
 
-## 8.11 Dataset Replay UI
+## 8.12 Dataset Replay UI
 
 Replay UI 与 Live Monitor 共用相同的绘图和通道显示组件，但必须显式标识数据来源为 Dataset Replay。
 
@@ -2310,6 +2869,9 @@ Twin Revision 不可变；正式校准或结构变更产生新 Revision。每个
 | PRD-NFR-012 | Monitor 交互延迟 | 常规游标/缩放交互 P95 ≤ 100 ms 候选目标 | 固定通道数、显示点数和目标机器 | VALIDATE |
 | PRD-NFR-013 | UI 资源释放 | 面板关闭/切换后订阅和显示缓存可释放，无持续增长 | 多面板反复开关长稳测试 | PROPOSED |
 | PRD-NFR-014 | UI 状态一致性 | 任务、录制、连接状态与后端权威状态最终一致 | SSE 丢失、断线重连和刷新场景 | PROPOSED |
+| PRD-NFR-015 | 分析数值正确性 | 每个已交付算法均有解析/参考向量、边界测试和独立容差；未通过不得发布该算法 | 固定输入、参数、参考版本和测试环境 | PROPOSED |
+| PRD-NFR-016 | 分析可复现性 | 同一数据快照、参数和算法/依赖版本产生容差内一致结果 | 固定 Dataset Hash、算法版本和执行环境 | PROPOSED |
+| PRD-NFR-017 | 分析资源控制 | 大窗口分析采用有界读取/分块计算；超出资源限制时明确拒绝或取消 | 固定数据规模、并发数和目标机器 | PROPOSED |
 
 ## 10.2 性能测试环境与 MVP-0 Benchmark Profile
 
@@ -2361,23 +2923,42 @@ MVP-0 固定基准负载：
 
 20 kHz/轴属于 Pocket4 控制系统目标，不等于浏览器显示刷新率或默认网络推送频率。MVP-0 模拟器负载通过上述基准测试验证，之后再扩展到目标设备负载。
 
-## 10.3 FFT 验收规范
+## 10.3 Analysis Algorithm Validation（算法准确性验收）
 
-每个 FFT Artifact 必须保存：
-- Dataset ID 和 Hash。
-- Channel ID。
-- 时间区间。
-- 采样率/时间基准。
-- 去直流/去趋势设置。
-- Window Function。
-- NFFT。
-- Overlap。
-- 单边/双边谱。
-- 幅值归一化方式。
-- 频率分辨率。
-- 算法/库版本。
+本节适用于 §7.12 已实现的全部算法。算法只有在数学定义、固定测试向量、数值容差、边界行为和执行证据齐备后，才可标记为模块验收通过。未实现的算法不要求提前提供虚假通过记录。
 
-参考实现可使用经验证的数值库或独立脚本，但必须固定版本和测试向量。测试包括正弦单频、双频、直流、白噪声、非整周期截断和边界长度。
+**验证层级：**
+1. 解析验证：优先使用可手算/解析求解的输入，确认公式、单位和边界定义。
+2. 独立参考验证：与固定版本 SciPy 对照；关键算法可使用 MATLAB 做独立抽样复核。必须说明两边参数与约定一致，不能只比较默认输出。
+3. 边界验证：空输入、长度不足、NaN/Inf、质量码、缺失区间、非均匀时间轴、溢出和资源限制。
+4. 工程数据验证：选取带有采样率、单位、质量信息和来源记录的真实数据，确认结果解释合理；工程数据验证不能替代解析向量。
+
+**容差规则：**
+- 每个 Test ID 单独定义绝对误差、相对误差、频率误差、相位误差或序列范数；不得使用统一百分比覆盖所有算法。
+- 对接近零的结果优先使用绝对误差；量级跨度大的结果使用绝对+相对混合容差。
+- FFT 频率容差须结合采样率、NFFT 和真实频率位置定义；零填充不视为提高真实分辨率。
+- PSD/ASD 验收必须比较正确的物理单位和归一化，不能只比较曲线形状。
+- 浮点结果不要求不同 CPU 逐位一致，但必须落入算法规定容差；依赖库版本必须锁定并记录。
+
+**每项算法测试必须记录：**算法名称/版本、输入 Dataset Hash 或固定向量 ID、通道与单位、样本窗口、质量策略、参数、参考实现及版本、预期结果、容差、实测结果、执行环境和测试报告位置。
+
+**分阶段算法验收：**
+
+| 阶段 | 覆盖算法 | 最低验收要求 |
+|---|---|---|
+| A0 | 外部导入与标准化（CSV/TXT/XLSX） | 映射向导、均匀判定、ImportAsset 隔离、来源追溯、安全上限、自家 CSV 往返通过；决议见 §7.11.1.0。**实现状态（V1.12-A0A5）**：Adapter、ImportService、`dataset.import`/`dataset.export` Task、HTTP 端点与中文导入向导；时间戳按精确十进制解析。证据：`tests/test_a0_import.py`（SB-M0-IMP-001～008、CSV 往返、XLSX 提交）、`tests/web/analysis.test.mjs`。 |
+| A0.1 | MAT v4/v5/v7、NPY/NPZ Adapter | 版本矩阵与样本兼容通过；不阻塞 A0/A1 |
+| A1 | Signal Reference、质量过滤、时域统计、基础测量 | 解析向量、单位、有效样本和异常输入通过。**实现状态（V1.10-A1）**：`StoreDatasetQuery` / Signal Reference；`quality_policy.include_codes`；Mean/Median/Min/Max/Peak/P2P/RMS；总体与样本 Variance/Std；偏度 g1 与 excess kurtosis g2；`metric_entries` + Artifact。证据：`tests/test_a1_statistics.py`、`tests/test_analysis_workbench.py`、`tests/test_analysis_task.py`（SB-M0-ANL-002/004/017、API-010）。V1.12 补充：Crest Factor、阶跃/瞬态测量（上升/下降时间、超调、峰值时间、调节时间，`tests/test_a3_processing.py::StepMetrics`、`tests/test_a5_workflow.py::test_transient_tool`）；常量序列偏度/峰度改为未定义（0/0 不以 0 伪装）。SciPy 交叉对照保留为后续依赖锁定项。 |
+| A2 | FFT、幅值/相位谱、Periodogram、Welch PSD/ASD、窗函数、峰值与频带 | 单/双频、噪声、窗函数增益、PSD 标度和边界容差通过。**实现状态（V1.12-A0A5）**：`spectral_analysis.py`（a2-spectral/1）——5 种周期余弦和窗、coherent gain/ENBW、Periodogram/Welch 线性功率平均、PSD/ASD/相位、显式零填充与真实分辨率、峰值（显著度/半高宽）、谐波/THD、频带功率/RMS、SNR/SINAD/噪声 RMS、STFT（帧×频点上限）。证据：`tests/test_a2_spectral.py`、`tests/test_analysis_workbench.py`、`tests/test_a5_workflow.py::SpectralAdditions`（SB-M0-ANL-003/005/006/007/008）。 |
+| A3 | 微积分、基础数学运算、FIR/IIR/Notch、去均值/趋势、重采样、相关性和时间对齐 | 解析信号、滤波参考响应、单位传播和对齐规则通过。**实现状态（V1.12-A0A5）**：`signal_processing.py`、`transforms.py`（a3-processing/1），派生 Dataset 见 §7.12.4.1。证据：`tests/test_a3_processing.py`（SB-M0-ANL-009/010/011/012/013 及派生 Manifest Schema 校验）。 |
+| A4 | Analysis Workbench、联动图表、游标、参数和结果表 | UI/E2E 交互正确；计算结果仍由后端提供。**实现状态（V1.14 Strangler）**：`/workbench/` React 主路径已落地工具库（分类/搜索/收藏/最近）、五种展示模式路由、Schema 驱动 Context Inspector（含高级折叠与即时校验）、多页签 Chart Workspace、图表面板最大化/复制/关闭/布局模板/拖动与上移下移排序、View 撤销/重做；经典 `/analysis` 保留为维护对照页并加迁移提示。证据见 `tests/web/workbench.test.mjs`、`tests/web/analysis.test.mjs`、`tests/web/monitor.test.mjs`（SB-M0-ANL-016）。**仍开放**：Gate 2 正式验收与经典页最终硬删除。 |
+| A5 | 多 Dataset 比较、工作流、历史结果与 Artifact | 输入来源、算法参数、结果版本可追溯且可重复执行。**实现状态（V1.12-A0A5）**：`offset`/`time` 对齐、误差指标与可选互相关；`analysis.workflow` Task；重跑端点；Artifact 追溯原始与派生 Dataset。证据：`tests/test_a5_workflow.py`（SB-M0-ANL-001/012/014/015/017 及 HTTP 工作流/重跑）。 |
+
+A0～A5 是基础分析相关能力的分阶段交付顺序，不代表所有阶段必须在同一切片实现。每阶段按 Gate 2 验收；MVP-0 Gate 3 只验收已批准范围内的交付项，不提前把未排期项伪装为已完成。
+
+**基础分析 Test ID 与通过条件见 §15.3 的 MVP-0 测试用例表。** §10.3 定义算法验证方法、分阶段验收和证据要求；Test ID 只在 §15.3 维护一份，避免重复编号和双重维护。
+
+参考实现以固定版本 SciPy 为主，MATLAB 用于关键算法抽样复核；每个测试记录精确容差。工程数据作为补充验证集，不能替代固定向量。当前（V1.12-A0A5）证据为解析向量与直接 DFT 对照，SciPy/MATLAB 交叉对照尚未执行。
 
 ---
 
@@ -2665,6 +3246,15 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | ADR-137 | Monitor DisplayFrame 与 Renderer 抽象 | VALIDATE | 固定负载下 Canvas/WebGL/ECharts 对比基准 |
 | ADR-138 | Artifact Viewer 与 Task Center 统一入口 | PROPOSED | 产物重开、任务状态一致性测试 |
 | ADR-139 | Design System v0 | PROPOSED | 组件尺寸、可访问性、布局和视觉评审 |
+| ADR-140 | React + TypeScript + Vite 前端技术栈 | ACCEPTED | 工程骨架、类型检查、生产构建与现有 Python 服务托管验证 |
+| ADR-141 | TanStack Query / Zustand / 局部 React State 分层 | ACCEPTED | Server/Workspace/Ephemeral/Display 状态所有权与架构测试 |
+| ADR-142 | Canvas Waveform + ECharts 分类型渲染 | VALIDATE | 固定波形与 STFT 负载下对比帧率、延迟、内存和数据保真；必要时采用专用 Canvas/WebGL Renderer |
+| ADR-143 | 自建轻量 Design System，不引入重型 UI 套件 | ACCEPTED | 组件覆盖、视觉一致性、键盘可达性与可访问性测试 |
+| ADR-144 | React 前端按 Feature 渐进迁移，Python 后端/API 保持兼容 | ACCEPTED | Analysis 首个迁移 Feature 通过回归/E2E；旧实现仅在覆盖后删除 |
+| ADR-145 | 可扩展分析工作台：工具库 + 动态 Inspector + Chart Workspace + Result/Resource | CONFIRMED | §7.12.6 交互原型评审；六个基础机制落地前不继续按钮式堆工具 |
+| ADR-146 | 五种图形展示模式 Overlay/Stack/Focus/Grid/Metrics | CONFIRMED | 每工具默认策略 + 类型兼容校验；用户覆写不得突破坐标域/单位兼容性 |
+| ADR-147 | Dataset / DerivedSignal / AnalysisResult / View 四类对象分管，保存与展示解耦 | CONFIRMED | 资源树与删除依赖检查；关闭图形不删结果；频域结果不默认写成时域 Dataset |
+| ADR-148 | 新分析工具以 Tool Registry 为主要扩展入口 | CONFIRMED | 新工具 PR 必须包含注册信息、参数 Schema、输出类型、默认 presentation 与数值/E2E 证据 |
 
 **说明：**原 ADR-093/094/095 与 D01 重复确认，保留其决策含义但不再作为独立技术决策编号；ADR-112/113 分别归并到 D03 和教材仓库既有方向，避免重复编号造成“多份决策源”。
 
@@ -2694,11 +3284,13 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | Q14 | HTML/SVG 安全策略 | Knowledge | MVP-0 不加载不可信交互内容 | 沙箱安全测试 |
 | Q15 | NFR 最终阈值 | MVP-0 性能与发布验收 | MVP-0 采用 §10.2 Benchmark Profile 候选负载；绝对内存上限待目标机测量 | 每项指标附固定环境和测试报告；批准后 ACCEPTED |
 | Q16 | GD32G553 通信协议/调试器 | 硬件阶段 | MVP-0 使用 Simulator | 硬件接口评审 |
-| Q17 | 主应用具体技术栈 | 实施 | 保留候选方案 | ADR 通过和技术原型 |
+| Q17 | 主应用具体技术栈 | 已关闭 | §3.12 冻结 React + TypeScript + Vite；状态管理采用 TanStack Query / Zustand；图表组合见 ADR-142 继续验证 | ADR-140/141/142/143/144；实现与性能验收按 Gate 2 执行 |
 | Q18 | 安装包/更新/签名策略 | 发布阶段 | MVP-0 开发态运行 | 发布方案评审 |
 | Q19 | Workspace Layout 的本地存储与多 Workspace 策略 | 前端工作区 | MVP-0 先按 Workspace ID 保存单份版本化 Layout | 重启恢复、布局迁移和并发保存测试 |
 | Q20 | 高频 Renderer 最终技术组合 | Monitor UI | 保留 Canvas/WebGL/ECharts 候选，不在未测前冻结 | 同一固定负载的帧率、交互延迟、内存和尖峰保真基准 |
 | Q21 | Chat / Monitor 默认空间布局与断点策略 | UI 体验 | 提供默认布局原型，允许用户调整，不冻结像素级尺寸 | 桌面目标分辨率原型评审和可用性测试 |
+| Q23 | Analysis Chart Workspace 默认页签/模板与结果自动开图策略 | 分析工作台 | V1.14：采用 §7.12.6 五种展示模式与“正式运行保存、预览可不保存；不自动堆满画布” | 可用性评审 + 连续多次分析不导致画布失控的 E2E |
+| Q22 | A0 范围批准 | Data Import / Analysis A0 | **范围批准已关闭（V1.11-A0-Gate）**：§15.3 已记录产品/架构批准，允许按 §7.11.1.0 编码 CSV/TXT/XLSX。样本矩阵与 SB-M0-IMP-* Adapter/安全测试仍为 Gate 2 关闭条件 | Gate 2：SB-M0-IMP-* 证据；A0.1 另批 |
 
 ## 15.2 P0 关闭矩阵
 
@@ -2716,9 +3308,82 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | P0-10 未决问题无机制 | 15.1 | Owner、日期、关闭证据齐备 |
 | P0-11 ID/资产归属 | 4 | ID、归属、引用、GC 策略批准 |
 
-## 15.3 开发准入门禁
+## 15.3 开发准入、模块验收与最终发布门禁
 
-**MVP-0 开发准入：**
+### Gate 1：MVP-0 正式开发准入
+
+- [ ] 产品负责人批准 §1 的 MVP-0 范围和 §2 的 P0 需求。
+- [ ] 架构评审确认 §3～4 的模块边界、依赖方向、数据所有权和唯一写入方。
+- [ ] DataSource、Stream、Dataset 的核心数据契约及影响首个切片的边界明确。
+- [ ] Dataset Minimal Profile 和 Binary v0 有可运行原型、固定测试向量及实际执行证据。
+- [ ] 异步、多速率输入的拒绝策略明确，并有 Q09 拒绝路径证据。
+- [ ] Task、Artifact、Event、Error 核心模型及状态或生命周期边界已有明确设计。
+- [ ] 本地 API 安全原则和物理控制禁用边界明确，包括默认仅本机访问、授权边界和 L3 禁用。
+- [ ] 工程目录、技术栈的开发适用范围和 CI 基础环境足以支撑开发。相关 ADR 仍按各自条件审批。
+
+分别记录产品范围批准、架构设计批准及工程验证证据。Gate 1 须有正式评审记录，列明批准人、日期、基线提交、证据和允许开始的范围；获批后方可正式编码。在此之前仅开展工程准备、契约原型和测试夹具。Gate 1 的批准不替代模块验收、技术决策批准或发布批准。
+
+Gate 1 获批后，TASK-001 是首个正式纵向切片：Simulator → DataSource → Batch Validator → Stream → Monitor / Recording → Dataset Writer → Dataset Replay。沿用既有契约与扩展边界。完整 AI、Workspace、Artifact 和 Task Center 在对应模块交付。
+
+#### Gate 1 正式评审记录
+
+评审基线为 `task-000-engineering-prep` 的 `e1030e0283cba5380bb329d6b26b281c549ff062`。批准日期为 2026-12-16（Asia/Shanghai）。产品批准由项目负责人在本轮确认；架构批准由项目负责人在本轮确认，未提供姓名。获准范围为 TASK-001。现有 D01～D05 确认记录继续有效。
+
+工程证据来自 [该基线的 CI 运行](https://github.com/YgangXu/ServoBuddy/actions/runs/49738016575)。Windows 和 Ubuntu 各通过 34 项 Python 测试，无跳过。Node.js Manifest/JCS 校验和 Python 编译检查均通过。证据范围为现有工程和离线原型。
+
+| Gate 1 项 | 主文档与设计结论 | 已有证据和本项判断 | 待批准事项或后续验收 |
+|---|---|---|---|
+| 1. 产品范围与 P0 | §1.2～1.4、§2.2、§2.4。MVP-0 以模拟器闭环为先，P0 范围和验收场景已列明。 | D01～D05 已确认；MVP-0 范围与 P0 的本轮批准待记录。 | 产品负责人批准现有范围、P0 和 TASK-001 作为首个切片。 |
+| 2. 架构边界 | §3.1～3.6、§4.2～4.3。模块化单体、应用边界和权威写入方已定义；采集、持久化与显示分离。 | `tests/data_engine_fixture.py` 提供队列隔离和独立生命周期的原型证据；正式模块尚未验证。 | 架构评审确认依赖方向、数据所有权和首切片分层。静态边界和实际隔离留 Gate 2，ID 策略按 Q06 管理。 |
+| 3. 核心数据契约 | §5.2、§8.2～8.5。统一 RawSampleBatch、连续全局序号、Stream 与 Recording 独立、Dataset 校验后发布。 | `tests/test_data_engine_fixture.py` 的 `SB-M0-ENG-001、003、005、006` 及 `tests/test_dataset_review.py` 的丢尾拒绝用例已通过。设计可评审，首切片边界待确认。 | 架构评审确认录制开始与结束边界、停止录制时采集行为及 §5.2／§8.4.4 的恢复状态解释。真实写盘、运行时背压、完整回放在 Gate 2 验收。 |
+| 4. Dataset / Binary 原型 | §5.2、§5.11。采用既有 Dataset Minimal Profile、48 字节小端 Header、sample-major、CRC-32/ISO-HDLC 和 JCS Hash。 | `contracts/dataset-minimal.schema.json`、`tests/fixtures/` 固定向量及 `SB-M0-DATA-001、003～006、008` 已验证，满足本项原型证据。 | 无须重复运行；容器性能、正式持久化及恢复按各自关闭条件验收。 |
+| 5. 不支持的采样输入 | §5.2、§8.2、§15.1 Q09。MVP-0 拒绝异步、多速率和多时钟输入。 | `tests/test_dataset_prototype.py` 的 `SB-M0-DATA-002` 已验证 `DATASET_PROFILE_UNSUPPORTED`，满足本项。 | 正式 Adapter 和 API 的拒绝映射在 Gate 2 验收。 |
+| 6. 执行与结果契约 | §5.4、§5.7～5.9、§5.12。Task 与 Attempt/Lease、Artifact 生命周期和不可变性、Event/Outbox 及统一 Error 边界已定义。 | 主文档提供模型和规则；生产实现及完整故障验证尚未完成。本项可进入设计评审。 | 架构评审确认现有核心模型；机器可校验契约和 Task/Artifact/Outbox 故障测试在适用 Gate 2 验收。 |
+| 7. 本地安全与 L3 | §6.1～6.4、§14 ADR-110。默认本机访问、资源级授权和 L3 禁用原则明确。 | Dataset 路径穿越和符号链接用例通过；Bootstrap、Session、Origin/CSRF、SSE 等 API 机制尚无实现证据。本项可进入原则评审。 | 架构评审确认首切片的本地信任边界。完整 API 安全测试及 ADR-110 的关闭证据按 Gate 2／3 办理。 |
+| 8. 工程与技术适用范围 | §13、§14、§15.1 Q17。现有服务骨架、契约目录和跨平台 CI 可作为首切片工程起点。 | `.github/workflows/check.yml` 的 Python 3.14／Node.js 24 验证环境已通过双平台检查；这是测试工具链证据。 | 架构评审明确 TASK-001 可采用的运行时、依赖及本地入口范围。Q17 和候选 ADR 保持原状态并按各自条件审批。 |
+
+- **产品批准**：批准 §1 MVP-0 范围、§2 P0 需求及 TASK-001 首切片。
+- **架构批准**：批准本地 Web + 本地服务和模块化单体；Data Engine 拥有接入、校验与分发，Dataset 拥有持久化、Finalize 和读取。Stream 与 Recording 独立，Monitor 无需录制，L3 禁用。Task、Artifact、Event、Error 的实现验证留 Gate 2。
+- **工程证据与首切片执行约定**：采用上列双平台证据。正式运行时为 Python 3.14，复用现有锁定的 JSON Schema 和 JCS 依赖，本地入口为 `python -m servobuddy`。该选择限于 TASK-001，不关闭 Q17 的其他选型。录制以独立观察到的起始序号及排他结束序号为准；停止录制不停止 Stream。恢复损坏规则按 §5.2 与 §8.4.4 执行。
+- **结论**：Gate 1 已批准 TASK-001 开工。Gate 2、Gate 3 和各 ADR 按原要求验收。上表保留为评审时的证据与审批事项快照。
+
+#### A0 范围批准正式评审记录
+
+批准日期为 2026-12-16（Asia/Shanghai）。产品负责人在本轮以「批A0开工」明确批准 A0 首刀正式编码；架构批准同轮确认，未提供姓名。评审基线为合入 A1 后的 `task-003-analysis-workbench` 提交 `004629b`。既有 D01～D05 与 Gate 1（TASK-001）记录继续有效。
+
+| A0 项 | 主文档与设计结论 | 本轮判断 |
+|---|---|---|
+| 1. 范围与决议 | §7.11.1.0～7.11.1.5；首刀 CSV/TXT + XLSX；MAT/NPY→A0.1 | 批准按冻结决议编码；不扩大格式矩阵 |
+| 2. Dataset 身份 | 复用 `simulator.uniform.float32.v0`；`source.type=import` + provenance；不新开 Profile | 批准；Schema 与 Writer 同步扩展 |
+| 3. 执行边界 | Probe/Preview/Map 同步；Commit=`dataset.import` Task；禁止插值/静默重采样/执行宏 | 批准；Worker 类型登记 `dataset.import`（及往返所需 `dataset.export`） |
+| 4. 与 A1 关系 | A1 已有模块级证据（§10.3）；A0 不回滚 A1 | 批准并行：A0 吃外部文件；A1 继续消费 complete Dataset |
+| 5. Gate 边界 | 本记录仅授权开工，不代替 Gate 2 | SB-M0-IMP-001～008 与真实样本矩阵留 Gate 2 |
+
+- **产品批准**：批准 A0 首刀（CSV/TXT/XLSX）按 §7.11.1.0 实施；不含 A0.1 与更后 Adapter。
+- **架构批准**：批准 Import → 标准 Dataset（`source.type=import`）边界；A1+ 只消费 complete Dataset；L3 与 D01～D05 不变。
+- **结论**：A0 首刀允许正式编码。模块合并前须通过适用 SB-M0-IMP-*（Gate 2）。
+
+### Gate 2：模块级开发验收
+
+模块在合并或进入下一依赖阶段前，须运行并通过适用的既有 Test ID，记录提交、环境、结果和评审结论。跨模块用例在其依赖可用后进行集成验收。尚未开发且当前模块不依赖的后续模块不构成开工条件。
+
+| 模块边界 | 对应验收内容 |
+|---|---|
+| Data Engine / Dataset | 批次校验与原子性、实际采集与写盘解耦、队列背压、Stream 与 Recording 生命周期、Finalize、重启恢复、回放 |
+| Monitor | 多订阅、降采样、显示隔离、浏览器断连、控制语义、质量状态和 Renderer 资源释放 |
+| Task / Agent | Lease fencing、原子领取、取消、恢复、重试、权限、幂等和输入快照 |
+| Data Import | A0 文件 Adapter、结构映射、时间轴/单位校验、来源追溯、原子导入与安全限制 |
+| Analysis Core | A1～A3 数值算法参考向量、质量策略、单位传播、结果可复现和资源限制 |
+| Analysis Workbench | A4～A5 图表联动、参数面板、数据比较、工作流和结果追溯 |
+| Artifact / Event | 不可变、派生写入权限、引用和内容完整性、原子提交与恢复、Transactional Outbox 和幂等消费 |
+| API / 安全 | OpenAPI、错误映射、分页、幂等、并发控制、Bootstrap / Session、授权、Origin / CSRF、SSE Ticket 与重连；启用 WebSocket 时验证 Stream Ticket |
+| Workspace / UI | Layout / Panel、恢复、降级、并发保存、Chat UI Command、Artifact Viewer 和 Task Center |
+
+### Gate 3：MVP-0 最终验收与发布
+
+保留下方完整 MVP-0 验收检查项、测试用例及架构门禁。最终评审复核 Gate 1 批准记录、适用 Gate 2 证据和完整端到端主路径与异常路径，涵盖安全自动化、目标机 Benchmark、持久化与重启恢复、AI / Task / Artifact、UI / Monitor，并保留 Windows 和 Ubuntu 自动化验证结果。技术决策、性能阈值及发布结论依各自条件审批；发布须有正式评审记录。
+
+**MVP-0 最终验收检查项：**
 - [ ] MVP-0 范围和 P0 需求批准。
 - [ ] Project / Asset ID 规则批准，主 ID Provider 有契约测试。
 - [ ] Dataset Minimal Profile Schema 机器可校验；Binary Chunk 原型读写/CRC/Hash/Finalize 测试通过。
@@ -2727,7 +3392,8 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 - [ ] Task / Agent Run / Artifact / Event / Error Contract 机器可校验；Task 崩溃恢复、Agent Run 取消和 Transactional Outbox 故障注入测试通过。
 - [ ] Worker Lease fencing、原子领取、重试分类、取消竞态和 Artifact 文件原子提交/恢复测试通过（§5.4、§5.7、§7.9～§7.11）。
 - [ ] Agent Plan、ToolInvocation、Context Resolver 和 Provider 幂等测试通过；模型不能绕过 Tool Registry。
-- [ ] Analysis Statistics / FFT 固定测试向量、质量过滤、单位和可复现性测试通过（§7.12、§8.9）。
+- [ ] A0 外部文件导入按已批准格式矩阵通过 §8.9 与 §15.3 对应测试；不兼容数据被隔离，不生成伪 complete Dataset。
+- [ ] 已批准交付阶段的基础分析算法通过 §10.3 对应 Test ID；数值定义、质量过滤、单位、专属容差和可复现性均有执行证据。A1～A5 未排期项不得标记完成或作为当前模块的通过证据。
 - [ ] API Idempotency、Cursor、SSE Ticket/重连、统一错误响应和 OpenAPI 端到端契约测试通过（§11.1）。
 - [ ] Artifact 不可变、派生资产写入权限和引用结构通过 Contract Test。
 - [ ] MVP-0 使用 Test/Mock Provider 完成 Agent E2E；AI 数据外传策略已批准。
@@ -2781,6 +3447,14 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | SB-M0-UI-011 | Renderer Performance | 固定负载下多通道显示 | 达到批准的 FPS/交互延迟门槛，Recording 无额外丢样 |
 | SB-M0-UI-012 | UI Resource Leak | 面板反复开关、切换 Project、断线重连 | 订阅、Worker、缓存可释放，无持续单调增长 |
 | SB-M0-REPLAY-001 | Replay Cursor | 暂停、快进、回退和变速回放 | 原始 sample_index/time_ns 不变 |
+| SB-M0-IMP-001 | Import Probe | CSV/TXT/XLSX/MAT/NPY/NPZ 代表性文件探测 | 识别格式版本和候选结构；未知/不支持版本明确拒绝 |
+| SB-M0-IMP-002 | Table Mapping | 多行表头、前置说明、无表头、空行、转置和多 Sheet | 人工确认的区域/列映射准确应用；自动建议不覆盖人工选择 |
+| SB-M0-IMP-003 | Timebase Validation | 均匀、非均匀、重复、倒序、缺失时间戳 | 分类正确；不静默排序、补点或重采样 |
+| SB-M0-IMP-004 | Unit & Type | 单位转换、未知单位、混合类型、NaN/Inf | 仅执行确认的兼容转换；保留原始单位并报告异常 |
+| SB-M0-IMP-005 | Provenance & Repeatability | 同源文件、映射快照和 Adapter 版本重复导入 | 来源 Hash、配置版本和结果可追溯、可比较 |
+| SB-M0-IMP-006 | Profile Compatibility | 非均匀/多速率数据导入 | 保留 Import Asset 并标记不兼容，不伪造 complete Dataset |
+| SB-M0-IMP-007 | Import Security | ZIP 路径穿越、压缩炸弹、宏/公式/脚本、超大维度 | 越权路径拒绝；可执行内容不运行；资源上限生效 |
+| SB-M0-IMP-008 | Atomic Import | 导入中断、解析失败、磁盘错误 | 不产生部分 complete Dataset；原始来源可诊断恢复 |
 | SB-M0-ANL-001 | Analysis Snapshot | Dataset/参数版本变化后重跑历史分析 | 任务仍引用原 Manifest Hash 和输入快照 |
 
 | SB-M0-REC-003 | Dataset Recovery | pending Dataset 在进程重启后恢复 | 标记 incomplete，不自动续录 |
@@ -2797,9 +3471,22 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 | SB-M0-AGENT-002 | Tool Invocation | 权限拒绝、超时、失败、成功 | 每次调用有独立记录和正确终态 |
 | SB-M0-AGENT-003 | Provider Retry | Provider 重试相同工具请求 | 幂等键阻止重复副作用 |
 | SB-M0-AGENT-004 | Context Resolution | 同名资源、多 Project、Hash 不符 | 进入澄清/拒绝，不自动选最新 |
-| SB-M0-ANL-002 | Statistics | 常量、对称、含无效样本序列 | 指标按定义计算，计数和单位正确 |
-| SB-M0-ANL-003 | FFT | 单频、双频、白噪声、非整周期向量 | 频率/幅值误差在固定容差内 |
+| SB-M0-ANL-002 | Statistics | 常量、对称、含无效样本序列 | 指标、定义、单位和质量计数符合固定向量 |
+| SB-M0-ANL-003 | FFT | 单频、双频、白噪声、非整周期向量 | 频率/幅值/相位误差在算法专属容差内 |
 | SB-M0-ANL-004 | Analysis Reproducibility | 同输入快照重复执行 | 结果在算法规定容差内一致 |
+| SB-M0-ANL-005 | Window Calibration | Hann/Hamming/Blackman/Flat Top 等窗函数 | coherent gain、能量归一化和 ENBW 符合参考值 |
+| SB-M0-ANL-006 | PSD/ASD | Periodogram、Welch PSD/ASD、白噪声 | 单位、功率标度和频带积分误差符合容差 |
+| SB-M0-ANL-007 | Spectral Peak | 峰值检测、谐波和 THD | 峰频、幅值、峰宽及谐波定义正确 |
+| SB-M0-ANL-008 | STFT | 时频窗口、Hop Size 和边界 | 时间/频率坐标及幅值标度正确 |
+| SB-M0-ANL-009 | Calculus | 一阶/二阶微分、定积分和累积积分 | 解析斜坡/多项式/正弦向量在容差内 |
+| SB-M0-ANL-010 | Filtering | FIR/IIR/Notch、因果与零相位 | 固定参考响应、边界状态和延迟符合定义 |
+| SB-M0-ANL-011 | Signal Math | 多信号运算、单位传播、除零和非法开方 | 合法运算正确；不兼容单位/非法输入明确拒绝 |
+| SB-M0-ANL-012 | Correlation | 自相关、互相关、协方差和滞后 | 归一化、滞后符号和幅值符合参考向量 |
+| SB-M0-ANL-013 | Resampling/Alignment | 插值、升降采样、时间偏移与抗混叠 | 时间轴正确；不支持输入明确拒绝 |
+| SB-M0-ANL-014 | Dataset Comparison | 跨通道/跨 Dataset 对齐与差值 | 输入 Hash、共同区间、单位和对齐参数完整可追溯 |
+| SB-M0-ANL-015 | Analysis Workflow | 预处理到结果的步骤链重复执行 | 每步参数/版本/引用固定；结果可复现 |
+| SB-M0-ANL-016 | Analysis Workbench | 多图表、联动游标、参数面板和布局恢复 | UI 状态正确；原始数据与计算结果不被 UI 修改 |
+| SB-M0-ANL-017 | Invalid Input | 空数据、NaN/Inf、样本不足、质量全无效、资源超限 | 返回规定错误/警告，不产生可信伪结果 |
 | SB-M0-API-013 | Idempotency | 同 Key 同/不同请求体 | 同请求返回同资源；不同请求 409 |
 | SB-M0-API-007 | Cursor Pagination | 插入/删除数据期间翻页 | 稳定排序；游标语义明确 |
 | SB-M0-API-008 | SSE Reconnect | 断线后 Last-Event-ID 重连 | 按权限补发或明确返回 Cursor Expired |
@@ -2851,7 +3538,7 @@ MVP-0 仅提供本机、同一应用版本的最小一致性备份路径：
 - [ ] MCP 工具调用与 UI 调用复用同一 Application Use Case；权限、审计和取消测试通过。
 - [ ] 硬件工具注册表中不存在任何物理写入、Flash 下载/擦除或电机控制工具。
 
-**架构边界与数据所有权测试（MVP-0 门禁）：**
+**架构边界与数据所有权测试（适用模块的 Gate 2 及整体 Gate 3 门禁）：**
 
 | Test ID | 覆盖范围 | 测试内容 | 通过条件 |
 |---|---|---|---|
