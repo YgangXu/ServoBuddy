@@ -82,6 +82,8 @@ export type WaveformPanel = {
   series: WaveformSeries[];
   emptyHint?: string;
   axisLabel?: (sampleIndex: number) => string;
+  /** Live follow locks the window. Pause and stop use inspect. */
+  view?: "fit" | "follow" | "inspect";
 };
 
 export type SpectrogramPanel = {
@@ -147,8 +149,17 @@ function formatCursor(index: number, panel: WaveformPanel): string {
     }
     return `${series.name || "通道"}=${Number(point.min).toPrecision(5)}…${Number(point.max).toPrecision(5)}`;
   });
-  const axis = panel.axisLabel?.(index);
+  const axis = panel.axisLabel?.(index) || frameTime(panel, index);
   return [`#${index}`, axis, ...parts].filter(Boolean).join(" · ");
+}
+
+function frameTime(panel: WaveformPanel, index: number): string {
+  const frame = panel.frame;
+  if (!frame) return "";
+  const span = Math.max(1, frame.last_sample_index - frame.first_sample_index);
+  const rate = (frame.time_end_ns - frame.time_start_ns) / span;
+  const ms = (frame.time_start_ns + (index - frame.first_sample_index) * rate) / 1e6;
+  return `${Number(ms.toPrecision(6))} ms`;
 }
 
 function clonePanel(panel: PanelSpec, copyIndex: number): PanelSpec {
@@ -585,6 +596,7 @@ export function ChartWorkspace({
                     series={panel.series}
                     highlight={panel.id === "time" || panel.id === "board-0" || panel.id.startsWith("time__") ? selection : null}
                     axisLabel={panel.axisLabel}
+                    view={panel.view}
                     aria-label={panel.title}
                     onCursor={index => {
                       const text = formatCursor(index, panel);
@@ -639,7 +651,12 @@ export function ChartWorkspace({
             }}
           />
         </div>
-        <div className="cursor-readout muted" title={cursorReadout} aria-live="polite">{cursorReadout}</div>
+        <div
+          className="cursor-readout muted"
+          title={cursorReadout}
+          aria-live="polite"
+          data-cursor={cursorReadout.startsWith("#") ? cursorReadout : ""}
+        >{cursorReadout}</div>
         {onSelectFullRange ? (
           <button type="button" className="overview-full-btn" title="选择工具允许的全部样本" onClick={() => onSelectFullRange()}>
             全选区

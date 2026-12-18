@@ -95,6 +95,77 @@ test("workbench shows live simulator channels and can pause the display", {timeo
       const node = document.querySelector("[data-last-sample]");
       return node && node.getAttribute("data-last-sample") !== previous;
     }, held);
+    const canvas = page.locator('.chart-panel[data-panel-id="live-monitor"] canvas');
+    await canvas.hover();
+    await page.mouse.wheel(0, -240);
+    await page.waitForTimeout(400);
+    assert.equal(await canvas.getAttribute("data-view"), "follow");
+    assert.equal(await canvas.getAttribute("data-zoom"), "1");
+    await page.getByRole("button", {name: "暂停显示"}).click();
+    await page.locator("[data-display='paused']").waitFor();
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.chart-panel[data-panel-id="live-monitor"] canvas');
+      return node && node.getAttribute("data-view") === "inspect";
+    });
+    const plot = await canvas.boundingBox();
+    assert.ok(plot);
+    await page.mouse.click(plot.x + plot.width * 0.45, plot.y + plot.height * 0.4);
+    await page.waitForFunction(() => {
+      const node = document.querySelector(".cursor-readout");
+      return node && (node.getAttribute("data-cursor") || "").startsWith("#");
+    });
+    const readout = await page.locator(".cursor-readout").getAttribute("data-cursor");
+    assert.match(readout, /#\d+ · \S+ ms · /);
+    assert.match(readout, /speed/);
+    await page.mouse.move(plot.x + plot.width * 0.5, plot.y + plot.height * 0.45);
+    await page.mouse.wheel(0, -240);
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.chart-panel[data-panel-id="live-monitor"] canvas');
+      return node && Number(node.getAttribute("data-zoom")) > 1;
+    });
+    const zoomed = await canvas.getAttribute("data-zoom");
+    await page.waitForTimeout(400);
+    assert.equal(await canvas.getAttribute("data-zoom"), zoomed);
+    await page.mouse.move(plot.x + plot.width * 0.4, plot.y + plot.height * 0.45);
+    await page.mouse.down();
+    await page.mouse.move(plot.x + plot.width * 0.7, plot.y + plot.height * 0.45);
+    await page.mouse.up();
+    assert.ok(Number(await canvas.getAttribute("data-offset")) > 0);
+    await page.getByRole("checkbox", {name: "显示 current"}).uncheck();
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.chart-panel[data-panel-id="live-monitor"] canvas');
+      return node && node.getAttribute("data-zoom") === "1" && node.getAttribute("data-offset") === "0";
+    });
+    await page.getByRole("checkbox", {name: "显示 current"}).check();
+    await page.mouse.move(plot.x + plot.width * 0.5, plot.y + plot.height * 0.45);
+    await page.mouse.wheel(0, -240);
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.chart-panel[data-panel-id="live-monitor"] canvas');
+      return node && Number(node.getAttribute("data-zoom")) > 1;
+    });
+    await canvas.dblclick({position: {x: plot.width * 0.45, y: plot.height * 0.4}});
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.chart-panel[data-panel-id="live-monitor"] canvas');
+      return node && node.getAttribute("data-zoom") === "1";
+    });
+    await page.mouse.move(plot.x + plot.width * 0.5, plot.y + plot.height * 0.45);
+    await page.mouse.wheel(0, -240);
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.chart-panel[data-panel-id="live-monitor"] canvas');
+      return node && Number(node.getAttribute("data-zoom")) > 1;
+    });
+    await page.getByRole("tab", {name: "图形"}).click();
+    await page.getByRole("button", {name: "适应窗口"}).click();
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.chart-panel[data-panel-id="live-monitor"] canvas');
+      return node && node.getAttribute("data-zoom") === "1" && node.getAttribute("data-offset") === "0";
+    });
+    await page.getByRole("button", {name: "恢复显示"}).click();
+    await page.locator("[data-display='following']").waitFor();
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.chart-panel[data-panel-id="live-monitor"] canvas');
+      return node && node.getAttribute("data-view") === "follow" && node.getAttribute("data-zoom") === "1";
+    });
     await page.getByRole("checkbox", {name: "显示 current"}).uncheck();
     await page.getByRole("button", {name: /定位通道 current/}).waitFor({state: "detached"});
     await page.getByRole("button", {name: /定位通道 speed/}).waitFor();

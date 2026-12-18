@@ -15,6 +15,8 @@ interface Props {
   highlight?: {from: number; to: number} | null;
   onCursor?: (sampleIndex: number) => void;
   axisLabel?: (sampleIndex: number) => string;
+  /** follow locks the latest window. inspect keeps zoom, pan, and one cursor. */
+  view?: "fit" | "follow" | "inspect";
   className?: string;
   "aria-label"?: string;
 }
@@ -25,6 +27,7 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
   highlight = null,
   onCursor,
   axisLabel,
+  view = "fit",
   className,
   "aria-label": ariaLabel,
 }, ref) {
@@ -63,11 +66,12 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
     const chart = chartRef.current;
     if (!chart || !frame) return;
     chart.highlight = highlight;
-    chart.cursor = null;
-    // Fit after the new series land so Y autoscale matches the visible units/channels.
+    chart.setView(view);
+    if (view !== "inspect") chart.cursor = null;
     chart.update(frame, series);
-    chart.fit();
-  }, [frame, series, highlight, axisLabel]);
+    // Follow and result updates fit the window. Inspect keeps the user's zoom.
+    if (view !== "inspect") chart.fit();
+  }, [frame, series, highlight, axisLabel, view]);
 
   return (
     <canvas

@@ -9,6 +9,8 @@ export class Waveform {
     this.cursor = null;
     this.highlight = null;
     this.series = [];
+    this.viewMode = "fit";
+    this.inspect = true;
     this.observer = new ResizeObserver(() => this.draw());
     this.observer.observe(canvas);
     this.events = new AbortController();
@@ -16,6 +18,7 @@ export class Waveform {
       {...options, signal: this.events.signal});
     listen("wheel", event => {
       event.preventDefault();
+      if (!this.inspect) return;
       this.zoom = Math.min(64, Math.max(1, this.zoom * (event.deltaY < 0 ? 1.25 : .8)));
       this.offset = Math.min(this.offset, 1 - 1 / this.zoom);
       this.draw();
@@ -31,6 +34,7 @@ export class Waveform {
       this.draw();
     };
     listen("pointerdown", event => {
+      if (!this.inspect) return;
       this.drag = {x: event.clientX, offset: this.offset};
       try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
     });
@@ -47,8 +51,24 @@ export class Waveform {
       this.draw();
     });
     listen("click", event => {
+      if (!this.inspect) return;
       placeCursor(event.clientX);
     });
+    listen("dblclick", () => {
+      if (!this.inspect) return;
+      this.fit();
+    });
+  }
+
+  setView(mode) {
+    this.viewMode = mode;
+    this.inspect = mode !== "follow";
+    if (!this.inspect) {
+      this.zoom = 1;
+      this.offset = 0;
+      this.cursor = null;
+    }
+    this.draw();
   }
 
   fit() { this.zoom = 1; this.offset = 0; this.draw(); }
@@ -63,6 +83,10 @@ export class Waveform {
 
   draw() {
     const {canvas: c, context: g} = this;
+    c.dataset.view = this.viewMode;
+    c.dataset.zoom = String(this.zoom);
+    c.dataset.offset = String(this.offset);
+    c.dataset.cursor = this.cursor == null ? "" : String(this.cursor);
     const width = c.clientWidth, height = c.clientHeight;
     if (!width || !height) return;
     const scale = devicePixelRatio || 1;
