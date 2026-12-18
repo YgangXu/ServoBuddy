@@ -589,7 +589,7 @@ export function VarViewer() {
         </aside>
         <section className="mcu-plots" aria-label="Plots">
           <h2>Plots</h2>
-          <div className="mcu-plot-stack">
+          <div className="mcu-plot-stack" data-last-sample={monitor.frame?.last_sample_index}>
             {(drawn.length > 0 ? drawn : [null]).map(plot => (
               <div
                 key={plot?.name ?? "empty"}
