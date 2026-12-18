@@ -3,6 +3,7 @@ export class Waveform {
   cursor: number | null;
   markerX0: number | null;
   markerX1: number | null;
+  playhead: number | null;
   markerControls: boolean;
   highlight: {from: number; to: number} | null;
   viewMode: "fit" | "follow" | "inspect";

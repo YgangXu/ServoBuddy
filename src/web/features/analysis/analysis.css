@@ -897,6 +897,37 @@ button.linkish:hover {
   min-width: 0;
 }
 
+.replay-seek {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 9rem;
+  flex: 1 1 10rem;
+  font-size: 0.75rem;
+}
+
+.replay-seek input[type="range"] {
+  flex: 1 1 4rem;
+  min-width: 4rem;
+}
+
+.replay-badge {
+  color: #8a5a00;
+  font-weight: 650;
+}
+
+.replay-seek-time {
+  font-variant-numeric: tabular-nums;
+  color: #52667a;
+  white-space: nowrap;
+}
+
+.replay-warning {
+  margin-left: 0.4rem;
+  color: #9a3412;
+  font-size: 0.75rem;
+}
+
 .marker-toggles {
   display: inline-flex;
   gap: 0.45rem;

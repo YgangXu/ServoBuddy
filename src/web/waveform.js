@@ -9,6 +9,7 @@ export class Waveform {
     this.cursor = null;
     this.markerX0 = null;
     this.markerX1 = null;
+    this.playhead = null;
     this.markerControls = false;
     this.highlight = null;
     this.series = [];
@@ -171,6 +172,7 @@ export class Waveform {
     c.dataset.cursor = this.cursor == null ? "" : String(this.cursor);
     c.dataset.markerX0 = this.markerX0 == null ? "" : String(this.markerX0);
     c.dataset.markerX1 = this.markerX1 == null ? "" : String(this.markerX1);
+    c.dataset.playhead = this.playhead == null ? "" : String(this.playhead);
     const width = c.clientWidth, height = c.clientHeight;
     if (!width || !height) return;
     const scale = devicePixelRatio || 1;
@@ -265,6 +267,14 @@ export class Waveform {
       g.strokeStyle = "#4e6175"; g.setLineDash([4, 3]);
       g.beginPath(); g.moveTo(x(this.cursor), top); g.lineTo(x(this.cursor), top + h); g.stroke();
       g.setLineDash([]);
+    }
+    if (this.playhead != null && this.frame) {
+      const px = x(this.playhead);
+      g.strokeStyle = "#c47b00"; g.lineWidth = 1.5; g.setLineDash([2, 2]);
+      g.beginPath(); g.moveTo(px, top); g.lineTo(px, top + h); g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = "#c47b00"; g.textAlign = "left";
+      g.fillText(`回放 ${this.markerTime(this.playhead)}`, px + 6, top + h - 8);
     }
     const drawMarker = (index, color, text, align, yOffset) => {
       if (index == null) return;
