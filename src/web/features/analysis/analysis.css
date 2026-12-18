@@ -897,6 +897,19 @@ button.linkish:hover {
   min-width: 0;
 }
 
+.marker-toggles {
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+  font-size: 0.75rem;
+}
+
+.marker-toggles label {
+  display: inline-flex;
+  gap: 0.2rem;
+  align-items: center;
+}
+
 .chart-panel-actions > button,
 .panel-more-trigger {
   font-size: 0.75rem;

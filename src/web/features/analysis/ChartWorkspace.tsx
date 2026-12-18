@@ -82,6 +82,10 @@ export type WaveformPanel = {
   series: WaveformSeries[];
   emptyHint?: string;
   axisLabel?: (sampleIndex: number) => string;
+  /** Live follow locks the window. Pause and stop use inspect. */
+  view?: "fit" | "follow" | "inspect";
+  /** MCUViewer x0/x1 drag lines. Used by the live observe chart after stop. */
+  markers?: boolean;
 };
 
 export type SpectrogramPanel = {
@@ -136,19 +140,50 @@ function nearestPoint(series: WaveformSeries, index: number) {
   return best;
 }
 
+function formatMarkers(panel: WaveformPanel, markers: {x0: number | null; x1: number | null}): string {
+  const parts: string[] = [];
+  if (markers.x0 != null) {
+    const values = panel.series.map(series => sampleValue(series, markers.x0!)).join(" · ");
+    parts.push(`x0 ${frameTime(panel, markers.x0)}${values ? ` · ${values}` : ""}`);
+  }
+  if (markers.x1 != null) parts.push(`x1 ${frameTime(panel, markers.x1)}`);
+  if (markers.x0 != null && markers.x1 != null) {
+    parts.push(`x1-x0 ${frameDelta(panel, markers.x0, markers.x1)}`);
+  }
+  return parts.join(" · ");
+}
+
+function sampleValue(series: WaveformSeries, index: number): string {
+  const point = nearestPoint(series, index);
+  if (!point || point.min == null || point.max == null) return `${series.name || "通道"}=—`;
+  if (point.min === point.max) return `${series.name || "通道"}=${Number(point.min).toPrecision(6)}`;
+  return `${series.name || "通道"}=${Number(point.min).toPrecision(5)}…${Number(point.max).toPrecision(5)}`;
+}
+
 function formatCursor(index: number, panel: WaveformPanel): string {
-  const parts = panel.series.map(series => {
-    const point = nearestPoint(series, index);
-    if (!point || point.min == null || point.max == null) {
-      return `${series.name || "通道"}=—`;
-    }
-    if (point.min === point.max) {
-      return `${series.name || "通道"}=${Number(point.min).toPrecision(6)}`;
-    }
-    return `${series.name || "通道"}=${Number(point.min).toPrecision(5)}…${Number(point.max).toPrecision(5)}`;
-  });
-  const axis = panel.axisLabel?.(index);
+  const parts = panel.series.map(series => sampleValue(series, index));
+  const axis = panel.axisLabel?.(index) || frameTime(panel, index);
   return [`#${index}`, axis, ...parts].filter(Boolean).join(" · ");
+}
+
+function frameSeconds(panel: WaveformPanel, index: number): number | null {
+  const frame = panel.frame;
+  if (!frame) return null;
+  const span = Math.max(1, frame.last_sample_index - frame.first_sample_index);
+  const rate = (frame.time_end_ns - frame.time_start_ns) / span;
+  return (frame.time_start_ns + (index - frame.first_sample_index) * rate) / 1e9;
+}
+
+function frameTime(panel: WaveformPanel, index: number): string {
+  const seconds = frameSeconds(panel, index);
+  return seconds == null ? "" : `${seconds.toFixed(5)} s`;
+}
+
+function frameDelta(panel: WaveformPanel, from: number, to: number): string {
+  const start = frameSeconds(panel, from);
+  const end = frameSeconds(panel, to);
+  if (start == null || end == null) return "";
+  return `${(end - start).toFixed(5)} s`;
 }
 
 function clonePanel(panel: PanelSpec, copyIndex: number): PanelSpec {
@@ -194,6 +229,7 @@ export function ChartWorkspace({
   const setInspectorContext = useWorkspaceStore(state => state.setInspectorContext);
   const hostRefs = useRef<Record<string, WaveformHostHandle | null>>({});
   const [cursorReadout, setCursorReadout] = useState("点击波形查看光标处数值");
+  const [markerState, setMarkerState] = useState<Record<string, {x0: number | null; x1: number | null}>>({});
   const [hiddenPanelIds, setHiddenPanelIds] = useState<string[]>([]);
   const [copiedPanels, setCopiedPanels] = useState<PanelSpec[]>([]);
   const [maximizedPanelId, setMaximizedPanelId] = useState<string | undefined>();
@@ -496,6 +532,24 @@ export function ChartWorkspace({
                 <strong title={panel.title}>{panel.title}</strong>
               </div>
               <div className="chart-panel-actions">
+                {panel.kind === "waveform" && panel.markers ? (
+                  <span className="marker-toggles" role="group" aria-label="游标">
+                    {(["x0", "x1"] as const).map(which => (
+                      <label key={which}>
+                        <input
+                          type="checkbox"
+                          aria-label={`${which} marker`}
+                          disabled={panel.view === "follow"}
+                          checked={markerState[panel.id]?.[which] != null}
+                          onChange={event => {
+                            hostRefs.current[panel.id]?.setMarker(which, event.target.checked);
+                          }}
+                        />
+                        {which}
+                      </label>
+                    ))}
+                  </span>
+                ) : null}
                 <span className="mode-pill" title={PRESENTATION_LABEL[mode]}>
                   {PRESENTATION_LABEL[mode]}
                 </span>
@@ -585,7 +639,15 @@ export function ChartWorkspace({
                     series={panel.series}
                     highlight={panel.id === "time" || panel.id === "board-0" || panel.id.startsWith("time__") ? selection : null}
                     axisLabel={panel.axisLabel}
+                    view={panel.view}
+                    markers={panel.markers}
                     aria-label={panel.title}
+                    onMarkers={markers => {
+                      setMarkerState(current => ({...current, [panel.id]: markers}));
+                      const text = formatMarkers(panel, markers);
+                      setCursorReadout(text || "停止后勾选 x0、x1");
+                      onCursorReadout?.(text);
+                    }}
                     onCursor={index => {
                       const text = formatCursor(index, panel);
                       setCursorReadout(text);
@@ -639,7 +701,12 @@ export function ChartWorkspace({
             }}
           />
         </div>
-        <div className="cursor-readout muted" title={cursorReadout} aria-live="polite">{cursorReadout}</div>
+        <div
+          className="cursor-readout muted"
+          title={cursorReadout}
+          aria-live="polite"
+          data-cursor={cursorReadout.startsWith("#") || cursorReadout.startsWith("x0") ? cursorReadout : ""}
+        >{cursorReadout}</div>
         {onSelectFullRange ? (
           <button type="button" className="overview-full-btn" title="选择工具允许的全部样本" onClick={() => onSelectFullRange()}>
             全选区

@@ -7,8 +7,13 @@ export class Waveform {
     this.zoom = 1;
     this.offset = 0;
     this.cursor = null;
+    this.markerX0 = null;
+    this.markerX1 = null;
+    this.markerControls = false;
     this.highlight = null;
     this.series = [];
+    this.viewMode = "fit";
+    this.inspect = true;
     this.observer = new ResizeObserver(() => this.draw());
     this.observer.observe(canvas);
     this.events = new AbortController();
@@ -16,6 +21,7 @@ export class Waveform {
       {...options, signal: this.events.signal});
     listen("wheel", event => {
       event.preventDefault();
+      if (!this.inspect) return;
       this.zoom = Math.min(64, Math.max(1, this.zoom * (event.deltaY < 0 ? 1.25 : .8)));
       this.offset = Math.min(this.offset, 1 - 1 / this.zoom);
       this.draw();
@@ -31,24 +37,120 @@ export class Waveform {
       this.draw();
     };
     listen("pointerdown", event => {
+      if (!this.inspect) return;
+      const hit = this.hitMarker(event.clientX);
+      if (hit) {
+        this.markerDrag = hit;
+        try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
+        return;
+      }
       this.drag = {x: event.clientX, offset: this.offset};
       try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
     });
     listen("pointermove", event => {
+      if (this.markerDrag) {
+        this.moveMarker(this.markerDrag, event.clientX);
+        return;
+      }
       if (!this.drag) return;
       const delta = (event.clientX - this.drag.x) / canvas.clientWidth / this.zoom;
       this.offset = Math.min(1 - 1 / this.zoom, Math.max(0, this.drag.offset + delta));
       this.draw();
     });
-    listen("pointercancel", () => { this.drag = null; });
+    listen("pointercancel", () => { this.drag = null; this.markerDrag = null; });
     listen("pointerup", event => {
-      if (this.drag && Math.abs(event.clientX - this.drag.x) < 5) placeCursor(event.clientX);
+      if (this.markerDrag) {
+        this.moveMarker(this.markerDrag, event.clientX);
+        this.markerDrag = null;
+        return;
+      }
+      if (this.drag && Math.abs(event.clientX - this.drag.x) < 5 && !this.markerControls) placeCursor(event.clientX);
       this.drag = null;
       this.draw();
     });
     listen("click", event => {
+      if (!this.inspect || this.markerControls) return;
       placeCursor(event.clientX);
     });
+    listen("dblclick", () => {
+      if (!this.inspect) return;
+      this.fit();
+    });
+  }
+
+  setView(mode) {
+    this.viewMode = mode;
+    this.inspect = mode !== "follow";
+    if (!this.inspect) {
+      this.zoom = 1;
+      this.offset = 0;
+      this.cursor = null;
+      const hadMarker = this.markerX0 != null || this.markerX1 != null;
+      this.markerX0 = null;
+      this.markerX1 = null;
+      if (hadMarker) this.emitMarkers();
+    }
+    this.draw();
+  }
+
+  setMarker(which, enabled) {
+    const key = which === "x1" ? "markerX1" : "markerX0";
+    if (!this.inspect || !this.frame || !enabled) {
+      this[key] = null;
+    } else {
+      const {first, last} = this.bounds();
+      const fraction = which === "x1" ? 2 / 3 : 1 / 3;
+      this[key] = Math.round(first + Math.max(1, last - first) * fraction);
+    }
+    this.emitMarkers();
+    this.draw();
+  }
+
+  emitMarkers() {
+    if (typeof this.onMarkers === "function") {
+      this.onMarkers({x0: this.markerX0, x1: this.markerX1});
+    }
+  }
+
+  plotFraction(clientX) {
+    const {left} = this.canvas.getBoundingClientRect();
+    return (clientX - left - 52) / Math.max(1, this.canvas.clientWidth - 65);
+  }
+
+  indexAt(clientX) {
+    const {first, last} = this.bounds();
+    const fraction = Math.min(1, Math.max(0, this.plotFraction(clientX)));
+    return Math.round(first + fraction * (last - first));
+  }
+
+  hitMarker(clientX) {
+    if (!this.frame) return null;
+    const fraction = this.plotFraction(clientX);
+    let best = null;
+    for (const id of ["x0", "x1"]) {
+      const index = id === "x0" ? this.markerX0 : this.markerX1;
+      if (index == null) continue;
+      const {first, last} = this.bounds();
+      const markerFraction = (index - first) / Math.max(1, last - first);
+      const dist = Math.abs(fraction - markerFraction) * Math.max(1, this.canvas.clientWidth - 65);
+      if (dist <= 8 && (!best || dist < best.dist)) best = {id, dist};
+    }
+    return best ? best.id : null;
+  }
+
+  moveMarker(id, clientX) {
+    const key = id === "x1" ? "markerX1" : "markerX0";
+    this[key] = this.indexAt(clientX);
+    this.emitMarkers();
+    this.draw();
+  }
+
+  markerTime(index) {
+    if (!this.frame || index == null) return "";
+    const span = Math.max(1, this.frame.last_sample_index - this.frame.first_sample_index);
+    const rate = (this.frame.time_end_ns - this.frame.time_start_ns) / span;
+    const seconds = (this.frame.time_start_ns + (index - this.frame.first_sample_index) * rate) / 1e9;
+    return seconds.toFixed(5);
   }
 
   fit() { this.zoom = 1; this.offset = 0; this.draw(); }
@@ -63,6 +165,12 @@ export class Waveform {
 
   draw() {
     const {canvas: c, context: g} = this;
+    c.dataset.view = this.viewMode;
+    c.dataset.zoom = String(this.zoom);
+    c.dataset.offset = String(this.offset);
+    c.dataset.cursor = this.cursor == null ? "" : String(this.cursor);
+    c.dataset.markerX0 = this.markerX0 == null ? "" : String(this.markerX0);
+    c.dataset.markerX1 = this.markerX1 == null ? "" : String(this.markerX1);
     const width = c.clientWidth, height = c.clientHeight;
     if (!width || !height) return;
     const scale = devicePixelRatio || 1;
@@ -156,6 +264,38 @@ export class Waveform {
     if (this.cursor !== null) {
       g.strokeStyle = "#4e6175"; g.setLineDash([4, 3]);
       g.beginPath(); g.moveTo(x(this.cursor), top); g.lineTo(x(this.cursor), top + h); g.stroke();
+      g.setLineDash([]);
+    }
+    const drawMarker = (index, color, text, align, yOffset) => {
+      if (index == null) return;
+      const px = x(index);
+      g.strokeStyle = color; g.lineWidth = 1.5; g.setLineDash([]);
+      g.beginPath(); g.moveTo(px, top); g.lineTo(px, top + h); g.stroke();
+      g.fillStyle = color; g.textAlign = align;
+      g.fillText(text, px + (align === "right" ? -6 : 6), top + yOffset);
+    };
+    drawMarker(this.markerX0, "#e23b3b", `x0 ${this.markerTime(this.markerX0)}`, "right", 14);
+    drawMarker(this.markerX1, "#00a3ad", `x1 ${this.markerTime(this.markerX1)}`, "left", 14);
+    if (this.markerX0 != null && this.markerX1 != null) {
+      const delta = (Number(this.markerTime(this.markerX1)) - Number(this.markerTime(this.markerX0))).toFixed(5);
+      g.fillStyle = "#00a3ad"; g.textAlign = "left";
+      g.fillText(`x1-x0 ${delta}`, x(this.markerX1) + 6, top + 28);
+    }
+    if (this.markerX0 != null) {
+      for (const series of this.series) {
+        let best = null;
+        let distance = Infinity;
+        for (const point of series.points) {
+          if (point.min == null || point.max == null) continue;
+          const next = Math.abs(point.sample_index - this.markerX0);
+          if (next < distance) { best = point; distance = next; }
+        }
+        if (!best) continue;
+        g.fillStyle = "#ffffff"; g.strokeStyle = series.color; g.lineWidth = 1.5;
+        g.beginPath();
+        g.arc(x(this.markerX0), y((best.min + best.max) / 2), 3.5, 0, Math.PI * 2);
+        g.fill(); g.stroke();
+      }
     }
     g.restore();
   }

@@ -458,6 +458,10 @@ export function AnalysisWorkbench() {
           : "实时波形",
         frame: liveMonitor.frame,
         series: liveMonitor.series,
+        view: liveMonitor.subscribed && !liveMonitor.paused && liveMonitor.status?.stream === "streaming"
+          ? "follow"
+          : "inspect",
+        markers: true,
         emptyHint: !liveMonitor.subscribed
           ? "点击开始监视显示"
           : liveMonitor.status?.stream === "streaming" ? "等待第一帧" : "点击开始采集",
@@ -547,6 +551,8 @@ export function AnalysisWorkbench() {
     monitor,
     liveMonitor.frame,
     liveMonitor.series,
+    liveMonitor.paused,
+    liveMonitor.subscribed,
     liveMonitor.status?.stream,
   ]);
 

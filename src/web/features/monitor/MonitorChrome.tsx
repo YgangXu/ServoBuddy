@@ -135,7 +135,7 @@ export function MonitorStatus({monitor}: {monitor: LiveMonitor}) {
         显示淘汰 {display?.evicted_samples ?? 0}
         {" · "}
         丢弃批次 {display?.dropped_batches ?? 0}
-        。运行中画面贴住最新窗口，纵轴按当前可见曲线适应。暂停显示和停止监视显示都不停止采集，也不发送 HALT。停止采集才会停止采样，并收尾正在进行的录制。录制写入采集批次的全部通道，不看勾选。
+        。运行中横轴贴住最新窗口，纵轴按当前可见曲线适应，这时不留下缩放，x0 和 x1 也会关掉。暂停显示或停止后可以滚轮缩放、拖动平移，并勾选 x0、x1 后拖动两条竖线。双击或「适应窗口」恢复整段。这些操作不停止采集，也不发送 HALT。停止采集才会停止采样，并收尾正在进行的录制。录制写入采集批次的全部通道，不看勾选。
       </p>
       {monitor.notice ? <p className="monitor-notice">{monitor.notice}</p> : null}
     </section>
