@@ -3,8 +3,54 @@
 import {useRef, useState} from "react";
 import {WaveformHost, type WaveformHostHandle} from "@/core/visualization/WaveformHost";
 import {COLORS} from "@/services/api/samples";
+import {fetchFrame} from "@/features/monitor/api";
 import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
+import {getAuthToken} from "@/services/api/client";
+import {samplesToPlotCsv} from "./plotCsv";
 import "./viewer.css";
+
+async function readStoppedPlot(
+  first: number,
+  count: number,
+  channels: readonly {id: string; name: string}[],
+): Promise<string> {
+  const pageSize = 2048;
+  const parts: ArrayBuffer[] = [];
+  let timeBase = {t0_ns: 0, period_ns: 1_000_000};
+  for (let offset = 0; offset < count; offset += pageSize) {
+    const pageCount = Math.min(pageSize, count - offset);
+    const response = await fetch(
+      `/api/v1/monitor/samples?from_sample_index=${first + offset}`
+      + `&sample_count=${pageCount}`
+      + `&channel_ids=${encodeURIComponent(channels.map(item => item.id).join(","))}`,
+      {headers: getAuthToken() ? {Authorization: `Bearer ${getAuthToken()}`} : {}},
+    );
+    if (!response.ok) {
+      const problem = await response.json().catch(() => ({} as {error?: {message?: string}}));
+      throw new Error(problem.error?.message || `读取样本失败 (${response.status})`);
+    }
+    const parsed = JSON.parse(response.headers.get("X-Time-Base") || "{}") as {t0_ns?: number; period_ns?: number};
+    timeBase = {t0_ns: parsed.t0_ns ?? 0, period_ns: parsed.period_ns ?? 1_000_000};
+    parts.push(await response.arrayBuffer());
+  }
+  const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.byteLength, 0));
+  let cursor = 0;
+  for (const part of parts) {
+    bytes.set(new Uint8Array(part), cursor);
+    cursor += part.byteLength;
+  }
+  return samplesToPlotCsv(bytes.buffer, channels, first, timeBase);
+}
+
+function downloadText(filename: string, contents: string) {
+  const url = URL.createObjectURL(new Blob([contents], {type: "text/csv;charset=utf-8"}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 
 const TRACE_CHANNELS = ["CH0", "CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8", "CH9"];
 const TRACE_TYPES = ["uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "float"];
@@ -102,10 +148,33 @@ export function VarViewer() {
   const [query, setQuery] = useState("");
   const [groups, setGroups] = useState([{name: "new group0", plots: ["new plot0"]}]);
   const [selectedPlot, setSelectedPlot] = useState("new plot0");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const streaming = monitor.status?.stream === "streaming";
   const follow = Boolean(monitor.subscribed && !monitor.paused && streaming);
   const rate = monitor.status ? `${monitor.status.rate_hz.toFixed(2)} Hz` : "— Hz";
   const shown = monitor.variables.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()));
+
+  const exportStoppedPlot = async () => {
+    setExporting(true);
+    setExportError("");
+    try {
+      const meta = await fetchFrame();
+      if (!meta) throw new Error("图里还没有样本");
+      const count = meta.last_sample_index - meta.first_sample_index + 1;
+      if (count < 1) throw new Error("图里还没有样本");
+      const channels = monitor.variables
+        .filter(item => monitor.visibleIds.includes(item.id))
+        .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+      if (channels.length === 0) throw new Error("图上没有序列");
+      const csv = await readStoppedPlot(meta.first_sample_index, count, channels);
+      downloadText(`${selectedPlot}.csv`, csv);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <section className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
@@ -239,9 +308,15 @@ export function VarViewer() {
                   <li key={series.channelId || series.name}>{series.name}</li>
                 ))}
               </ul>
-              <button type="button" disabled title="从停止后的图导出，不改 Dataset">
+              <button
+                type="button"
+                disabled={streaming || exporting || monitor.frame == null}
+                title={streaming ? "采集停止后再导出" : "导出当前图的样本，不改 Dataset"}
+                onClick={() => { void exportStoppedPlot(); }}
+              >
                 Export plot to *.csv
               </button>
+              {exportError ? <p className="mcu-missing">{exportError}</p> : null}
             </div>
           </div>
         </aside>
