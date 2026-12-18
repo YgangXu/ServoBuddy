@@ -1,6 +1,9 @@
 /** MCUViewer 1.1.0 plot groups. Names are unique and listed in std::map order. */
 
+import type {Options} from "./plotData";
+
 export interface ViewerPlot {
+  options?: Options;
   name: string;
   visible: boolean;
   /** Null follows the live visible channels. A list is this plot's own series. */

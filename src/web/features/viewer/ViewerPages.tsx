@@ -26,6 +26,8 @@ import {
   visiblePlots,
   seriesForPlot,
 } from "./plotTree";
+import {defaults, digital, type Mode} from "./plotData";
+import {ValuePlot, useColumns, numberText} from "./ValuePlot";
 import "./viewer.css";
 
 async function readStoppedPlot(
@@ -202,6 +204,15 @@ export function VarViewer() {
   const statOptions = [...plotVariables].sort((left, right) => (
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0
   ));
+  const [layout, setLayout] = useState("stack");
+  const [options, setOptions] = useState(defaults);
+  const [threshold, setThreshold] = useState(0);
+  const [isDigital, setDigital] = useState(false);
+  const [cursors, setCursors] = useState<{x0: number | null; x1: number | null}>({x0:null, x1:null});
+  const mode = selected?.options?.mode ?? "Curve";
+  const valueIds = drawn.flatMap(plot => plot.options && plot.options.mode !== "Curve"
+    ? seriesForPlot(plot, monitor.series, monitor.visibleIds).map(s => s.channelId || "") : []);
+  const columns = useColumns(monitor.frame, [...new Set(valueIds.filter(Boolean))], streaming);
   const marks = markerOn[tree.selectedPlot] ?? {x0: false, x1: false};
 
   useEffect(() => {
@@ -211,6 +222,7 @@ export function VarViewer() {
   const openEditor = (kind: "group" | "plot", name: string) => {
     setMenu(null);
     setSeriesMenu(null);
+    setOptions(tree.groups.flatMap(g => g.plots).find(p => p.name === name)?.options ?? defaults);
     setDraft(name);
     setNameError("");
     setEditor({kind, from: name});
@@ -225,9 +237,13 @@ export function VarViewer() {
       setNameError(applied.error);
       return false;
     }
-    if (applied.tree === tree) return true;
-    setTree(applied.tree);
-    if (editor.kind === "plot" && draft !== editor.from) {
+    const target = draft || editor.from;
+    setTree(editor.kind === "group" ? applied.tree : {
+      ...applied.tree,
+      groups: applied.tree.groups.map(g => ({...g, plots:g.plots.map(p =>
+        p.name === target ? {...p, options} : p)})),
+    });
+    if (editor.kind === "plot" && draft && draft !== editor.from) {
       setMarkerOn(current => {
         if (!current[editor.from]) return current;
         const next = {...current, [draft]: current[editor.from]};
@@ -253,7 +269,8 @@ export function VarViewer() {
     setStatSeries("");
     setSelectRange(false);
     setStatEdges(null);
-  }, [tree.selectedPlot]);
+    setCursors({x0:null, x1:null});
+  }, [tree.selectedPlot, mode]);
 
   useEffect(() => {
     if (!streaming) return;
@@ -266,9 +283,11 @@ export function VarViewer() {
   useEffect(() => {
     hostRef.current?.setMarker("x0", marks.x0);
     hostRef.current?.setMarker("x1", marks.x1);
-  }, [marks.x0, marks.x1, tree.selectedPlot, drawn.length]);
+  }, [marks.x0, marks.x1, tree.selectedPlot, drawn.length, mode]);
 
   useEffect(() => {
+    setStatSamples(null);
+    setStatError("");
     if (streaming || !statSeries || !monitor.frame) {
       setStatSamples(null);
       return;
@@ -299,6 +318,14 @@ export function VarViewer() {
       selectRange,
     )
     : null;
+
+  const seconds = (index: number) => monitor.frame ? indexSeconds(monitor.frame, index) : 0;
+  const logic = isDigital && statSamples && monitor.frame
+    ? digital(statSamples, timeBaseFromFrame(monitor.frame).period_ns / 1e9, threshold,
+      selectRange && statEdges ? [seconds(statEdges.x0), seconds(statEdges.x1)] : undefined)
+    : null;
+  const cursorDelta = cursors.x0 != null && cursors.x1 != null
+    ? Math.abs(seconds(cursors.x1) - seconds(cursors.x0)) : 0;
 
   const exportStoppedPlot = async () => {
     setExporting(true);
@@ -476,7 +503,7 @@ export function VarViewer() {
                 <input
                   type="checkbox"
                   aria-label="x0 marker"
-                  disabled={follow}
+                  disabled={follow || mode !== "Curve"}
                   checked={marks.x0 && !follow}
                   onChange={event => {
                     const enabled = event.target.checked;
@@ -489,7 +516,7 @@ export function VarViewer() {
                 <input
                   type="checkbox"
                   aria-label="x1 marker"
-                  disabled={follow}
+                  disabled={follow || mode !== "Curve"}
                   checked={marks.x1 && !follow}
                   onChange={event => {
                     const enabled = event.target.checked;
@@ -521,7 +548,7 @@ export function VarViewer() {
                     select range
                     <input
                       type="checkbox"
-                      aria-label="select range"
+                      aria-label="select range" disabled={mode !== "Curve"}
                       checked={selectRange}
                       onChange={event => {
                         setSelectRange(event.target.checked);
@@ -530,13 +557,26 @@ export function VarViewer() {
                     />
                   </label>
                   <p>{statName}</p>
+                  <label>信号类型<select aria-label="信号类型" value={isDigital ? "D" : "A"}
+                    onChange={e => setDigital(e.target.value === "D")}>
+                    <option value="A">模拟量</option><option value="D">数字量</option>
+                  </select></label>
                   <p>t0: {statReadout.t0.toFixed(5)}</p>
                   <p>t1: {statReadout.t1.toFixed(5)}</p>
                   <p>t1-t0: {statReadout.dt.toFixed(5)}</p>
+                  {logic ? <>
+                    <label>高电平阈值<input type="number" step="any" value={threshold}
+                      onChange={e => setThreshold(Number(e.target.value))} /></label>
+                    <p>上升沿 {logic.rising} · 下降沿 {logic.falling}</p>
+                    <p>高电平 (s) {logic.high.map(numberText).join(" – ") || "—"}</p>
+                    <p>低电平 (s) {logic.low.map(numberText).join(" – ") || "—"}</p>
+                    <p>频率 (Hz) {logic.hz.map(numberText).join(" – ") || "—"}</p>
+                  </> : <>
                   <p>min: {statReadout.min.toPrecision(6)}</p>
                   <p>max: {statReadout.max.toPrecision(6)}</p>
                   <p>mean: {statReadout.mean.toPrecision(6)}</p>
                   <p>stddev: {statReadout.stddev.toPrecision(6)}</p>
+                  </>}
                 </div>
               ) : null}
               {statError ? <p className="mcu-missing">{statError}</p> : null}
@@ -588,26 +628,52 @@ export function VarViewer() {
           </div>
         </aside>
         <section className="mcu-plots" aria-label="Plots">
-          <h2>Plots</h2>
-          <div className="mcu-plot-stack" data-last-sample={monitor.frame?.last_sample_index}>
+          <div className="plot-tools">
+            <strong>Plots</strong>
+            <select aria-label="多图布局" value={layout} onChange={e => setLayout(e.target.value)}>
+              <option value="stack">上下</option><option value="row">左右</option><option value="grid">网格</option>
+            </select>
+            {selected && <button onClick={() => openEditor("plot", selected.name)}>图形属性</button>}
+            {mode === "Curve" && <>
+              <button disabled={follow} onClick={() => hostRef.current?.fit()}>适应窗口</button>
+              <span>滚轮缩放 · 拖动平移</span>
+              {cursors.x0 != null && cursors.x1 != null && !streaming &&
+                <output>Δt {numberText(cursorDelta)} s · 1/Δt {numberText(cursorDelta ? 1/cursorDelta : undefined)} Hz</output>}
+            </>}
+          </div>
+          <div className="mcu-plot-stack" data-layout={layout} data-last-sample={monitor.frame?.last_sample_index}>
             {(drawn.length > 0 ? drawn : [null]).map(plot => (
               <div
                 key={plot?.name ?? "empty"}
                 className="plot-canvas"
+                data-selected={plot?.name === tree.selectedPlot}
+                onPointerDownCapture={() => {
+                  if (plot && plot.name !== tree.selectedPlot) setTree(current => selectPlot(current, plot.name));
+                }}
                 onDragOver={event => event.preventDefault()}
                 onDrop={event => { if (plot) dropSeries(plot.name, event); }}
               >
-                {plot ? (
+                {plot && <div className="plot-caption" onDoubleClick={() => openEditor("plot", plot.name)}>
+                  {plot.name}　·　{plot.options?.mode ?? "Curve"}
+                </div>}
+                {plot?.options && plot.options.mode !== "Curve" ? (
+                  <ValuePlot name={plot.name} options={plot.options} columns={columns}
+                    series={seriesForPlot(plot, monitor.series, monitor.visibleIds)} />
+                ) : plot ? (
+                  <div className="curve-body" data-grid={plot.options?.grid ?? true}>
                   <WaveformHost
+                    onMarkers={plot.name === tree.selectedPlot ? setCursors : undefined}
                     ref={plot.name === tree.selectedPlot ? hostRef : undefined}
                     frame={monitor.frame}
                     series={seriesForPlot(plot, monitor.series, monitor.visibleIds)}
                     view={follow ? "follow" : "inspect"}
                     markers={plot.name === tree.selectedPlot}
                     stats={plot.name === tree.selectedPlot && selectRange && !follow}
-                    onStatsRange={plot.name === tree.selectedPlot ? setStatEdges : undefined}
+                    onStatsRange={plot.name === tree.selectedPlot ? edges => setStatEdges(old =>
+                      old?.x0 === edges?.x0 && old?.x1 === edges?.x1 ? old : edges) : undefined}
                     aria-label={plot.name}
                   />
+                  </div>
                 ) : null}
               </div>
             ))}
@@ -639,6 +705,18 @@ export function VarViewer() {
               }}
             />
           </label>
+          {editor?.kind === "plot" && <div className="plot-fields">
+            <label>图形类型<select value={options.mode} onChange={e => setOptions({...options, mode:e.target.value as Mode})}>
+              {["Curve", "Bar", "Table", "XY"].map(type => <option key={type}>{type}</option>)}
+            </select></label>
+            {options.mode === "XY" && <label>X 轴<select value={options.xId} onChange={e => setOptions({...options, xId:e.target.value})}>
+              <option value="">首个通道</option>
+              {statOptions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select></label>}
+            {(options.mode === "Curve" || options.mode === "XY") && <label>
+              <input type="checkbox" checked={options.grid} onChange={e => setOptions({...options, grid:e.target.checked})} />显示网格
+            </label>}
+          </div>}
           {nameError ? <p role="alert">{nameError}</p> : null}
           <button type="submit">Done</button>
         </form>

@@ -316,3 +316,49 @@
 .mcu-dialog::backdrop {
   background: rgba(23, 50, 77, 0.25);
 }
+
+.plot-tools, .plot-fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: #47617d;
+  font-size: 12px;
+  padding: 6px 10px;
+  background: #f7faff;
+}
+.plot-tools output { margin-left: auto; color: #075fb9; font-variant-numeric: tabular-nums; }
+.plot-tools button, .plot-tools select, .plot-fields select, .value-xy button {
+  font: inherit; color: #184575; background: white; border: 1px solid #cbd9e8;
+  border-radius: 4px; padding: 4px 8px;
+}
+.plot-tools button:disabled { opacity: .55; }
+.plot-fields { margin: 12px 0; }
+.plot-fields label { display: flex; align-items: center; gap: 6px; }
+.mcu-plot-stack[data-layout] {
+  display: grid; gap: 5px; padding: 5px; background: #edf2f8;
+  grid-auto-rows: minmax(170px, 1fr); grid-template-columns: minmax(0, 1fr); overflow: auto;
+}
+.mcu-plot-stack[data-layout="row"] {
+  grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(260px, 1fr);
+  grid-template-rows: minmax(170px, 1fr);
+}
+.mcu-plot-stack[data-layout="grid"]:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(240px, 1fr)); }
+.mcu-plot-stack[data-layout] > .plot-canvas {
+  display: flex; flex-direction: column; min-width: 0; background: #fff;
+  border: 1px solid #d3deeb; border-radius: 5px; overflow: hidden;
+}
+.mcu-plot-stack .plot-canvas[data-selected="true"] { border-color: #559ef7; }
+.plot-caption { padding: 5px 10px; color: #254567; font: 600 12px system-ui; background: #f6f9fd; cursor: pointer; }
+.plot-canvas[data-selected="true"] .plot-caption { background: #e6f1ff; color: #0959ac; }
+.curve-body, .value-scroll, .value-xy { flex: 1; min-height: 0; min-width: 0; }
+.value-scroll, .value-xy { padding: 10px; font-size: 12px; color: #385676; font-variant-numeric: tabular-nums; }
+.value-scroll { overflow: auto; }
+.value-scroll table { width: 100%; text-align: right; border-collapse: collapse; }
+.value-scroll :is(td, th) { padding: 7px; border-bottom: 1px solid #e3ebf6; }
+.value-scroll :is(td, th):first-child { text-align: left; }
+.value-bar { display: grid; gap: 8px; grid-template-columns: 25% 1fr 20%; align-items: center; padding: 10px 0; }
+.value-bar > div { position: relative; height: 20px; background: linear-gradient(90deg,#f0f5fb 49.8%,#99abc1 50%,#f0f5fb 50.2%); }
+.value-bar i { position: absolute; height: 100%; border-radius: 2px; }
+.value-xy { display: flex; flex-direction: column; overscroll-behavior: contain; }
+.value-xy > svg { flex: 1; min-height: 0; width: 100%; }

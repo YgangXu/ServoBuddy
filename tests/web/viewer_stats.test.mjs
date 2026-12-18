@@ -3,6 +3,7 @@
  * RUNNING clears it back to OFF. The numbers use the analog interval already
  * shared with the analysis page.
  */
+import {decodeColumns, pairs, digital} from "../../src/web/features/viewer/plotData.ts";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {mkdtemp, rm} from "node:fs/promises";
@@ -48,6 +49,7 @@ test("stopped Var Viewer shows analog statistics and clears them while running",
     await page.getByRole("button", {name: "RUNNING"}).waitFor();
     assert.equal(await statistics.isDisabled(), true);
     await page.getByLabel("plot series").getByText("current").waitFor();
+    await page.locator(".mcu-plot-stack[data-last-sample]").waitFor();
     await page.getByRole("button", {name: "RUNNING"}).click();
     await page.getByRole("button", {name: "STOPPED"}).waitFor();
     await statistics.selectOption({label: "current"});
@@ -57,9 +59,57 @@ test("stopped Var Viewer shows analog statistics and clears them while running",
     await panel.getByText("t1-t0:", {exact: false}).waitFor();
     await panel.getByLabel("select range").check();
     assert.equal(await panel.getByLabel("select range").isChecked(), true);
+    const canvas = page.locator(".curve-body canvas");
+    await page.waitForFunction(() => document.querySelector(".curve-body canvas")?.dataset.statsX0);
+    await panel.getByLabel("信号类型").selectOption("D");
+    await panel.getByText(/上升沿/).waitFor();
+    await panel.getByLabel("select range").uncheck();
+    await page.getByLabel("x0 marker").check();
+    await page.getByLabel("x1 marker").check();
+    await page.locator(".plot-tools output").waitFor();
+    await canvas.hover();
+    await page.mouse.wheel(0, -120);
+    await page.waitForFunction(() => Number(document.querySelector(".curve-body canvas")?.dataset.zoom) > 1);
+    await page.getByRole("button", {name:"适应窗口"}).click();
+    assert.equal(await canvas.getAttribute("data-zoom"), "1");
+    for (const mode of ["Bar", "Table", "XY", "Curve"]) {
+      await page.getByRole("button", {name:"图形属性"}).click();
+      const dialog = page.getByRole("dialog", {name:"Plot Edit"});
+      await dialog.getByLabel("图形类型").selectOption(mode);
+      if (mode === "XY") await dialog.getByLabel("X 轴").selectOption({label:"current"});
+      await dialog.getByRole("button", {name:"Done"}).click();
+      await dialog.waitFor({state:"hidden"});
+      if (mode === "Bar") await page.locator(".value-bar b").first().filter({hasText:/[0-9]/}).waitFor();
+      if (mode === "Table") await page.locator(".value-scroll tbody td").nth(1).filter({hasText:/[0-9]/}).waitFor();
+      if (mode === "XY") await page.locator(".value-xy [data-pairs]").first().waitFor({state:"attached"});
+      if (mode === "Curve") await canvas.waitFor();
+    }
+    await page.getByRole("button", {name:"Add plot"}).click();
+    await page.getByLabel("多图布局").selectOption("grid");
+    const boxes = await page.locator(".mcu-plot-stack > .plot-canvas").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().x));
+    assert.ok(boxes[1] > boxes[0]);
   } finally {
     await browser?.close();
     await stopServer(server);
     await rm(workspace, {recursive: true, force: true});
   }
+});
+
+test("digital pulse limits exclude partial pulses and do not cross quality gaps", () => {
+  const samples = [0,1,1,0,0,0,1,1,0].map((value,time) => ({value,time}));
+  const result = digital(samples, 1, 0.5);
+  assert.deepEqual(result, {high:[2,2], low:[3,3], hz:[0.2,0.2], rising:2, falling:2});
+  assert.deepEqual(digital(samples.filter(s => s.time !== 4),1,0.5).hz, []);
+  assert.deepEqual(digital(samples,1,0.5,[8,3]).high,[2,2]);
+  assert.deepEqual(digital(samples,1,1).high,[]);
+});
+
+test("XY retains row alignment when one channel has bad quality", () => {
+  const bytes = new ArrayBuffer(30);
+  const view = new DataView(bytes);
+  [1,10,2,20,3,30].forEach((v,i) => view.setFloat32(i*5,v,true));
+  view.setUint8(14,1);
+  const columns = decodeColumns(bytes,["a","b"],3);
+  assert.deepEqual(pairs(columns.get("a"),columns.get("b")),[[1,10],[3,30]]);
+  assert.throws(() => decodeColumns(bytes,["a"],3));
 });

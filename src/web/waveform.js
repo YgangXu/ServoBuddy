@@ -25,8 +25,10 @@ export class Waveform {
     listen("wheel", event => {
       event.preventDefault();
       if (!this.inspect) return;
+      const anchor = 1 - this.plotFraction(event.clientX);
+      const previousSpan = 1 / this.zoom;
       this.zoom = Math.min(64, Math.max(1, this.zoom * (event.deltaY < 0 ? 1.25 : .8)));
-      this.offset = Math.min(this.offset, 1 - 1 / this.zoom);
+      this.offset = Math.max(0, Math.min(this.offset + anchor * (previousSpan - 1 / this.zoom), 1 - 1 / this.zoom));
       this.draw();
     }, {passive: false});
     const placeCursor = (clientX) => {
@@ -299,7 +301,7 @@ export class Waveform {
     const pad = Math.max((ymax - ymin) * .1, Math.abs(ymax) * 1e-6, 1e-12);
     ymin -= pad; ymax += pad;
     const y = value => top + (ymax - value) / (ymax - ymin) * h;
-    g.strokeStyle = "#e4ebf3"; g.fillStyle = "#52667a";
+    g.strokeStyle = c.parentElement?.dataset?.grid === "false" ? "transparent" : "#e4ebf3"; g.fillStyle = "#52667a";
     g.font = "11px system-ui";
     for (let i = 0; i <= 8; i++) {
       const px = left + i * w / 8;
