@@ -13,9 +13,13 @@ import {chromium} from "playwright";
 import {
   addGroup,
   addPlot,
+  addSeries,
   deleteGroup,
   deletePlot,
   initialPlotTree,
+  removeSeries,
+  renameGroup,
+  renamePlot,
   selectGroup,
   setPlotVisible,
   visiblePlots,
@@ -48,6 +52,27 @@ test("deleting the last group restores new group0 and drops its plots", () => {
   const emptied = deleteGroup(tree, "new group1");
   assert.deepEqual(emptied.groups.map(group => group.name), ["new group0"]);
   assert.equal(deletePlot(addPlot(initialPlotTree()), "new plot1").selectedPlot, "new plot0");
+});
+
+test("rename rejects a taken plot name and a drop adds one series", () => {
+  const taken = renamePlot(initialPlotTree(), "new plot0", "new plot0");
+  assert.equal(taken.error, null);
+  const added = addPlot(initialPlotTree());
+  const clash = renamePlot(added, "new plot1", "new plot0");
+  assert.equal(clash.error, "Plot already exists!");
+  const renamed = renamePlot(added, "new plot1", "speed plot");
+  assert.equal(renamed.error, null);
+  assert.equal(renamed.tree.selectedPlot, "speed plot");
+  const grouped = renameGroup(addGroup(initialPlotTree()), "new group1", "new group0");
+  assert.equal(grouped.error, "Group already exists!");
+
+  const empty = addPlot(initialPlotTree());
+  const once = addSeries(empty, "new plot1", "speed");
+  const twice = addSeries(once, "new plot1", "speed");
+  assert.deepEqual(twice.groups[0].plots[1].seriesIds, ["speed"]);
+  const followed = addSeries(initialPlotTree(), "new plot0", "current", ["speed"]);
+  assert.deepEqual(followed.groups[0].plots[0].seriesIds, ["speed", "current"]);
+  assert.deepEqual(removeSeries(followed, "new plot0", "speed").groups[0].plots[0].seriesIds, ["current"]);
 });
 
 test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, async () => {
@@ -88,6 +113,30 @@ test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, as
     assert.equal(await page.getByRole("button", {name: "new plot1"}).count(), 0);
     await page.getByRole("button", {name: "new group0"}).click();
     await page.getByLabel("new plot0", {exact: true}).waitFor();
+    const speed = page.locator(".mcu-table").getByRole("button", {name: "speed", exact: true});
+    await speed.waitFor();
+    await page.getByRole("button", {name: "Add plot"}).click();
+    await page.getByRole("button", {name: "new plot1", pressed: true}).waitFor();
+    const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+    await speed.dispatchEvent("dragstart", {dataTransfer});
+    await page.getByLabel("plot series").dispatchEvent("drop", {dataTransfer});
+    const probe = await page.evaluate(() => ({
+      drag: window.__drag || "",
+      dropped: window.__dropped || "",
+    }));
+    assert.deepEqual(probe, {drag: "set", dropped: "set"});
+    await page.getByRole("button", {name: "new plot1", pressed: true}).click({button: "right"});
+    await page.getByRole("menuitem", {name: "Properties"}).click();
+    const dialog = page.getByRole("dialog", {name: "Plot Edit"});
+    await dialog.getByLabel("name").fill("speed plot");
+    await dialog.getByRole("button", {name: "Done"}).click();
+    await page.getByRole("button", {name: "speed plot", pressed: true}).waitFor();
+    await page.getByRole("button", {name: "speed plot", pressed: true}).click({button: "right"});
+    await page.getByRole("menuitem", {name: "Properties"}).click();
+    await dialog.getByLabel("name").fill("new plot0");
+    await dialog.getByRole("button", {name: "Done"}).click();
+    await dialog.getByRole("alert").waitFor();
+    assert.match(await dialog.getByRole("alert").innerText(), /Plot already exists/);
   } finally {
     await browser?.close();
     await stopServer(server);

@@ -1,6 +1,6 @@
 /** MCUViewer 1.1.0 pages: Var Viewer and Trace Viewer. Analysis stays a separate page. */
 
-import {useEffect, useRef, useState} from "react";
+import {useEffect, useRef, useState, type DragEvent} from "react";
 import {WaveformHost, type WaveformHostHandle} from "@/core/visualization/WaveformHost";
 import {COLORS} from "@/services/api/samples";
 import {analogInterval} from "@/features/analysis/intervalStats";
@@ -12,10 +12,14 @@ import {samplesToPlotCsv} from "./plotCsv";
 import {
   addGroup,
   addPlot,
+  addSeries,
   deleteGroup,
   deletePlot,
   initialPlotTree,
   orderedGroups,
+  removeSeries,
+  renameGroup,
+  renamePlot,
   selectGroup,
   selectPlot,
   setPlotVisible,
@@ -173,9 +177,14 @@ function ViewerMenu({sampling}: {sampling: string}) {
 export function VarViewer() {
   const monitor = useLiveMonitor(true);
   const hostRef = useRef<WaveformHostHandle>(null);
+  const editRef = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [tree, setTree] = useState(initialPlotTree);
   const [menu, setMenu] = useState<{kind: "group" | "plot"; name: string} | null>(null);
+  const [editor, setEditor] = useState<{kind: "group" | "plot"; from: string} | null>(null);
+  const [draft, setDraft] = useState("");
+  const [nameError, setNameError] = useState("");
+  const [seriesMenu, setSeriesMenu] = useState<string | null>(null);
   const [markerOn, setMarkerOn] = useState<Record<string, {x0: boolean; x1: boolean}>>({});
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
@@ -200,6 +209,48 @@ export function VarViewer() {
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0
   ));
   const marks = markerOn[tree.selectedPlot] ?? {x0: false, x1: false};
+
+  useEffect(() => {
+    if (editor) editRef.current?.showModal();
+  }, [editor]);
+
+  const openEditor = (kind: "group" | "plot", name: string) => {
+    setMenu(null);
+    setSeriesMenu(null);
+    setDraft(name);
+    setNameError("");
+    setEditor({kind, from: name});
+  };
+
+  const commitName = () => {
+    if (!editor) return false;
+    const applied = editor.kind === "plot"
+      ? renamePlot(tree, editor.from, draft)
+      : renameGroup(tree, editor.from, draft);
+    if (applied.error) {
+      setNameError(applied.error);
+      return false;
+    }
+    setTree(applied.tree);
+    if (editor.kind === "plot" && draft !== editor.from) {
+      setMarkerOn(current => {
+        if (!current[editor.from]) return current;
+        const next = {...current, [draft]: current[editor.from]};
+        delete next[editor.from];
+        return next;
+      });
+    }
+    setEditor(current => (current ? {...current, from: draft} : current));
+    setNameError("");
+    return true;
+  };
+
+  const dropSeries = (plotName: string, event: DragEvent) => {
+    event.preventDefault();
+    const channelId = event.dataTransfer.getData("text/plain");
+    if (!channelId) return;
+    setTree(current => addSeries(selectPlot(current, plotName), plotName, channelId, monitor.visibleIds));
+  };
 
   useEffect(() => {
     setStatSeries("");
@@ -317,7 +368,16 @@ export function VarViewer() {
                         className="mcu-swatch"
                         style={{background: COLORS[index % COLORS.length]}}
                       />
-                      <button type="button" onClick={() => monitor.selectChannel(item.id, false)}>
+                      <button
+                        type="button"
+                        draggable
+                        onDragStart={event => {
+                          event.dataTransfer.setData("text/plain", item.id);
+                          event.dataTransfer.effectAllowed = "copy";
+                          (window as unknown as {__drag?: string}).__drag = item.id;
+                        }}
+                        onClick={() => monitor.selectChannel(item.id, false)}
+                      >
                         {item.name}
                       </button>
                     </span>
@@ -367,6 +427,7 @@ export function VarViewer() {
                             type="button"
                             aria-pressed={tree.selectedPlot === plot.name}
                             onClick={() => { setTree(current => selectPlot(current, plot.name)); setMenu(null); }}
+                            onDoubleClick={() => openEditor("plot", plot.name)}
                             onContextMenu={event => {
                               event.preventDefault();
                               setTree(current => selectPlot(current, plot.name));
@@ -400,6 +461,9 @@ export function VarViewer() {
                     }}
                   >
                     {menu.kind === "group" ? "Delete group" : "Delete plot"}
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => openEditor(menu.kind, menu.name)}>
+                    Properties
                   </button>
                 </div>
               ) : null}
@@ -474,9 +538,37 @@ export function VarViewer() {
                 </div>
               ) : null}
               {statError ? <p className="mcu-missing">{statError}</p> : null}
-              <ul className="mcu-series" aria-label="plot series">
-                {seriesForPlot(selected, monitor.series).map(series => (
-                  <li key={series.channelId || series.name}>{series.name}</li>
+              <ul
+                className="mcu-series"
+                aria-label="plot series"
+                onDragOver={event => event.preventDefault()}
+                onDrop={event => dropSeries(tree.selectedPlot, event)}
+              >
+                {statOptions.map(item => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onContextMenu={event => {
+                        event.preventDefault();
+                        setMenu(null);
+                        setSeriesMenu(item.id);
+                      }}
+                    >
+                      {item.name}
+                    </button>
+                    {seriesMenu === item.id ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setTree(current => removeSeries(current, current.selectedPlot, item.id, monitor.visibleIds));
+                          setSeriesMenu(null);
+                        }}
+                      >
+                        Delete var
+                      </button>
+                    ) : null}
+                  </li>
                 ))}
               </ul>
               <button
@@ -495,7 +587,12 @@ export function VarViewer() {
           <h2>Plots</h2>
           <div className="mcu-plot-stack">
             {(drawn.length > 0 ? drawn : [null]).map(plot => (
-              <div key={plot?.name ?? "empty"} className="plot-canvas">
+              <div
+                key={plot?.name ?? "empty"}
+                className="plot-canvas"
+                onDragOver={event => event.preventDefault()}
+                onDrop={event => { if (plot) dropSeries(plot.name, event); }}
+              >
                 {plot ? (
                   <WaveformHost
                     ref={plot.name === tree.selectedPlot ? hostRef : undefined}
@@ -513,6 +610,35 @@ export function VarViewer() {
           </div>
         </section>
       </div>
+      <dialog
+        className="mcu-dialog"
+        ref={editRef}
+        aria-label={editor?.kind === "group" ? "Group Edit" : "Plot Edit"}
+        onClose={() => setEditor(null)}
+      >
+        <form
+          method="dialog"
+          onSubmit={event => {
+            event.preventDefault();
+            if (commitName()) editRef.current?.close();
+          }}
+        >
+          <h2>{editor?.kind === "group" ? "Group Edit" : "Plot Edit"}</h2>
+          <label>
+            name:
+            <input
+              aria-label="name"
+              value={draft}
+              onChange={event => {
+                setDraft(event.target.value);
+                setNameError("");
+              }}
+            />
+          </label>
+          {nameError ? <p role="alert">{nameError}</p> : null}
+          <button type="submit">Done</button>
+        </form>
+      </dialog>
     </section>
   );
 }

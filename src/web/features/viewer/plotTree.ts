@@ -109,6 +109,81 @@ export function deletePlot(tree: PlotTree, name: string): PlotTree {
   return {...tree, groups, selectedPlot};
 }
 
+export function renamePlot(tree: PlotTree, oldName: string, newName: string): {tree: PlotTree; error: string | null} {
+  if (!tree.groups.some(group => group.plots.some(plot => plot.name === oldName))) {
+    return {tree, error: null};
+  }
+  if (!newName || newName === oldName) return {tree, error: null};
+  if (plotNames(tree).has(newName)) return {tree, error: "Plot already exists!"};
+  return {
+    error: null,
+    tree: {
+      ...tree,
+      selectedPlot: tree.selectedPlot === oldName ? newName : tree.selectedPlot,
+      groups: tree.groups.map(group => ({
+        ...group,
+        plots: group.plots.map(plot => (plot.name === oldName ? {...plot, name: newName} : plot)),
+      })),
+    },
+  };
+}
+
+export function renameGroup(tree: PlotTree, oldName: string, newName: string): {tree: PlotTree; error: string | null} {
+  if (!tree.groups.some(group => group.name === oldName)) return {tree, error: null};
+  if (!newName || newName === oldName) return {tree, error: null};
+  if (tree.groups.some(group => group.name === newName)) {
+    return {tree, error: "Group already exists!"};
+  }
+  return {
+    error: null,
+    tree: {
+      ...tree,
+      activeGroup: tree.activeGroup === oldName ? newName : tree.activeGroup,
+      groups: tree.groups.map(group => (group.name === oldName ? {...group, name: newName} : group)),
+    },
+  };
+}
+
+export function addSeries(
+  tree: PlotTree,
+  plotName: string,
+  channelId: string,
+  followIds: readonly string[] = [],
+): PlotTree {
+  if (!channelId) return tree;
+  return {
+    ...tree,
+    groups: tree.groups.map(group => ({
+      ...group,
+      plots: group.plots.map(plot => {
+        if (plot.name !== plotName) return plot;
+        const current = plot.seriesIds == null ? [...followIds] : [...plot.seriesIds];
+        if (current.includes(channelId)) return {...plot, seriesIds: current};
+        return {...plot, seriesIds: [...current, channelId]};
+      }),
+    })),
+  };
+}
+
+export function removeSeries(
+  tree: PlotTree,
+  plotName: string,
+  channelId: string,
+  followIds: readonly string[] = [],
+): PlotTree {
+  return {
+    ...tree,
+    groups: tree.groups.map(group => ({
+      ...group,
+      plots: group.plots.map(plot => {
+        if (plot.name !== plotName) return plot;
+        const current = plot.seriesIds == null ? [...followIds] : [...plot.seriesIds];
+        return {...plot, seriesIds: current.filter(id => id !== channelId)};
+      }),
+    })),
+  };
+}
+
 export function deleteGroup(tree: PlotTree, name: string): PlotTree {
   let groups = tree.groups.filter(group => group.name !== name);
   if (groups.length === 0) groups = [{name: "new group0", plots: []}];
