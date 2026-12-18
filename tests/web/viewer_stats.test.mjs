@@ -16,7 +16,7 @@ import {chromium} from "playwright";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
-test("stopped Var Viewer shows analog statistics and clears them while running", {timeout: 60000}, async () => {
+test("Var Viewer measures stopped samples, switches four modes and lays out multiple plots", {timeout: 60000}, async () => {
   const workspace = await mkdtemp(resolve(tmpdir(), "servobuddy-stats-"));
   const server = spawn(process.env.SERVOBUDDY_TEST_PYTHON || "python",
     ["-m", "servobuddy.web_server", "--port", "0", "--workspace", workspace], {
@@ -67,6 +67,7 @@ test("stopped Var Viewer shows analog statistics and clears them while running",
     await page.getByLabel("x0 marker").check();
     await page.getByLabel("x1 marker").check();
     await page.locator(".plot-tools output").waitFor();
+    await page.getByLabel("游标测量").getByText(/current.*Δ -?[0-9]/).waitFor();
     await canvas.hover();
     await page.mouse.wheel(0, -120);
     await page.waitForFunction(() => Number(document.querySelector(".curve-body canvas")?.dataset.zoom) > 1);

@@ -362,3 +362,9 @@
 .value-bar i { position: absolute; height: 100%; border-radius: 2px; }
 .value-xy { display: flex; flex-direction: column; overscroll-behavior: contain; }
 .value-xy > svg { flex: 1; min-height: 0; width: 100%; }
+
+.cursor-values {
+  display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 5px 10px;
+  background: white; color: #285578; font: 12px ui-monospace, monospace;
+  max-height: 72px; overflow: auto; border-top: 1px solid #d4e2f1;
+}

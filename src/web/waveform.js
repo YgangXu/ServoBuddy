@@ -25,7 +25,7 @@ export class Waveform {
     listen("wheel", event => {
       event.preventDefault();
       if (!this.inspect) return;
-      const anchor = 1 - this.plotFraction(event.clientX);
+      const anchor = 1 - Math.min(1, Math.max(0, this.plotFraction(event.clientX)));
       const previousSpan = 1 / this.zoom;
       this.zoom = Math.min(64, Math.max(1, this.zoom * (event.deltaY < 0 ? 1.25 : .8)));
       this.offset = Math.max(0, Math.min(this.offset + anchor * (previousSpan - 1 / this.zoom), 1 - 1 / this.zoom));
@@ -406,19 +406,14 @@ export class Waveform {
       g.fillStyle = "#00a3ad"; g.textAlign = "left";
       g.fillText(`x1-x0 ${delta}`, x(this.markerX1) + 6, top + 28);
     }
-    if (this.markerX0 != null) {
+    for (const index of [this.markerX0, this.markerX1]) {
+      if (index == null) continue;
       for (const series of this.series) {
-        let best = null;
-        let distance = Infinity;
-        for (const point of series.points) {
-          if (point.min == null || point.max == null) continue;
-          const next = Math.abs(point.sample_index - this.markerX0);
-          if (next < distance) { best = point; distance = next; }
-        }
-        if (!best) continue;
-        g.fillStyle = "#ffffff"; g.strokeStyle = series.color; g.lineWidth = 1.5;
+        const point = series.points.find(p => p.sample_index === index);
+        if (!point || point.min == null || point.min !== point.max) continue;
+        g.fillStyle = "#fff"; g.strokeStyle = series.color; g.lineWidth = 1.5;
         g.beginPath();
-        g.arc(x(this.markerX0), y((best.min + best.max) / 2), 3.5, 0, Math.PI * 2);
+        g.arc(x(index), y(point.min), 3.5, 0, Math.PI * 2);
         g.fill(); g.stroke();
       }
     }

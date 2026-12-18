@@ -206,14 +206,30 @@ export function VarViewer() {
   ));
   const [layout, setLayout] = useState("stack");
   const [options, setOptions] = useState(defaults);
-  const [threshold, setThreshold] = useState(0);
+  const [threshold, setThreshold] = useState("0");
   const [isDigital, setDigital] = useState(false);
   const [cursors, setCursors] = useState<{x0: number | null; x1: number | null}>({x0:null, x1:null});
   const mode = selected?.options?.mode ?? "Curve";
   const valueIds = drawn.flatMap(plot => plot.options && plot.options.mode !== "Curve"
     ? seriesForPlot(plot, monitor.series, monitor.visibleIds).map(s => s.channelId || "") : []);
-  const columns = useColumns(monitor.frame, [...new Set(valueIds.filter(Boolean))], streaming);
   const marks = markerOn[tree.selectedPlot] ?? {x0: false, x1: false};
+
+  const measuring = !streaming && mode === "Curve" && (marks.x0 || marks.x1);
+  if (measuring) valueIds.push(...statOptions.map(item => item.id));
+  const columns = useColumns(monitor.frame, [...new Set(valueIds.filter(Boolean))], streaming);
+  const firstSample = monitor.frame?.first_sample_index ?? 0;
+  const plotSeries = (plot: NonNullable<typeof selected>) => {
+    const series = seriesForPlot(plot, monitor.series, monitor.visibleIds);
+    if (!measuring || selected?.name !== plot.name) return series;
+    return series.map(item => {
+      const values = columns.data.get(item.channelId || "");
+      if (!values) return item;
+      return {...item, points:values.map((n,i) => {
+        const value = Number.isFinite(n) ? n : null;
+        return {sample_index:firstSample + i, min:value, max:value};
+      })};
+    });
+  };
 
   useEffect(() => {
     if (editor) editRef.current?.showModal();
@@ -282,8 +298,10 @@ export function VarViewer() {
 
   useEffect(() => {
     hostRef.current?.setMarker("x0", marks.x0);
+  }, [marks.x0, tree.selectedPlot, selected?.visible, mode]);
+  useEffect(() => {
     hostRef.current?.setMarker("x1", marks.x1);
-  }, [marks.x0, marks.x1, tree.selectedPlot, drawn.length, mode]);
+  }, [marks.x1, tree.selectedPlot, selected?.visible, mode]);
 
   useEffect(() => {
     setStatSamples(null);
@@ -321,7 +339,7 @@ export function VarViewer() {
 
   const seconds = (index: number) => monitor.frame ? indexSeconds(monitor.frame, index) : 0;
   const logic = isDigital && statSamples && monitor.frame
-    ? digital(statSamples, timeBaseFromFrame(monitor.frame).period_ns / 1e9, threshold,
+    ? digital(statSamples, timeBaseFromFrame(monitor.frame).period_ns / 1e9, Number(threshold),
       selectRange && statEdges ? [seconds(statEdges.x0), seconds(statEdges.x1)] : undefined)
     : null;
   const cursorDelta = cursors.x0 != null && cursors.x1 != null
@@ -566,7 +584,7 @@ export function VarViewer() {
                   <p>t1-t0: {statReadout.dt.toFixed(5)}</p>
                   {logic ? <>
                     <label>高电平阈值<input type="number" step="any" value={threshold}
-                      onChange={e => setThreshold(Number(e.target.value))} /></label>
+                      onChange={e => setThreshold(e.target.value)} /></label>
                     <p>上升沿 {logic.rising} · 下降沿 {logic.falling}</p>
                     <p>高电平 (s) {logic.high.map(numberText).join(" – ") || "—"}</p>
                     <p>低电平 (s) {logic.low.map(numberText).join(" – ") || "—"}</p>
@@ -641,6 +659,15 @@ export function VarViewer() {
                 <output>Δt {numberText(cursorDelta)} s · 1/Δt {numberText(cursorDelta ? 1/cursorDelta : undefined)} Hz</output>}
             </>}
           </div>
+          {measuring && <div className="cursor-values" aria-label="游标测量">
+            {columns.error || statOptions.map(item => {
+              const column = columns.data.get(item.id);
+              const at = (index: number | null) => index == null ? NaN : column?.[index - firstSample] ?? NaN;
+              const a = at(cursors.x0), b = at(cursors.x1);
+              return <span key={item.id}>{item.name}　{marks.x0 && "x0 " + numberText(a)}　{marks.x1 && "x1 " + numberText(b)}
+                {marks.x0 && marks.x1 && "　Δ " + numberText(b - a)}</span>;
+            })}
+          </div>}
           <div className="mcu-plot-stack" data-layout={layout} data-last-sample={monitor.frame?.last_sample_index}>
             {(drawn.length > 0 ? drawn : [null]).map(plot => (
               <div
@@ -665,7 +692,7 @@ export function VarViewer() {
                     onMarkers={plot.name === tree.selectedPlot ? setCursors : undefined}
                     ref={plot.name === tree.selectedPlot ? hostRef : undefined}
                     frame={monitor.frame}
-                    series={seriesForPlot(plot, monitor.series, monitor.visibleIds)}
+                    series={plotSeries(plot)}
                     view={follow ? "follow" : "inspect"}
                     markers={plot.name === tree.selectedPlot}
                     stats={plot.name === tree.selectedPlot && selectRange && !follow}
