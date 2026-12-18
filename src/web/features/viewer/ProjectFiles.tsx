@@ -9,6 +9,8 @@ export function restoreDraft() {
     const text = localStorage.getItem(draft);
     if (text) return {project:readProject(text), warning:""};
   } catch {
+    const previous=recentProjects()[0];
+    if(previous) return {project:previous,warning:"自动草稿损坏，已恢复最近保存的工程"};
     return {project:newProject(), warning:"自动恢复失败，可从 File 打开最近工程或备份"};
   }
   return {project:newProject(), warning:""};

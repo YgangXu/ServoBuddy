@@ -109,6 +109,9 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.getByLabel("多图布局").selectOption("free");
     await page.getByLabel("时间轴与游标联动").check();
     await page.getByLabel("触发阈值").fill("2.5");
+    await page.getByRole("button",{name:"图形菜单"}).last().click();
+    const [image]=await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"导出 PNG"}).click()]);
+    assert.match(image.suggestedFilename(),/\.png$/);
     await page.getByText("File",{exact:true}).first().click();
     const [saved] = await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"Save",exact:true}).click()]);
     assert.match(saved.suggestedFilename(),/servo\.json$/);

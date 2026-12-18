@@ -63,7 +63,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   ));
   const mode = selected?.options?.mode ?? "Curve";
   const valueIds = variables.map(r=>r.id);
-  const marks = markerOn[tree.selectedPlot] ?? {x0: false, x1: false};
+  const markerKey=project.linked ? "" : tree.selectedPlot;
+  const marks = markerOn[markerKey] ?? {x0: false, x1: false};
 
   const capture = useCapture(monitor, valueIds);
   const {view, columns} = capture;
@@ -115,7 +116,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
 
   useEffect(() => {
     if (!live) return;
-    setMarkerOn(current => ({...current, [tree.selectedPlot]: {x0: false, x1: false}}));
+    setMarkerOn({});
   }, [live, tree.selectedPlot]);
 
   return (
@@ -150,7 +151,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                   checked={marks.x0 && !follow}
                   onChange={event => {
                     const enabled = event.target.checked;
-                    setMarkerOn(current => ({...current, [tree.selectedPlot]: {...marks, x0: enabled}}));
+                    setMarkerOn(current => ({...current, [markerKey]: {...marks, x0: enabled}}));
                   }}
                 />
               </label>
@@ -163,7 +164,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                   checked={marks.x1 && !follow}
                   onChange={event => {
                     const enabled = event.target.checked;
-                    setMarkerOn(current => ({...current, [tree.selectedPlot]: {...marks, x1: enabled}}));
+                    setMarkerOn(current => ({...current, [markerKey]: {...marks, x1: enabled}}));
                   }}
                 />
               </label>

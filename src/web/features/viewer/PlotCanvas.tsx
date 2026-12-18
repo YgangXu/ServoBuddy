@@ -36,10 +36,15 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
   const expanded=all.find(p=>p.name===max && p.name===tree.selectedPlot);
   const drawn=expanded?[expanded]:all;
   const stack=useRef<HTMLDivElement>(null);
+  const lastLinked=useRef<unknown>(null);
+  useEffect(()=>{
+    if(!linked || follow) lastLinked.current=null;
+  },[linked,follow]);
   useEffect(()=>{
     const root=stack.current;
     if(!root || !linked) return;
     const broadcast=(event:Event)=>{
+      lastLinked.current=(event as CustomEvent).detail;
       for(const canvas of root.querySelectorAll("canvas")) {
         if(canvas!==event.target) canvas.dispatchEvent(new CustomEvent("waveform-apply",{detail:(event as CustomEvent).detail}));
       }
@@ -64,13 +69,21 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
       })};
     });
   };
-  useEffect(() => setCursors({x0:null,x1:null}), [tree.selectedPlot, mode]);
+  useEffect(() => {
+    if(!linked) setCursors({x0:null,x1:null});
+    if(linked && lastLinked.current) {
+      for(const canvas of stack.current?.querySelectorAll("canvas")||[]) {
+        canvas.dispatchEvent(new CustomEvent("waveform-apply",{detail:lastLinked.current}));
+      }
+    }
+  }, [tree.selectedPlot, mode, linked, drawn.length]);
+  const markerTarget=linked ? "linked" : tree.selectedPlot;
   useEffect(() => {
     hostRef.current?.setMarker("x0", marks.x0);
-  }, [marks.x0, tree.selectedPlot, selected?.visible, mode]);
+  }, [marks.x0, markerTarget, selected?.visible, mode]);
   useEffect(() => {
     hostRef.current?.setMarker("x1", marks.x1);
-  }, [marks.x1, tree.selectedPlot, selected?.visible, mode]);
+  }, [marks.x1, markerTarget, selected?.visible, mode]);
   const seconds = (index: number) => monitor.frame ? indexSeconds(monitor.frame, index) : 0;
   const cursorDelta = cursors.x0 != null && cursors.x1 != null
     ? Math.abs(seconds(cursors.x1) - seconds(cursors.x0)) : 0;

@@ -21,13 +21,13 @@ function requireValid(test: unknown): asserts test {
 const str = (v:unknown) => typeof v === "string" && v.length <= 512;
 const color = (s?:string) => s === undefined || (str(s) && /^#[a-f0-9]{6}$/i.test(s));
 const flag = (v:unknown) => v === undefined || typeof v === "boolean";
-const ids = (v:string[]) => Array.isArray(v) && v.length <= 5000 && v.every(str) && new Set(v).size === v.length;
+const ids = (v:readonly string[]) => Array.isArray(v) && v.length <= 5000 && v.every(str) && new Set(v).size === v.length;
 const range = (v?:number[]) => v === undefined || (Array.isArray(v) && v.length===2 &&
   v.every(Number.isFinite) && v[0]<v[1] && Number.isFinite(v[1]-v[0]));
 
 // Construct a fresh root. Project files never supply executable callbacks or display buffers.
 export function readProject(text:string): Project {
-  requireValid(text.length <= 4000000);
+  requireValid(text.length <= 8000000);
   const p:Project = JSON.parse(text);
   if (p?.version !== 1) throw new Error("工程版本不受支持，请打开 v1 配置");
   requireValid(str(p.name) && p.name.trim() && ["stack","row","grid","free"].includes(p.layout));
