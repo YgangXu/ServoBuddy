@@ -1,5 +1,6 @@
 import {useState, useRef, useEffect, type DragEvent} from "react";
-import {useColumns} from "@/features/monitor/useColumns";
+import {useCapture} from "./useCapture";
+import {CaptureBar} from "./CaptureBar";
 import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
 import {defaults, type Options} from "./plotData";
 import {addSeries, initialPlotTree, removeSeries, renameGroup, renamePlot, selectPlot, seriesForPlot, visiblePlots} from "./plotTree";
@@ -21,7 +22,7 @@ export function VarViewer() {
   const [seriesMenu, setSeriesMenu] = useState<string | null>(null);
   const [markerOn, setMarkerOn] = useState<Record<string, {x0: boolean; x1: boolean}>>({});
   const streaming = monitor.status?.stream === "streaming";
-  const follow = Boolean(monitor.subscribed && !monitor.paused && streaming);
+
   const rate = monitor.status ? `${monitor.status.rate_hz.toFixed(2)} Hz` : "— Hz";
   const drawn = visiblePlots(tree);
   const selected = tree.groups.flatMap(group => group.plots).find(plot => plot.name === tree.selectedPlot);
@@ -38,11 +39,13 @@ export function VarViewer() {
     ? seriesForPlot(plot, monitor.series, monitor.visibleIds).map(s => s.channelId || "") : []);
   const marks = markerOn[tree.selectedPlot] ?? {x0: false, x1: false};
 
-  const measuring = !streaming && mode === "Curve" && (marks.x0 || marks.x1);
-  if (measuring) valueIds.push(...statOptions.map(item => item.id));
-  const measurement = useMeasurement(tree.selectedPlot, mode, streaming, statOptions.map(item => item.id));
-  if (!streaming && measurement.statSeries) valueIds.push(measurement.statSeries);
-  const columns = useColumns(monitor.frame, [...new Set(valueIds.filter(Boolean))], streaming);
+  const capture = useCapture(monitor, valueIds);
+  const {view, columns} = capture;
+  const frame = view?.frame ?? monitor.frame;
+  const live = streaming && !view;
+  const follow = Boolean(monitor.subscribed && !monitor.paused && live);
+  const measuring = !live && mode === "Curve" && (marks.x0 || marks.x1);
+  const measurement = useMeasurement(tree.selectedPlot, mode, live, statOptions.map(item => item.id));
 
   const openEditor = (kind: EditTarget["kind"], from: string) => {
     setSeriesMenu(null);
@@ -85,9 +88,9 @@ export function VarViewer() {
   };
 
   useEffect(() => {
-    if (!streaming) return;
+    if (!live) return;
     setMarkerOn(current => ({...current, [tree.selectedPlot]: {x0: false, x1: false}}));
-  }, [streaming, tree.selectedPlot]);
+  }, [live, tree.selectedPlot]);
 
   return (
     <section className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
@@ -98,7 +101,7 @@ export function VarViewer() {
             type="button"
             className={`mcu-run ${streaming ? "is-running" : "is-stopped"}`}
             disabled={monitor.busy}
-            onClick={() => (streaming ? monitor.stopAcquisition() : monitor.startAcquisition())}
+            onClick={() => (streaming ? monitor.stopAcquisition() : (capture.reset(), monitor.startAcquisition()))}
           >
             {streaming ? "RUNNING" : "STOPPED"}
           </button>
@@ -131,7 +134,7 @@ export function VarViewer() {
                   }}
                 />
               </label>
-              <StatisticsPanel frame={monitor.frame} streaming={streaming} measurement={measurement}
+              <StatisticsPanel frame={frame} streaming={live} measurement={measurement}
                 mode={mode} statOptions={statOptions} values={columns.data.get(measurement.statSeries)}
                 statError={measurement.statSeries ? columns.error : ""} />
               <ul
@@ -167,13 +170,14 @@ export function VarViewer() {
                   </li>
                 ))}
               </ul>
-              <PlotExport name={tree.selectedPlot} frame={monitor.frame} channels={statOptions} streaming={streaming} />
+              <PlotExport name={tree.selectedPlot} frame={frame} channels={statOptions} streaming={live} captured={view?.data} />
             </div>
           </PlotNavigator>
         </aside>
-        <PlotCanvas monitor={monitor} tree={tree} select={name => setTree(current => selectPlot(current,name))}
+        <PlotCanvas controls={<CaptureBar monitor={monitor} capture={capture} />} trigger={view?.hit}
+          monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
-          stopped={!streaming} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement} />
+          stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement} />
       </div>
       {editor && <PlotEditor editor={editor} statOptions={statOptions} save={save} close={() => setEditor(null)} />}
     </section>

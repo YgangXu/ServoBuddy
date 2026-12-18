@@ -1,4 +1,4 @@
-import {useState, useEffect, useRef, type DragEvent} from "react";
+import {useState, useEffect, useRef, type ReactNode, type DragEvent} from "react";
 import {WaveformHost, type WaveformHostHandle} from "@/core/visualization/WaveformHost";
 import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
 import type {Columns} from "@/features/monitor/useColumns";
@@ -8,6 +8,8 @@ import {seriesForPlot, visiblePlots, type PlotTree} from "./plotTree";
 import {indexSeconds, type Measurement} from "./useMeasurement";
 
 interface Props {
+  controls: ReactNode;
+  trigger?: number | null;
   monitor: Pick<LiveMonitor, "frame" | "series" | "visibleIds">;
   tree: PlotTree;
   select: (plot: string) => void;
@@ -22,7 +24,7 @@ interface Props {
   measurement: Pick<Measurement, "selectRange" | "setStatEdges">;
 }
 
-export function PlotCanvas({monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
+export function PlotCanvas({controls, trigger, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
   const {selectRange, setStatEdges} = measurement;
   const hostRef = useRef<WaveformHostHandle>(null);
   const drawn = visiblePlots(tree);
@@ -55,6 +57,7 @@ export function PlotCanvas({monitor, tree, select, edit, dropSeries, statOptions
     ? Math.abs(seconds(cursors.x1) - seconds(cursors.x0)) : 0;
   return (
     <section className="mcu-plots" aria-label="Plots">
+      {controls}
       <div className="plot-tools">
         <strong>Plots</strong>
         <select aria-label="多图布局" value={layout} onChange={e => setLayout(e.target.value)}>
@@ -98,6 +101,7 @@ export function PlotCanvas({monitor, tree, select, edit, dropSeries, statOptions
             ) : plot ? (
               <div className="curve-body" data-grid={plot.options?.grid ?? true}>
               <WaveformHost
+                playhead={trigger}
                 onMarkers={plot.name === tree.selectedPlot ? setCursors : undefined}
                 ref={plot.name === tree.selectedPlot ? hostRef : undefined}
                 frame={monitor.frame}

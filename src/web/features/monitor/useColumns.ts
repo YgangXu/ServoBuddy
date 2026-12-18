@@ -13,9 +13,11 @@ export function useColumns(frame: DisplayFrame | null, ids: string[], live: bool
   latest.current = frame;
   const stoppedFrame = live ? null : frame;
   const [data, setData] = useState(new Map<string, number[]>());
+  const [sourceFrame, setSourceFrame] = useState<DisplayFrame | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     const channels: string[] = JSON.parse(key);
+    setSourceFrame(null);
     setData(new Map());
     setError("");
     if (!channels.length) return;
@@ -32,6 +34,7 @@ export function useColumns(frame: DisplayFrame | null, ids: string[], live: bool
         const columns = decodeColumns(bytes, channels, count);
         if (!controller.signal.aborted) {
           previous = current;
+          setSourceFrame(current);
           setData(columns);
           setError("");
         }
@@ -44,5 +47,5 @@ export function useColumns(frame: DisplayFrame | null, ids: string[], live: bool
     void read();
     return () => {controller.abort(); window.clearTimeout(timer);};
   }, [key, live, stoppedFrame]);
-  return {data, error};
+  return {data, error, sourceFrame};
 }

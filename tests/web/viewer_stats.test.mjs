@@ -52,6 +52,10 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     assert.equal(await statistics.isDisabled(), true);
     await page.getByLabel("plot series").getByText("current").waitFor();
     await page.locator(".mcu-plot-stack[data-last-sample]").waitFor();
+    await page.getByRole("button", {name:"冻结窗口"}).click();
+    await page.getByText("已冻结", {exact:true}).waitFor();
+    assert.equal(await statistics.isEnabled(), true);
+    await page.getByRole("button", {name:"恢复实时"}).click();
     await page.getByRole("button", {name: "RUNNING"}).click();
     await page.getByRole("button", {name: "STOPPED"}).waitFor();
     const filter = page.locator(".mcu-side input[type='search']");
