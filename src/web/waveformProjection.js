@@ -62,9 +62,9 @@ export function projectFrame(series, first, last, width, stride) {
   return {traces, min: min === Infinity ? -1 : min, max: max === -Infinity ? 1 : max};
 }
 
-export function drawTraces(g, traces, x, y) {
+export function drawTraces(g, traces, x, y, width = 1.2) {
   for (const {color, runs} of traces) {
-    g.fillStyle = color; g.strokeStyle = color; g.lineWidth = 1.2;
+    g.fillStyle = color; g.strokeStyle = color; g.lineWidth = width;
     for (const part of runs) {
       if (part.length === 1) {
         const p = part[0];

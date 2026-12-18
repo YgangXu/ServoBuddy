@@ -6,6 +6,8 @@
 import {digital} from "../../src/web/features/analysis/digitalInterval.ts";
 import {decodeColumns} from "../../src/web/features/monitor/decodeColumns.ts";
 import {pairs} from "../../src/web/features/viewer/plotData.ts";
+import {newProject,readProject} from "../../src/web/features/viewer/project.ts";
+import {readObjects} from "../../src/web/features/firmware/elf.ts";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {mkdtemp, rm} from "node:fs/promises";
@@ -102,6 +104,23 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.getByLabel("多图布局").selectOption("grid");
     const boxes = await page.locator(".mcu-plot-stack > .plot-canvas").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().x));
     assert.ok(boxes[1] > boxes[0]);
+    await page.getByRole("button",{name:"speed",exact:true}).first().click();
+    await page.getByLabel("别名").fill("Rotor");
+    await page.getByLabel("多图布局").selectOption("free");
+    await page.getByLabel("时间轴与游标联动").check();
+    await page.getByLabel("触发阈值").fill("2.5");
+    await page.getByText("File",{exact:true}).first().click();
+    const [saved] = await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"Save",exact:true}).click()]);
+    assert.match(saved.suggestedFilename(),/servo\.json$/);
+    await page.getByLabel("多图布局").selectOption("row");
+    await page.getByLabel("打开工程文件").setInputFiles(await saved.path());
+    await page.waitForFunction(()=>document.querySelector(".mcu-plot-stack")?.dataset.layout==="free");
+    assert.equal(await page.getByLabel("触发阈值").inputValue(),"2.5");
+    assert.equal(await page.getByLabel("时间轴与游标联动").isChecked(),true);
+    await page.locator(".mcu-table").getByText("Rotor",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"图形菜单"}).last().click();
+    await page.getByRole("button",{name:"复制图形"}).click();
+    assert.equal(await page.locator(".mcu-plot-stack > .plot-canvas").count(),3);
   } finally {
     await browser?.close();
     await stopServer(server);
@@ -126,4 +145,25 @@ test("XY retains row alignment when one channel has bad quality", () => {
   const columns = decodeColumns(bytes,["a","b"],3);
   assert.deepEqual(pairs(columns.get("a"),columns.get("b")),[[1,10],[3,30]]);
   assert.throws(() => decodeColumns(bytes,["a"],3));
+});
+
+test("project version and bad axes fail closed without replacing defaults",()=>{
+  const p=newProject();
+  assert.deepEqual(readProject(JSON.stringify(p)),p);
+  assert.throws(()=>readProject(JSON.stringify({...p,version:99})));
+  p.tree.groups[0].plots[0].options={mode:"Curve",grid:true,xId:"",yRange:[2,1]};
+  assert.throws(()=>readProject(JSON.stringify(p)));
+});
+
+test("ELF32 object reader ignores undefined symbols and rejects truncated tables",()=>{
+  const bytes=new Uint8Array(240), d=new DataView(bytes.buffer);
+  bytes.set([127,69,76,70,1,1,1]);
+  const word=(at,value)=>d.setUint32(at,value,true);
+  word(32,52);d.setUint16(46,40,true);d.setUint16(48,3,true);
+  word(96,2);word(108,172);word(112,32);word(116,2);word(128,16);
+  word(136,3);word(148,204);word(152,8);
+  word(188,1);word(192,4096);word(196,4);bytes[200]=17;bytes[202]=1;
+  bytes.set(new TextEncoder().encode("speed"),205);
+  assert.deepEqual(readObjects(bytes.buffer),[{name:"speed",address:"0x1000",size:4}]);
+  assert.throws(()=>readObjects(bytes.buffer.slice(0,193)));
 });

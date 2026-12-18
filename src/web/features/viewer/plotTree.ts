@@ -4,6 +4,7 @@ import type {Options} from "./plotData";
 
 export interface ViewerPlot {
   options?: Options;
+  box?: {x:number; y:number; w:number; h:number};
   name: string;
   visible: boolean;
   /** Null follows the live visible channels. A list is this plot's own series. */
@@ -205,4 +206,19 @@ export function seriesForPlot<T extends {channelId?: string}>(
 ): T[] {
   const ids = new Set(plot.seriesIds ?? visibleIds);
   return series.filter(item => item.channelId != null && ids.has(item.channelId));
+}
+
+export function updatePlot(tree: PlotTree, name: string, change: Partial<Pick<ViewerPlot,"box"|"options">>): PlotTree {
+  return {...tree, groups:tree.groups.map(g => ({...g, plots:g.plots.map(p =>
+    p.name === name ? {...p,...change} : p)}))};
+}
+
+export function duplicatePlot(tree: PlotTree, name: string): PlotTree {
+  const source = tree.groups.flatMap(g => g.plots).find(p => p.name === name);
+  if (!source) return tree;
+  const target = addPlot(selectPlot(tree, name));
+  const box = source.box;
+  return {...target, groups:target.groups.map(g => ({...g, plots:g.plots.map(p =>
+    p.name !== target.selectedPlot ? p : {...source, name:p.name, visible:true,
+      box:box && {...box,x:box.x+24,y:box.y+24}})}))};
 }

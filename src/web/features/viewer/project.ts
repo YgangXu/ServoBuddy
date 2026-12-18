@@ -1,0 +1,69 @@
+import {initialPlotTree, type PlotTree} from "./plotTree";
+
+export interface VariableConfig {
+  alias?: string; unit?: string; color?: string; precision?: number;
+  format?: "dec" | "hex" | "bin"; favorite?: boolean; group?: string; hidden?: boolean;
+}
+export interface SymbolInfo {name:string; address:string; size:number}
+export interface Project {
+  version:1; name:string; tree:PlotTree; layout:string; linked:boolean; refreshMs:number;
+  trigger:{channel:string; edge:"rising"|"falling"; level:string; post:number};
+  variables:Record<string,VariableConfig>; order:string[]; symbols:SymbolInfo[];
+}
+export function newProject(name = "Servo_Demo"): Project {
+  return {version:1,name,tree:initialPlotTree(),layout:"stack",linked:false,refreshMs:100,
+    trigger:{channel:"",edge:"rising",level:"0",post:256},variables:{},order:[],symbols:[]};
+}
+
+function requireValid(test: unknown): asserts test {
+  if (!test) throw new Error("工程内容无效，保留当前工作区");
+}
+const str = (v:unknown) => typeof v === "string" && v.length <= 512;
+const color = (s?:string) => s === undefined || (str(s) && /^#[a-f0-9]{6}$/i.test(s));
+const flag = (v:unknown) => v === undefined || typeof v === "boolean";
+const ids = (v:string[]) => Array.isArray(v) && v.length <= 5000 && v.every(str) && new Set(v).size === v.length;
+const range = (v?:number[]) => v === undefined || (Array.isArray(v) && v.length===2 &&
+  v.every(Number.isFinite) && v[0]<v[1] && Number.isFinite(v[1]-v[0]));
+
+// Construct a fresh root. Project files never supply executable callbacks or display buffers.
+export function readProject(text:string): Project {
+  requireValid(text.length <= 4000000);
+  const p:Project = JSON.parse(text);
+  if (p?.version !== 1) throw new Error("工程版本不受支持，请打开 v1 配置");
+  requireValid(str(p.name) && p.name.trim() && ["stack","row","grid","free"].includes(p.layout));
+  requireValid(typeof p.linked==="boolean" && [50,100,200,500].includes(p.refreshMs));
+  const t = p.trigger;
+  requireValid(t && str(t.channel) && ["rising","falling"].includes(t.edge) &&
+    str(t.level) && Number.isFinite(Number(t.level)) && [0,128,256,512,1024].includes(t.post));
+  requireValid(ids(p.order) && p.variables && typeof p.variables==="object" && !Array.isArray(p.variables));
+  requireValid(Object.keys(p.variables).length <= 5000);
+  for (const [id,v] of Object.entries(p.variables)) {
+    requireValid(str(id) && v && typeof v==="object" && !Array.isArray(v) && color(v.color) &&
+      [v.unit,v.alias,v.group].every(x=>x===undefined || str(x)) && flag(v.favorite) && flag(v.hidden));
+    requireValid(v.precision===undefined || (Number.isInteger(v.precision) && v.precision>=0 && v.precision<=10));
+    requireValid(v.format===undefined || ["bin","hex","dec"].includes(v.format));
+  }
+  requireValid(Array.isArray(p.symbols) && p.symbols.length <= 2000 && p.symbols.every(s =>
+    s && str(s.name) && str(s.address) && /^0x[0-9a-f]{1,16}$/i.test(s.address) && Number.isSafeInteger(s.size) && s.size>=0));
+  const {groups,activeGroup,selectedPlot} = p.tree;
+  requireValid(Array.isArray(groups) && groups.length <= 100 && ids(groups.map(g=>g.name)));
+  const names = new Set<string>();
+  for (const g of groups) {
+    requireValid(g.name.trim() && Array.isArray(g.plots));
+    for (const plot of g.plots) {
+      requireValid(str(plot.name) && plot.name.trim() && !names.has(plot.name) && names.size<128);
+      names.add(plot.name);
+      requireValid(typeof plot.visible==="boolean" && (plot.seriesIds===null || ids(plot.seriesIds)));
+      const b = plot.box;
+      if (b!==undefined) requireValid(b && [b.x,b.y,b.w,b.h].every(n=>Number.isFinite(n)&&n>=0&&n<=100000) && b.w>=220 && b.h>=150);
+      const o = plot.options;
+      if (o!==undefined) requireValid(o && ["Curve","Bar","Table","XY"].includes(o.mode) && str(o.xId) &&
+        typeof o.grid==="boolean" && flag(o.dash) && color(o.background) && range(o.xRange) && range(o.yRange) &&
+        (o.width===undefined || (Number.isFinite(o.width) && o.width>=0.5 && o.width<=8)));
+    }
+  }
+  const active = groups.find(g=>g.name===activeGroup);
+  requireValid(active && str(selectedPlot) && (!selectedPlot || names.has(selectedPlot)));
+  return {version:1,name:p.name,tree:p.tree,layout:p.layout,linked:p.linked,refreshMs:p.refreshMs,
+    trigger:t,variables:p.variables,order:p.order,symbols:p.symbols};
+}

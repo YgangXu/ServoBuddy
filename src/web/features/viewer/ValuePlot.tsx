@@ -30,11 +30,11 @@ export function ValuePlot({options, series, columns, name}: {
   const x = options.xId ? rows.find(r => r.channelId === options.xId) : rows[0];
   if (!x || rows.length < 2) return <p className="mcu-empty">请添加两个通道并指定 X 轴</p>;
   const tracks = rows.filter(r => r !== x).map(r => ({...r, points:pairs(x.values, r.values)}));
-  const [xmin, xmax] = limits(tracks.flatMap(r => r.points.map(p => p[0])));
-  const [ymin, ymax] = limits(tracks.flatMap(r => r.points.map(p => p[1])));
+  const [xmin, xmax] = options.xRange ?? limits(tracks.flatMap(r => r.points.map(p => p[0])));
+  const [ymin, ymax] = options.yRange ?? limits(tracks.flatMap(r => r.points.map(p => p[1])));
   if (xmin == null) return <p className="mcu-empty">暂无同步有效样本</p>;
   const cx = (xmin + xmax) / 2, cy = (ymin + ymax) / 2;
-  const dx = (xmax - xmin || 1) * 0.54 / zoom, dy = (ymax - ymin || 1) * 0.54 / zoom;
+  const dx = (xmax - xmin || 1) * (options.xRange?0.5:0.54) / zoom, dy = (ymax - ymin || 1) * (options.yRange?0.5:0.54) / zoom;
   return <div className="value-xy" onDoubleClick={() => setZoom(1)}
     onWheel={e => setZoom(z => Math.min(64, Math.max(1, z * (e.deltaY < 0 ? 1.25 : 0.8))))}>
     <div>X · {x.name}　{tracks.map(t => <span key={t.channelId} style={{color:t.color}}> Y · {t.name} </span>)}
@@ -42,7 +42,7 @@ export function ValuePlot({options, series, columns, name}: {
     <svg role="img" aria-label={name} viewBox="0 0 600 240" preserveAspectRatio="none">
       <svg x="72" y="10" width="510" height="202" overflow="hidden">
         {options.grid && [0,1,2,3,4].map(i => <path key={i} stroke="#dae5f1" d={`M${i*127.5} 0v202 M0 ${i*50.5}h510`} />)}
-        {tracks.map(t => <path key={t.channelId} data-pairs={t.points.length} stroke={t.color} strokeLinecap="round" strokeWidth="2.6"
+        {tracks.map(t => <path key={t.channelId} data-pairs={t.points.length} stroke={t.color} strokeLinecap="round" strokeWidth={options.width??2.6}
           d={t.points.map(([a,b]) => `M${255+(a-cx)*255/dx} ${101-(b-cy)*101/dy}h0.01`).join("")} />)}
       </svg>
       {[0,1,2,3,4].map(i => <g key={i} fontSize="11" fill="#49617c">

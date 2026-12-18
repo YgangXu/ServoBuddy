@@ -1,6 +1,6 @@
-import {useRef, useState} from "react";
+import {type ReactNode, useRef, useState} from "react";
 
-export function ViewerMenu({sampling}: {sampling: string}) {
+export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNode}) {
   const [fontScale, setFontScale] = useState(1);
   const aboutRef = useRef<HTMLDialogElement>(null);
   const acquisitionRef = useRef<HTMLDialogElement>(null);
@@ -8,16 +8,7 @@ export function ViewerMenu({sampling}: {sampling: string}) {
 
   return (
     <div className="mcu-menu">
-      <details>
-        <summary>File</summary>
-        <div className="mcu-menu-panel">
-          <button type="button" disabled>New</button>
-          <button type="button" disabled>Open</button>
-          <button type="button" disabled>Save</button>
-          <button type="button" disabled>Save As..</button>
-          <button type="button" disabled>Quit</button>
-        </div>
-      </details>
+      {files}
       <details>
         <summary>Options</summary>
         <div className="mcu-menu-panel">

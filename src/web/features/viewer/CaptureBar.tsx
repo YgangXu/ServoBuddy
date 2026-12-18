@@ -1,16 +1,13 @@
-import {useState} from "react";
+import type {Project} from "./project";
 import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
 import type {CaptureState} from "./useCapture";
 import type {Trigger} from "./capture";
 
 type Controls = Pick<LiveMonitor, "status" | "frame" | "variables" | "busy" | "startRecording" | "stopRecording" | "notice">;
 
-export function CaptureBar({monitor, capture, refreshMs, setRefreshMs}: {monitor: Controls; capture: CaptureState; refreshMs: number; setRefreshMs: (ms: number) => void}) {
-  const [channel, setChannel] = useState("");
-  const [edge, setEdge] = useState<Trigger["edge"]>("rising");
-  const [post, setPost] = useState(256);
-  const [level, setLevel] = useState("0");
-  const id = channel || monitor.variables[0]?.id;
+export function CaptureBar({monitor, capture, refreshMs, setRefreshMs, trigger, updateTrigger}: {trigger:Project["trigger"]; updateTrigger:(t:Project["trigger"])=>void; monitor: Controls; capture: CaptureState; refreshMs: number; setRefreshMs: (ms: number) => void}) {
+  const {channel,edge,post,level}=trigger;
+  const id = monitor.variables.find(v=>v.id===channel)?.id || monitor.variables[0]?.id;
   const active = monitor.status?.stream === "streaming";
   const recording = monitor.status?.recording === "recording";
   const {view, pending, total, length, offset} = capture;
@@ -35,15 +32,15 @@ export function CaptureBar({monitor, capture, refreshMs, setRefreshMs}: {monitor
       {capture.columns.error && <span role="alert">{capture.columns.error}</span>}
     </> : <>
       <button disabled={!ready} onClick={() => capture.arm("freeze")}>冻结窗口</button>
-      <select aria-label="触发通道" value={id || ""} onChange={e => setChannel(e.target.value)}>
+      <select aria-label="触发通道" value={id || ""} onChange={e => updateTrigger({...trigger,channel:e.target.value})}>
         {monitor.variables.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
       </select>
-      <select aria-label="触发边沿" value={edge} onChange={e => setEdge(e.target.value as Trigger["edge"])}>
+      <select aria-label="触发边沿" value={edge} onChange={e => updateTrigger({...trigger,edge:e.target.value as Trigger["edge"]})}>
         <option value="rising">上升沿</option><option value="falling">下降沿</option>
       </select>
       <label>阈值 <input aria-label="触发阈值" type="number" step="any" style={{width:80}}
-        value={level} onChange={e => setLevel(e.target.value)} /></label>
-      <select value={post} aria-label="触发后样本数" onChange={e => setPost(Number(e.target.value))}>
+        value={level} onChange={e => updateTrigger({...trigger,level:e.target.value})} /></label>
+      <select value={post} aria-label="触发后样本数" onChange={e => updateTrigger({...trigger,post:Number(e.target.value)})}>
         {[0,128,256,512,1024].map(n => <option key={n} value={n}>触发后 {n} 点</option>)}
       </select>
       <button disabled={!ready || !id || !level || !Number.isFinite(Number(level))}

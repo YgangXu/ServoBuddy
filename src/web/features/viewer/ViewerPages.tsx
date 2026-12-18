@@ -1,9 +1,12 @@
 import {useState, useRef, useEffect, type DragEvent} from "react";
+import {ProjectFiles,restoreDraft} from "./ProjectFiles";
+import {variableRows} from "./variableModel";
+import type {Project,VariableConfig} from "./project";
 import {useCapture} from "./useCapture";
 import {CaptureBar} from "./CaptureBar";
 import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
 import {defaults, type Options} from "./plotData";
-import {addSeries, initialPlotTree, removeSeries, renameGroup, renamePlot, selectPlot, seriesForPlot, visiblePlots} from "./plotTree";
+import {addSeries, type PlotTree, removeSeries, renameGroup, renamePlot, selectPlot} from "./plotTree";
 import {useMeasurement} from "./useMeasurement";
 import {PlotEditor, type EditTarget} from "./PlotEditor";
 import {PlotNavigator} from "./PlotNavigator";
@@ -16,16 +19,39 @@ export {TraceViewer} from "./TraceViewer";
 import "./viewer.css";
 
 export function VarViewer() {
-  const [refreshMs, setRefreshMs] = useState(100);
-  const monitor = useLiveMonitor(true, "all", refreshMs);
-  const [tree, setTree] = useState(initialPlotTree);
+  const [session,setSession]=useState(restoreDraft);
+  const [epoch,setEpoch]=useState(0);
+  return <Workspace key={epoch} initial={session.project} warning={session.warning} replace={project=>{
+    setSession({project,warning:""}); setEpoch(n=>n+1);
+  }}/>;
+}
+
+function Workspace({initial,warning,replace}:{initial:Project;warning:string;replace:(p:Project)=>void}) {
+  const [project,setProject]=useState(initial);
+  const {tree,refreshMs}=project;
+  const patch=(change:Partial<Project>)=>setProject(p=>({...p,...change}));
+  const setTree=(next:PlotTree|((tree:PlotTree)=>PlotTree))=>setProject(p=>({...p,
+    tree:typeof next==="function"?next(p.tree):next}));
+  const editVariables=(ids:string[],change:VariableConfig)=>setProject(p=>{
+    const variables={...p.variables};
+    for(const id of ids) variables[id]={...variables[id],...change};
+    return {...p,variables};
+  });
+  const source=useLiveMonitor(true,"all",refreshMs);
+  const rows=variableRows(source,project);
+  const variables=rows.filter(r=>!r.offline);
+  const catalog=new Map(variables.map(r=>[r.id,r]));
+  const monitor={...source, variables,visibleIds:variables.filter(r=>!r.config.hidden).map(r=>r.id),
+    series:source.series.map(s=>{
+      const r=catalog.get(s.channelId||"");
+      return r ? {...s,name:r.name+(r.unit && r.unit!=="1"?" ("+r.unit+")":""),color:r.color}:s;
+    })};
   const [editor, setEditor] = useState<EditTarget | null>(null);
   const [seriesMenu, setSeriesMenu] = useState<string | null>(null);
   const [markerOn, setMarkerOn] = useState<Record<string, {x0: boolean; x1: boolean}>>({});
   const streaming = monitor.status?.stream === "streaming";
 
   const rate = monitor.status ? `${monitor.status.rate_hz.toFixed(2)} Hz` : "— Hz";
-  const drawn = visiblePlots(tree);
   const selected = tree.groups.flatMap(group => group.plots).find(plot => plot.name === tree.selectedPlot);
   const plotVariables = monitor.variables.filter(item => (
     selected?.seriesIds == null
@@ -36,8 +62,7 @@ export function VarViewer() {
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0
   ));
   const mode = selected?.options?.mode ?? "Curve";
-  const valueIds = drawn.flatMap(plot => !streaming || (plot.options && plot.options.mode !== "Curve")
-    ? seriesForPlot(plot, monitor.series, monitor.visibleIds).map(s => s.channelId || "") : []);
+  const valueIds = variables.map(r=>r.id);
   const marks = markerOn[tree.selectedPlot] ?? {x0: false, x1: false};
 
   const capture = useCapture(monitor, valueIds);
@@ -95,7 +120,8 @@ export function VarViewer() {
 
   return (
     <section className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
-      <ViewerMenu sampling={rate} />
+      <ViewerMenu sampling={rate} files={<ProjectFiles project={project} warning={warning}
+        rename={name=>patch({name})} replace={replace}/>}/>
       <div className="mcu-body">
         <aside className="mcu-side">
           <button
@@ -112,7 +138,7 @@ export function VarViewer() {
           >
             {streaming ? "RUNNING" : "STOPPED"}
           </button>
-          <Variables monitor={monitor} draggedChannel={draggedChannel} />
+          <Variables rows={rows} data={columns.data} edit={editVariables} patch={patch} focus={monitor.selectChannel} draggedChannel={draggedChannel} />
           <PlotNavigator tree={tree} setTree={setTree} edit={openEditor} dropSeries={dropSeries}>
             <div className="stack">
               <label>
@@ -181,7 +207,9 @@ export function VarViewer() {
             </div>
           </PlotNavigator>
         </aside>
-        <PlotCanvas controls={<CaptureBar refreshMs={refreshMs} setRefreshMs={setRefreshMs} monitor={monitor} capture={capture} />} trigger={view?.hit}
+        <PlotCanvas layout={project.layout} linked={project.linked} patch={patch}
+          controls={<CaptureBar trigger={project.trigger} updateTrigger={trigger=>patch({trigger})}
+          refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})} monitor={monitor} capture={capture} />} trigger={view?.hit}
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
           stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement} />

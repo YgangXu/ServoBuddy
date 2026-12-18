@@ -2,6 +2,9 @@ import {useState, useEffect, useRef, type ReactNode, type DragEvent} from "react
 import {WaveformHost, type WaveformHostHandle} from "@/core/visualization/WaveformHost";
 import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
 import type {Columns} from "@/features/monitor/useColumns";
+import {PlotTile} from "./PlotTile";
+import type {Project} from "./project";
+import {duplicatePlot,updatePlot} from "./plotTree";
 import {ValuePlot} from "./ValuePlot";
 import {numberText} from "./plotData";
 import {seriesForPlot, visiblePlots, type PlotTree} from "./plotTree";
@@ -9,6 +12,7 @@ import {indexSeconds, type Measurement} from "./useMeasurement";
 
 interface Props {
   controls: ReactNode;
+  layout:string; linked:boolean; patch:(p:Partial<Project>)=>void;
   trigger?: number | null;
   monitor: Pick<LiveMonitor, "frame" | "series" | "visibleIds">;
   tree: PlotTree;
@@ -24,12 +28,27 @@ interface Props {
   measurement: Pick<Measurement, "selectRange" | "setStatEdges">;
 }
 
-export function PlotCanvas({controls, trigger, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
+export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
   const {selectRange, setStatEdges} = measurement;
   const hostRef = useRef<WaveformHostHandle>(null);
-  const drawn = visiblePlots(tree);
+  const all = visiblePlots(tree);
+  const [max,setMax]=useState<string|null>(null);
+  const expanded=all.find(p=>p.name===max && p.name===tree.selectedPlot);
+  const drawn=expanded?[expanded]:all;
+  const stack=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const root=stack.current;
+    if(!root || !linked) return;
+    const broadcast=(event:Event)=>{
+      for(const canvas of root.querySelectorAll("canvas")) {
+        if(canvas!==event.target) canvas.dispatchEvent(new CustomEvent("waveform-apply",{detail:(event as CustomEvent).detail}));
+      }
+    };
+    root.addEventListener("waveform-view",broadcast);
+    return ()=>root.removeEventListener("waveform-view",broadcast);
+  },[linked]);
   const selected = tree.groups.flatMap(group => group.plots).find(plot => plot.name === tree.selectedPlot);
-  const [layout, setLayout] = useState("stack");
+
   const [cursors, setCursors] = useState<{x0: number | null; x1: number | null}>({x0:null, x1:null});
   const mode = selected?.options?.mode ?? "Curve";
   const firstSample = monitor.frame?.first_sample_index ?? 0;
@@ -60,9 +79,10 @@ export function PlotCanvas({controls, trigger, monitor, tree, select, edit, drop
       {controls}
       <div className="plot-tools">
         <strong>Plots</strong>
-        <select aria-label="多图布局" value={layout} onChange={e => setLayout(e.target.value)}>
-          <option value="stack">上下</option><option value="row">左右</option><option value="grid">网格</option>
+        <select aria-label="多图布局" value={layout} onChange={e => patch({layout:e.target.value})}>
+          <option value="stack">上下</option><option value="row">左右</option><option value="grid">网格</option><option value="free">自由</option>
         </select>
+        <label><input type="checkbox" checked={linked} onChange={e=>patch({linked:e.target.checked})}/>时间轴与游标联动</label>
         {selected && <button onClick={() => edit(selected.name)}>图形属性</button>}
         {mode === "Curve" && <>
           <button disabled={follow} onClick={() => hostRef.current?.fit()}>适应窗口</button>
@@ -80,26 +100,21 @@ export function PlotCanvas({controls, trigger, monitor, tree, select, edit, drop
             {marks.x0 && marks.x1 && "　Δ " + numberText(b - a)}</span>;
         })}
       </div>}
-      <div className="mcu-plot-stack" data-layout={layout} data-last-sample={monitor.frame?.last_sample_index}>
-        {(drawn.length > 0 ? drawn : [null]).map(plot => (
-          <div
-            key={plot?.name ?? "empty"}
-            className="plot-canvas"
-            data-selected={plot?.name === tree.selectedPlot}
-            onPointerDownCapture={() => {
-              if (plot && plot.name !== tree.selectedPlot) select(plot.name);
-            }}
-            onDragOver={event => event.preventDefault()}
-            onDrop={event => { if (plot) dropSeries(plot.name, event); }}
-          >
-            {plot && <div className="plot-caption" onDoubleClick={() => edit(plot.name)}>
-              {plot.name}　·　{plot.options?.mode ?? "Curve"}
-            </div>}
-            {plot?.options && plot.options.mode !== "Curve" ? (
+      <div className="mcu-plot-stack" ref={stack} data-layout={expanded?"stack":layout} data-last-sample={monitor.frame?.last_sample_index}>
+        {drawn.map((plot,index) => (
+          <PlotTile key={plot.name} plot={plot} index={index} free={layout==="free" && !expanded}
+            selected={plot.name===tree.selectedPlot} maximized={!!expanded}
+            maximize={()=>setMax(expanded?null:plot.name)} select={()=>select(plot.name)}
+            edit={()=>edit(plot.name)} drop={event=>dropSeries(plot.name,event)}
+            duplicate={()=>patch({tree:duplicatePlot(tree,plot.name)})}
+            move={box=>patch({tree:updatePlot(tree,plot.name,{box})})}>
+            {plot.options && plot.options.mode !== "Curve" ? (
               <ValuePlot name={plot.name} options={plot.options} columns={columns}
                 series={seriesForPlot(plot, monitor.series, monitor.visibleIds)} />
             ) : plot ? (
-              <div className="curve-body" data-playhead-label="触发" data-grid={plot.options?.grid ?? true}>
+              <div className="curve-body" data-playhead-label="触发" data-x-min={plot.options?.xRange?.[0]} data-x-max={plot.options?.xRange?.[1]}
+                data-y-min={plot.options?.yRange?.[0]} data-y-max={plot.options?.yRange?.[1]}
+                data-width={plot.options?.width} data-dash={plot.options?.dash} data-grid={plot.options?.grid ?? true}>
               <WaveformHost
                 playhead={trigger}
                 onMarkers={plot.name === tree.selectedPlot ? setCursors : undefined}
@@ -115,7 +130,7 @@ export function PlotCanvas({controls, trigger, monitor, tree, select, edit, drop
               />
               </div>
             ) : null}
-          </div>
+          </PlotTile>
         ))}
       </div>
     </section>

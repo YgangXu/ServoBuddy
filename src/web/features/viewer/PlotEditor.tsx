@@ -28,6 +28,9 @@ export function PlotEditor({editor, statOptions, save, close}: Props) {
         method="dialog"
         onSubmit={event => {
           event.preventDefault();
+          if ([options.xRange,options.yRange].some(r=>r && (!(r[0]<r[1]) || !Number.isFinite(r[1]-r[0])))) {
+            setNameError("坐标轴上限必须大于下限"); return;
+          }
           const error = save(draft.trim() || editor.from, options);
           if (error) setNameError(error);
           else editRef.current?.close();
@@ -56,6 +59,25 @@ export function PlotEditor({editor, statOptions, save, close}: Props) {
           {(options.mode === "Curve" || options.mode === "XY") && <label>
             <input type="checkbox" checked={options.grid} onChange={e => setOptions({...options, grid:e.target.checked})} />显示网格
           </label>}
+          <label>背景<input type="color" value={options.background||"#ffffff"} onChange={e=>setOptions({...options,background:e.target.value})}/></label>
+          {["Curve","XY"].includes(options.mode) && <>
+            <label>线宽<input type="number" min="0.5" max="8" step="0.1" required value={options.width??1.2}
+              onChange={e=>setOptions({...options,width:Number(e.target.value)})}/></label>
+            {options.mode==="Curve" && <label><input type="checkbox" checked={!!options.dash}
+              onChange={e=>setOptions({...options,dash:e.target.checked})}/>虚线</label>}
+            {(["xRange","yRange"] as const).map(key=>{
+              const range=options[key];
+              return <div className="axis-edit" key={key}>
+                <label><input type="checkbox" checked={!range}
+                  onChange={e=>setOptions({...options,[key]:e.target.checked?undefined:[0,1]})}/>
+                  {key==="xRange"?(options.mode==="Curve"?"X 轴 (s)":"X 轴"):"Y 轴"} 自动</label>
+                {range && [0,1].map(i=><input key={i} aria-label={key+(i?" 上限":" 下限")} type="number" step="any" required
+                  value={range[i]} onChange={e=>{
+                    const next=[...range]; next[i]=Number(e.target.value); setOptions({...options,[key]:next});
+                  }}/>)}
+              </div>;
+            })}
+          </>}
         </div>}
         {nameError ? <p role="alert">{nameError}</p> : null}
         <button type="submit">Done</button>

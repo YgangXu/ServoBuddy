@@ -25,6 +25,15 @@ export class Waveform {
     this.events = new AbortController();
     const listen = (name, handler, options = {}) => canvas.addEventListener(name, handler,
       {...options, signal: this.events.signal});
+    listen("waveform-apply", event => {
+      if (!this.inspect || !this.frame) return;
+      const {zoom, offset, x0, x1} = event.detail;
+      this.zoom=zoom;
+      this.offset=offset;
+      this.markerX0=x0;
+      this.markerX1=x1;
+      this.draw();
+    });
     listen("wheel", event => {
       event.preventDefault();
       if (!this.inspect) return;
@@ -32,7 +41,7 @@ export class Waveform {
       const previousSpan = 1 / this.zoom;
       this.zoom = Math.min(64, Math.max(1, this.zoom * (event.deltaY < 0 ? 1.25 : .8)));
       this.offset = Math.max(0, Math.min(this.offset + anchor * (previousSpan - 1 / this.zoom), 1 - 1 / this.zoom));
-      this.draw();
+      this.draw(); this.publish();
     }, {passive: false});
     const placeCursor = (clientX) => {
       if (!this.frame || typeof this.onCursor !== "function") return;
@@ -73,6 +82,7 @@ export class Waveform {
       if (!this.drag) return;
       const delta = (event.clientX - this.drag.x) / canvas.clientWidth / this.zoom;
       this.offset = Math.min(1 - 1 / this.zoom, Math.max(0, this.drag.offset + delta));
+      this.publish();
       this.draw();
     });
     listen("pointercancel", () => { this.drag = null; this.markerDrag = null; this.statsDrag = null; });
@@ -134,7 +144,14 @@ export class Waveform {
     this.draw();
   }
 
+  publish() {
+    if (!this.inspect) return;
+    this.canvas.dispatchEvent(new CustomEvent("waveform-view",{bubbles:true,
+      detail:{zoom:this.zoom,offset:this.offset,x0:this.markerX0,x1:this.markerX1}}));
+  }
+
   emitMarkers() {
+    this.publish();
     if (typeof this.onMarkers === "function") {
       this.onMarkers({x0: this.markerX0, x1: this.markerX1});
     }
@@ -261,12 +278,22 @@ export class Waveform {
     return seconds.toFixed(5);
   }
 
-  fit() { this.zoom = 1; this.offset = 0; this.draw(); }
+  fit() { this.zoom = 1; this.offset = 0; this.draw(); this.publish(); }
 
   update(frame, series) { this.frame = frame; this.series = series; this.draw(); }
 
   bounds() {
     const span = Math.max(1, this.frame.last_sample_index - this.frame.first_sample_index);
+    const axis = this.canvas.parentElement?.dataset;
+    if (axis?.xMin && axis?.xMax && this.frame.time_end_ns>this.frame.time_start_ns) {
+      const index = seconds => this.frame.first_sample_index +
+        (Number(seconds)*1e9-this.frame.time_start_ns)*span/(this.frame.time_end_ns-this.frame.time_start_ns);
+      const lo=index(axis.xMin), hi=index(axis.xMax);
+      if (Number.isFinite(hi-lo) && hi>lo) {
+        const end=hi-(hi-lo)*this.offset;
+        return {first:end-(hi-lo)/this.zoom,last:end};
+      }
+    }
     const last = this.frame.last_sample_index - span * this.offset;
     return {first: last - span / this.zoom, last};
   }
@@ -308,6 +335,10 @@ export class Waveform {
     let {min: ymin, max: ymax} = projected;
     const pad = Math.max((ymax - ymin) * .1, Math.abs(ymax) * 1e-6, 1e-12);
     ymin -= pad; ymax += pad;
+    const style = c.parentElement?.dataset;
+    if (style?.yMin && style?.yMax && Number(style.yMax)>Number(style.yMin)) {
+      ymin=Number(style.yMin); ymax=Number(style.yMax);
+    }
     const y = value => top + (ymax - value) / (ymax - ymin) * h;
     g.strokeStyle = c.parentElement?.dataset?.grid === "false" ? "transparent" : "#e4ebf3"; g.fillStyle = "#52667a";
     g.font = "11px system-ui";
@@ -341,7 +372,10 @@ export class Waveform {
       g.beginPath(); g.moveTo(from, top); g.lineTo(from, top + h); g.moveTo(to, top); g.lineTo(to, top + h); g.stroke();
       g.setLineDash([]);
     }
-    drawTraces(g, projected.traces, x, y);
+    g.save();
+    if (style?.dash==="true") g.setLineDash([6,4]);
+    drawTraces(g, projected.traces, x, y, Number(style?.width)||1.2);
+    g.restore();
     if (this.statsX0 != null && this.statsX1 != null && this.frame) {
       const leftEdge = x(Math.min(this.statsX0, this.statsX1));
       const rightEdge = x(Math.max(this.statsX0, this.statsX1));
