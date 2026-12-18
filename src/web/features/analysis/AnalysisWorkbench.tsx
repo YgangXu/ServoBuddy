@@ -37,6 +37,7 @@ import {
   type DatasetInspection,
 } from "@/services/api/datasets";
 import {derivedDatasetLabel, originalDatasetLabel} from "./resourceLabels";
+import {replayWindow} from "./replayWindow";
 import {
   COLORS,
   buildFrame,
@@ -83,7 +84,6 @@ export function AnalysisWorkbench() {
   const visibleChannelIds = useWorkspaceStore(state => state.visibleChannelIds);
   const setVisibleChannelIds = useWorkspaceStore(state => state.setVisibleChannelIds);
   const selectedResultId = useWorkspaceStore(state => state.selectedResultId);
-  const analysisRange = useWorkspaceStore(state => state.analysisRange);
   const qualityPolicyMode = useWorkspaceStore(state => state.qualityPolicyMode);
   const spectralColumn = useWorkspaceStore(state => state.spectralColumn);
   const navWidth = useWorkspaceStore(state => state.navWidth);
@@ -119,6 +119,7 @@ export function AnalysisWorkbench() {
   } | null>(null);
   const [timeSeries, setTimeSeries] = useState<WaveformSeries[]>([]);
   const [timeFrame, setTimeFrame] = useState<DisplayFrame | null>(null);
+  const [replayCursor, setReplayCursor] = useState<number | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   /** Keep channel lists visible for every inspected dataset to avoid tree jump. */
   const [channelIndex, setChannelIndex] = useState<Record<string, DatasetInspection["channels"]>>({});
@@ -276,22 +277,27 @@ export function AnalysisWorkbench() {
     void openDataset(tab.datasetId, {preserveChannels: true});
   }, [activeChartTabId, chartTabs, inspection?.dataset_id, openDataset]);
 
+  const replayPlacement = inspection && inspection.dataset_id === selectedDatasetId
+    ? replayWindow(inspection.first, inspection.end, replayCursor ?? inspection.first)
+    : null;
+
   // Observe chart draws visibleChannelIds; analysis uses selectedChannelIds.
   // Keep the previous series on screen while refetching so channel toggles do not blank the page.
+  // The replay cursor refetches only when the bounded window moves.
   useEffect(() => {
     // Tab switch restores View before inspection binds — keep current plot until then.
-    if (!inspection || inspection.dataset_id !== selectedDatasetId) {
+    if (!inspection || inspection.dataset_id !== selectedDatasetId || !replayPlacement) {
       return;
     }
-    if (!visibleChannelIds.length) {
+    if (!visibleChannelIds.length || replayPlacement.count < 1) {
       setTimeSeries([]);
       setTimeFrame(null);
       return;
     }
     let cancelled = false;
     const token = getAuthToken();
-    const start = Math.max(inspection.first,Math.min(analysisRange.first,inspection.end-65536));
-    const count = Math.min(65536, inspection.end - start);
+    const start = replayPlacement.start;
+    const count = replayPlacement.count;
     const known = new Set(inspection.channels.map(channel => channel.channel_id));
     const plotIds = visibleChannelIds.filter(id => known.has(id));
     if (!plotIds.length) {
@@ -343,7 +349,8 @@ export function AnalysisWorkbench() {
     selectedDatasetId,
     visibleChannelIds,
     setMessage,
-    analysisRange.first,
+    replayPlacement?.start,
+    replayPlacement?.count,
     qualityPolicyMode,
   ]);
 
@@ -479,15 +486,22 @@ export function AnalysisWorkbench() {
         series: parentPreview.series,
       });
     }
-    if (timeFrame && timeSeries.length) {
+    if (timeFrame && timeSeries.length && replayPlacement) {
+      const names = timeSeries.map(item => item.name).join(" + ");
       observePanels.push({
         id: "time",
         kind: "waveform",
-        title: parentPreview
-          ? "派生 · 当前数据集"
-          : `时域 · ${timeSeries.map(item => item.name).join(" + ")}`,
+        title: parentPreview ? `回放 · 派生 · ${names}` : `回放 · ${names}`,
         frame: timeFrame,
         series: timeSeries,
+        view: "inspect",
+        markers: true,
+        replay: {
+          first: inspection?.first ?? replayPlacement.start,
+          end: inspection?.end ?? replayPlacement.start + replayPlacement.count,
+          cursor: replayPlacement.cursor,
+          integrity: inspection?.integrity?.status || inspection?.status,
+        },
       });
     }
 
@@ -548,6 +562,11 @@ export function AnalysisWorkbench() {
     rawArtifact,
     timeFrame,
     timeSeries,
+    replayPlacement,
+    inspection?.first,
+    inspection?.end,
+    inspection?.integrity?.status,
+    inspection?.status,
     monitor,
     liveMonitor.frame,
     liveMonitor.series,
@@ -798,7 +817,7 @@ export function AnalysisWorkbench() {
         subtitle={monitor
           ? "停止监视显示不停止采集。停止采集才停止采样并收尾录制，不发送 HALT"
           : !live && source ? (resultDataset?.label || source.dataset_id.slice(0,8))+" · "+source.channel_name+" · 样本 "+source.first+"–"+(source.first+source.count-1) : inspection
-          ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
+          ? `回放 · ${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
           : "请选择数据集"}
         mode={presentation}
         panels={panels}
@@ -807,6 +826,7 @@ export function AnalysisWorkbench() {
         onSelectFullRange={inspection ? () => applyFullRange(inspection, toolId) : undefined}
         onViewActions={actions => { viewActionsRef.current = actions; }}
         focusedChannelId={monitor ? liveMonitor.selectedIds[0] : selectedChannelIds[0]}
+        onReplayCursor={index => setReplayCursor(index)}
         onSeriesSelect={channelId => {
           if (monitor) {
             liveMonitor.selectChannel(channelId, false);

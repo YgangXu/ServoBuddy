@@ -84,8 +84,15 @@ export type WaveformPanel = {
   axisLabel?: (sampleIndex: number) => string;
   /** Live follow locks the window. Pause and stop use inspect. */
   view?: "fit" | "follow" | "inspect";
-  /** MCUViewer x0/x1 drag lines. Used by the live observe chart after stop. */
+  /** MCUViewer x0/x1 drag lines. Used after the display stops and during replay. */
   markers?: boolean;
+  /** Completed Dataset shown on this same plot. Seeking does not rewrite samples. */
+  replay?: {
+    first: number;
+    end: number;
+    cursor: number;
+    integrity?: string;
+  };
 };
 
 export type SpectrogramPanel = {
@@ -124,6 +131,7 @@ interface Props {
   /** Click a series legend / reverse-locate channel (observe charts). */
   onSeriesSelect?: (channelId: string) => void;
   focusedChannelId?: string;
+  onReplayCursor?: (sampleIndex: number) => void;
 }
 
 function nearestPoint(series: WaveformSeries, index: number) {
@@ -215,6 +223,7 @@ export function ChartWorkspace({
   onCursorReadout,
   onSeriesSelect,
   focusedChannelId,
+  onReplayCursor,
 }: Props) {
   const chartLayout = useWorkspaceStore(state => state.chartLayout);
   const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
@@ -493,6 +502,7 @@ export function ChartWorkspace({
             key={panel.id}
             className={`chart-panel${dragOverPanelId === panel.id ? " is-drop-target" : ""}`}
             data-panel-id={panel.id}
+            data-source={panel.kind === "waveform" && panel.replay ? "replay" : panel.id === "live-monitor" ? "live" : undefined}
             data-selected={selectedPanel === panel.id}
             onClick={event => {
               if ((event.target as HTMLElement).closest("button")) return;
@@ -530,8 +540,30 @@ export function ChartWorkspace({
                   ⋮⋮
                 </button>
                 <strong title={panel.title}>{panel.title}</strong>
+                {panel.kind === "waveform" && panel.replay?.integrity && panel.replay.integrity !== "complete" ? (
+                  <span className="replay-warning" role="status">完整性 {panel.replay.integrity}</span>
+                ) : null}
               </div>
               <div className="chart-panel-actions">
+                {panel.kind === "waveform" && panel.replay ? (
+                  <label className="replay-seek">
+                    <span className="replay-badge" data-source="replay">回放</span>
+                    <input
+                      type="range"
+                      aria-label="回放时间"
+                      min={panel.replay.first}
+                      max={Math.max(panel.replay.first, panel.replay.end - 1)}
+                      step={1}
+                      disabled={panel.replay.end <= panel.replay.first}
+                      value={Math.min(
+                        Math.max(panel.replay.cursor, panel.replay.first),
+                        Math.max(panel.replay.first, panel.replay.end - 1),
+                      )}
+                      onChange={event => onReplayCursor?.(Number(event.target.value))}
+                    />
+                    <span className="replay-seek-time">{frameTime(panel, panel.replay.cursor) || "—"}</span>
+                  </label>
+                ) : null}
                 {panel.kind === "waveform" && panel.markers ? (
                   <span className="marker-toggles" role="group" aria-label="游标">
                     {(["x0", "x1"] as const).map(which => (
@@ -641,6 +673,7 @@ export function ChartWorkspace({
                     axisLabel={panel.axisLabel}
                     view={panel.view}
                     markers={panel.markers}
+                    playhead={panel.replay?.cursor ?? null}
                     aria-label={panel.title}
                     onMarkers={markers => {
                       setMarkerState(current => ({...current, [panel.id]: markers}));

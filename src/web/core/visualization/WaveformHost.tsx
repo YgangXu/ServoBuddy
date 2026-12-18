@@ -21,6 +21,8 @@ interface Props {
   /** Stopped MCUViewer curve: x0 and x1 drag lines instead of a click cursor. */
   markers?: boolean;
   onMarkers?: (markers: {x0: number | null; x1: number | null}) => void;
+  /** Dataset replay position. Null on a live stream. */
+  playhead?: number | null;
   className?: string;
   "aria-label"?: string;
 }
@@ -34,6 +36,7 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
   view = "fit",
   markers = false,
   onMarkers,
+  playhead = null,
   className,
   "aria-label": ariaLabel,
 }, ref) {
@@ -79,12 +82,13 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
     if (!chart || !frame) return;
     chart.highlight = highlight;
     chart.markerControls = markers;
+    chart.playhead = playhead;
     chart.setView(view);
     if (view !== "inspect") chart.cursor = null;
     chart.update(frame, series);
     // Follow and result updates fit the window. Inspect keeps the user's zoom.
     if (view !== "inspect") chart.fit();
-  }, [frame, series, highlight, axisLabel, view, markers]);
+  }, [frame, series, highlight, axisLabel, view, markers, playhead]);
 
   return (
     <canvas
