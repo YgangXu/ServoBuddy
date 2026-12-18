@@ -890,11 +890,33 @@ button.linkish:hover {
 
 .chart-panel-actions {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 0.25rem;
   align-items: center;
   justify-content: flex-end;
   min-width: 0;
+}
+
+.interval-stats-controls {
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+  font-size: 0.75rem;
+}
+
+.interval-stats-controls label {
+  display: inline-flex;
+  gap: 0.2rem;
+  align-items: center;
+}
+
+.interval-stats-controls select {
+  max-width: 8rem;
+  font: inherit;
+}
+
+.interval-stats {
+  font-variant-numeric: tabular-nums;
 }
 
 .replay-seek {

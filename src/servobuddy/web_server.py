@@ -349,6 +349,21 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     else:
                         result = app.replay_metadata(dataset_id)
+                elif path == "/api/v1/monitor/samples":
+                    first = int(query.get("from_sample_index", ["-1"])[0])
+                    count = int(query.get("sample_count", ["0"])[0])
+                    channels, time_base, rows = app.live_samples(
+                        first, count, query.get("channel_ids", [""])[0],
+                    )
+                    payload = b"".join(pack("<fB", value, quality)
+                                       for row in rows for value, quality in row)
+                    self.respond(200, payload, "application/vnd.servobuddy.samples-v0", {
+                        "X-First-Sample-Index": str(first),
+                        "X-Sample-Count": str(len(rows)),
+                        "X-Channel-Ids": ",".join(channels),
+                        "X-Time-Base": json.dumps(time_base, separators=(",", ":")),
+                    })
+                    return
                 elif path == "/api/v1/monitor/cursor":
                     if query.get("stream_id", [""])[0] != app.status()["stream_id"]:
                         raise LookupError("Stream changed")

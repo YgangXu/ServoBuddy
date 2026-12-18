@@ -38,6 +38,7 @@ import {
 } from "@/services/api/datasets";
 import {derivedDatasetLabel, originalDatasetLabel} from "./resourceLabels";
 import {replayWindow} from "./replayWindow";
+import {loadDatasetStatSamples, loadLiveStatSamples, timeBaseFromFrame} from "./statSamples";
 import {
   COLORS,
   buildFrame,
@@ -281,6 +282,31 @@ export function AnalysisWorkbench() {
     ? replayWindow(inspection.first, inspection.end, replayCursor ?? inspection.first)
     : null;
 
+  const loadStatSamples = useCallback((channelId: string, first: number, count: number) => {
+    const accepted = QUALITY_POLICIES[qualityPolicyMode].include_codes;
+    if (monitor) {
+      const frame = liveMonitor.frame;
+      return loadLiveStatSamples(
+        channelId,
+        first,
+        count,
+        frame ? timeBaseFromFrame(frame) : {t0_ns: 0, period_ns: 1_000_000},
+        accepted,
+        getAuthToken(),
+      );
+    }
+    if (!inspection) return Promise.resolve([]);
+    return loadDatasetStatSamples(
+      inspection.dataset_id,
+      channelId,
+      first,
+      count,
+      getAuthToken(),
+      inspection.time_base,
+      accepted,
+    );
+  }, [inspection, liveMonitor.frame, monitor, qualityPolicyMode]);
+
   // Observe chart draws visibleChannelIds; analysis uses selectedChannelIds.
   // Keep the previous series on screen while refetching so channel toggles do not blank the page.
   // The replay cursor refetches only when the bounded window moves.
@@ -469,6 +495,7 @@ export function AnalysisWorkbench() {
           ? "follow"
           : "inspect",
         markers: true,
+        statistics: true,
         emptyHint: !liveMonitor.subscribed
           ? "点击开始监视显示"
           : liveMonitor.status?.stream === "streaming" ? "等待第一帧" : "点击开始采集",
@@ -496,6 +523,7 @@ export function AnalysisWorkbench() {
         series: timeSeries,
         view: "inspect",
         markers: true,
+        statistics: true,
         replay: {
           first: inspection?.first ?? replayPlacement.start,
           end: inspection?.end ?? replayPlacement.start + replayPlacement.count,
@@ -827,6 +855,8 @@ export function AnalysisWorkbench() {
         onViewActions={actions => { viewActionsRef.current = actions; }}
         focusedChannelId={monitor ? liveMonitor.selectedIds[0] : selectedChannelIds[0]}
         onReplayCursor={index => setReplayCursor(index)}
+        statRevision={qualityPolicyMode}
+        onStatSamples={loadStatSamples}
         onSeriesSelect={channelId => {
           if (monitor) {
             liveMonitor.selectChannel(channelId, false);

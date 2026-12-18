@@ -162,6 +162,35 @@ class MonitorApplication:
     def exact_live(self, index):
         return self.history.exact(index)
 
+    def live_samples(self, first, count, channel_ids):
+        """Raw values still held in the display history. Bounded by WINDOW."""
+        if not 1 <= count <= WINDOW:
+            raise ValueError("统计窗口超出支持范围")
+        available = [channel[0] for channel in self.source.channels]
+        channels = channel_ids.split(",") if channel_ids else available
+        if len(set(channels)) != len(channels) or any(channel not in available for channel in channels):
+            raise ValueError("未知或重复的通道")
+        positions = [available.index(channel) for channel in channels]
+        _sequence, samples = self.history.snapshot()
+        by_index = {index: row for index, _time, row in samples}
+        rows = []
+        for index in range(first, first + count):
+            row = by_index.get(index)
+            if row is None:
+                rows.append(tuple((0.0, 1) for _position in positions))
+            else:
+                rows.append(tuple(row[position] for position in positions))
+        with self.producer_lock:
+            stream = self.stream
+        if stream is not None:
+            time_base = {"t0_ns": stream.t0_ns, "period_ns": stream.period_ns}
+        elif len(samples) >= 2 and samples[1][0] != samples[0][0]:
+            period = (samples[1][1] - samples[0][1]) / (samples[1][0] - samples[0][0])
+            time_base = {"t0_ns": samples[0][1] - samples[0][0] * period, "period_ns": period}
+        else:
+            time_base = {"t0_ns": 0, "period_ns": 1_000_000}
+        return channels, time_base, rows
+
     def datasets(self):
         return self.store.list_datasets()
 

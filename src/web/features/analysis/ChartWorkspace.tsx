@@ -17,6 +17,7 @@ import type {DisplayFrame, WaveformSeries} from "@/services/api/samples";
 import {applyPanelOrder, moveId, reorderIds} from "@/core/workspace/panelOrder";
 import {emptyCanvasView} from "@/core/workspace/chartTabs";
 import {useWorkspaceStore} from "@/core/workspace/store";
+import {analogInterval, formatAnalogStats, type TimedSample} from "./intervalStats";
 
 function PanelMoreMenu({
   label,
@@ -86,6 +87,8 @@ export type WaveformPanel = {
   view?: "fit" | "follow" | "inspect";
   /** MCUViewer x0/x1 drag lines. Used after the display stops and during replay. */
   markers?: boolean;
+  /** Analog interval statistics on a stopped or replayed plot. */
+  statistics?: boolean;
   /** Completed Dataset shown on this same plot. Seeking does not rewrite samples. */
   replay?: {
     first: number;
@@ -132,6 +135,10 @@ interface Props {
   onSeriesSelect?: (channelId: string) => void;
   focusedChannelId?: string;
   onReplayCursor?: (sampleIndex: number) => void;
+  /** Raw samples for the statistics series. Display envelopes are not used. */
+  onStatSamples?: (channelId: string, first: number, count: number) => Promise<TimedSample[]>;
+  /** Busts the raw-sample cache when the quality policy changes. */
+  statRevision?: string;
 }
 
 function nearestPoint(series: WaveformSeries, index: number) {
@@ -224,6 +231,8 @@ export function ChartWorkspace({
   onSeriesSelect,
   focusedChannelId,
   onReplayCursor,
+  onStatSamples,
+  statRevision,
 }: Props) {
   const chartLayout = useWorkspaceStore(state => state.chartLayout);
   const setChartLayout = useWorkspaceStore(state => state.setChartLayout);
@@ -239,6 +248,11 @@ export function ChartWorkspace({
   const hostRefs = useRef<Record<string, WaveformHostHandle | null>>({});
   const [cursorReadout, setCursorReadout] = useState("点击波形查看光标处数值");
   const [markerState, setMarkerState] = useState<Record<string, {x0: number | null; x1: number | null}>>({});
+  const [statSeries, setStatSeries] = useState<Record<string, string>>({});
+  const [statRangeOn, setStatRangeOn] = useState<Record<string, boolean>>({});
+  const [statEdges, setStatEdges] = useState<Record<string, {x0: number; x1: number} | null>>({});
+  const [statSamples, setStatSamples] = useState<Record<string, TimedSample[]>>({});
+  const statCache = useRef(new Map<string, TimedSample[]>());
   const [hiddenPanelIds, setHiddenPanelIds] = useState<string[]>([]);
   const [copiedPanels, setCopiedPanels] = useState<PanelSpec[]>([]);
   const [maximizedPanelId, setMaximizedPanelId] = useState<string | undefined>();
@@ -271,6 +285,46 @@ export function ChartWorkspace({
       maximizedPanelId,
     });
   }, [hiddenPanelIds, maximizedPanelId, panelOrder, patchActiveCanvasView]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const next: Record<string, TimedSample[]> = {};
+    const pending: Array<Promise<void>> = [];
+    for (const panel of panels) {
+      if (panel.kind !== "waveform" || !panel.statistics || panel.view === "follow") continue;
+      const channelId = statSeries[panel.id];
+      const frame = panel.frame;
+      if (!channelId || !frame || !onStatSamples) continue;
+      const count = frame.last_sample_index - frame.first_sample_index + 1;
+      if (count < 1) continue;
+      const key = `${statRevision || ""}:${panel.id}:${channelId}:${frame.first_sample_index}:${count}`;
+      const cached = statCache.current.get(key);
+      if (cached) {
+        next[panel.id] = cached;
+        continue;
+      }
+      const first = frame.first_sample_index;
+      pending.push(onStatSamples(channelId, first, count).then(samples => {
+        if (cancelled) return;
+        statCache.current.set(key, samples);
+        next[panel.id] = samples;
+      }).catch(() => {
+        if (!cancelled) next[panel.id] = [];
+      }));
+    }
+    void Promise.all(pending).then(() => {
+      if (cancelled) return;
+      setStatSamples(current => {
+        const keys = Object.keys(next);
+        const same = keys.length === Object.keys(current).length
+          && keys.every(key => current[key] === next[key]);
+        return same ? current : next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [onStatSamples, panels, statRevision, statSeries]);
 
   useEffect(() => {
     onViewActions?.({
@@ -417,6 +471,29 @@ export function ChartWorkspace({
     link.href = canvas.toDataURL("image/png");
     link.click();
   };
+
+  const statsLine = (panel: WaveformPanel): string => {
+    if (!panel.statistics || panel.view === "follow") return "";
+    const channelId = statSeries[panel.id];
+    const samples = channelId ? statSamples[panel.id] : undefined;
+    if (!channelId || !samples) return "";
+    const series = panel.series.find(item => item.channelId === channelId);
+    const rangeOn = !!statRangeOn[panel.id];
+    const edges = statEdges[panel.id];
+    if (rangeOn && !edges) return "";
+    const start = rangeOn && edges ? frameSeconds(panel, edges.x0) : 0;
+    const end = rangeOn && edges ? frameSeconds(panel, edges.x1) : 0;
+    if (rangeOn && (start == null || end == null)) return "";
+    return formatAnalogStats(
+      series?.name || channelId,
+      analogInterval(samples, start ?? 0, end ?? 0, rangeOn),
+    );
+  };
+  const statsReadout = panels
+    .filter((panel): panel is WaveformPanel => panel.kind === "waveform")
+    .map(statsLine)
+    .filter(Boolean)
+    .join(" | ");
 
   return (
     <section className="chart-workspace" aria-label="图形工作区">
@@ -582,6 +659,44 @@ export function ChartWorkspace({
                     ))}
                   </span>
                 ) : null}
+                {panel.kind === "waveform" && panel.statistics ? (
+                  <span className="interval-stats-controls">
+                    <label>
+                      统计
+                      <select
+                        aria-label="统计"
+                        disabled={panel.view === "follow" || !panel.series.some(item => item.channelId)}
+                        value={statSeries[panel.id] || ""}
+                        onChange={event => {
+                          const value = event.target.value;
+                          setStatSeries(current => ({...current, [panel.id]: value}));
+                          if (!value) setStatRangeOn(current => ({...current, [panel.id]: false}));
+                        }}
+                      >
+                        <option value="">关</option>
+                        {panel.series.map(item => (
+                          item.channelId ? (
+                            <option key={item.channelId} value={item.channelId}>
+                              {item.name || item.channelId}
+                            </option>
+                          ) : null
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      <input
+                        type="checkbox"
+                        aria-label="选择区间"
+                        disabled={panel.view === "follow" || !statSeries[panel.id]}
+                        checked={!!statRangeOn[panel.id] && panel.view !== "follow"}
+                        onChange={event => {
+                          setStatRangeOn(current => ({...current, [panel.id]: event.target.checked}));
+                        }}
+                      />
+                      选择区间
+                    </label>
+                  </span>
+                ) : null}
                 <span className="mode-pill" title={PRESENTATION_LABEL[mode]}>
                   {PRESENTATION_LABEL[mode]}
                 </span>
@@ -673,6 +788,7 @@ export function ChartWorkspace({
                     axisLabel={panel.axisLabel}
                     view={panel.view}
                     markers={panel.markers}
+                    stats={!!statRangeOn[panel.id] && panel.view !== "follow"}
                     playhead={panel.replay?.cursor ?? null}
                     aria-label={panel.title}
                     onMarkers={markers => {
@@ -680,6 +796,14 @@ export function ChartWorkspace({
                       const text = formatMarkers(panel, markers);
                       setCursorReadout(text || "停止后勾选 x0、x1");
                       onCursorReadout?.(text);
+                    }}
+                    onStatsRange={range => {
+                      setStatEdges(current => {
+                        const prev = current[panel.id];
+                        if (prev === range) return current;
+                        if (prev && range && prev.x0 === range.x0 && prev.x1 === range.x1) return current;
+                        return {...current, [panel.id]: range};
+                      });
                     }}
                     onCursor={index => {
                       const text = formatCursor(index, panel);
@@ -740,6 +864,11 @@ export function ChartWorkspace({
           aria-live="polite"
           data-cursor={cursorReadout.startsWith("#") || cursorReadout.startsWith("x0") ? cursorReadout : ""}
         >{cursorReadout}</div>
+        {statsReadout ? (
+          <div className="cursor-readout interval-stats" title={statsReadout} data-interval-stats={statsReadout}>
+            {statsReadout}
+          </div>
+        ) : null}
         {onSelectFullRange ? (
           <button type="button" className="overview-full-btn" title="选择工具允许的全部样本" onClick={() => onSelectFullRange()}>
             全选区
