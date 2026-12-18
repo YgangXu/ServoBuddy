@@ -132,11 +132,14 @@ class LocalHTTPMonitorTests(unittest.TestCase):
         frame = self.wait_for(lambda: self.json("/api/v1/monitor/frame"), bool)
         # Status does not consume display frames. Wait until the window evicts,
         # instead of assuming a fixed wall-clock rate.
+        # Eviction can be observed on the same tick the window first fills.
+        # Keep sampling until the history has actually slid, so the recording
+        # span is past one window before it is finalized.
         deadline = time.monotonic() + 8
-        display = {"evicted_samples": 0}
         while time.monotonic() < deadline:
             display = self.json("/api/v1/monitor/status")["display"]
-            if display["evicted_samples"] > 0:
+            live = self.json("/api/v1/monitor/frame")
+            if display["evicted_samples"] > 0 and live and live["first_sample_index"] > 0:
                 break
             time.sleep(0.05)
         else:
