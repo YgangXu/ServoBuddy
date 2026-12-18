@@ -1,8 +1,10 @@
 /** MCUViewer 1.1.0 pages: Var Viewer and Trace Viewer. Analysis stays a separate page. */
 
-import {useRef, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {WaveformHost, type WaveformHostHandle} from "@/core/visualization/WaveformHost";
 import {COLORS} from "@/services/api/samples";
+import {analogInterval} from "@/features/analysis/intervalStats";
+import {loadLiveStatSamples, timeBaseFromFrame} from "@/features/analysis/statSamples";
 import {fetchFrame} from "@/features/monitor/api";
 import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
 import {getAuthToken} from "@/services/api/client";
@@ -40,6 +42,12 @@ async function readStoppedPlot(
     cursor += part.byteLength;
   }
   return samplesToPlotCsv(bytes.buffer, channels, first, timeBase);
+}
+
+function indexSeconds(frame: {first_sample_index: number; last_sample_index: number; time_start_ns: number; time_end_ns: number}, index: number): number {
+  const span = Math.max(1, frame.last_sample_index - frame.first_sample_index);
+  const rate = (frame.time_end_ns - frame.time_start_ns) / span;
+  return (frame.time_start_ns + (index - frame.first_sample_index) * rate) / 1e9;
 }
 
 function downloadText(filename: string, contents: string) {
@@ -150,10 +158,57 @@ export function VarViewer() {
   const [selectedPlot, setSelectedPlot] = useState("new plot0");
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
+  const [statSeries, setStatSeries] = useState("");
+  const [selectRange, setSelectRange] = useState(false);
+  const [statEdges, setStatEdges] = useState<{x0: number; x1: number} | null>(null);
+  const [statSamples, setStatSamples] = useState<Awaited<ReturnType<typeof loadLiveStatSamples>> | null>(null);
+  const [statError, setStatError] = useState("");
   const streaming = monitor.status?.stream === "streaming";
   const follow = Boolean(monitor.subscribed && !monitor.paused && streaming);
   const rate = monitor.status ? `${monitor.status.rate_hz.toFixed(2)} Hz` : "— Hz";
   const shown = monitor.variables.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const statOptions = monitor.variables
+    .filter(item => monitor.visibleIds.includes(item.id))
+    .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+
+  useEffect(() => {
+    if (!streaming) return;
+    setStatSeries("");
+    setSelectRange(false);
+    setStatEdges(null);
+  }, [streaming]);
+
+  useEffect(() => {
+    if (streaming || !statSeries || !monitor.frame) {
+      setStatSamples(null);
+      return;
+    }
+    const frame = monitor.frame;
+    const count = frame.last_sample_index - frame.first_sample_index + 1;
+    if (count < 1) return;
+    let cancelled = false;
+    setStatError("");
+    loadLiveStatSamples(statSeries, frame.first_sample_index, count, timeBaseFromFrame(frame), [0], getAuthToken())
+      .then(samples => {
+        if (!cancelled) setStatSamples(samples);
+      })
+      .catch(error => {
+        if (!cancelled) setStatError(error instanceof Error ? error.message : String(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [streaming, statSeries, monitor.frame]);
+
+  const statName = statOptions.find(item => item.id === statSeries)?.name || "";
+  const statReadout = statSamples && monitor.frame && statName
+    ? analogInterval(
+      statSamples,
+      selectRange && statEdges ? indexSeconds(monitor.frame, statEdges.x0) : 0,
+      selectRange && statEdges ? indexSeconds(monitor.frame, statEdges.x1) : 0,
+      selectRange,
+    )
+    : null;
 
   const exportStoppedPlot = async () => {
     setExporting(true);
@@ -303,6 +358,49 @@ export function VarViewer() {
                   onChange={event => hostRef.current?.setMarker("x1", event.target.checked)}
                 />
               </label>
+              <label>
+                statistics
+                <select
+                  aria-label="statistics"
+                  disabled={streaming || statOptions.length === 0}
+                  value={statOptions.some(item => item.id === statSeries) ? statSeries : ""}
+                  onChange={event => {
+                    setStatSeries(event.target.value);
+                    setSelectRange(false);
+                    setStatEdges(null);
+                  }}
+                >
+                  <option value="">OFF</option>
+                  {statOptions.map(item => (
+                    <option key={item.id} value={item.id}>{item.name}</option>
+                  ))}
+                </select>
+              </label>
+              {statReadout ? (
+                <div className="mcu-stats" aria-label="Statistics">
+                  <label>
+                    select range
+                    <input
+                      type="checkbox"
+                      aria-label="select range"
+                      checked={selectRange}
+                      onChange={event => {
+                        setSelectRange(event.target.checked);
+                        if (!event.target.checked) setStatEdges(null);
+                      }}
+                    />
+                  </label>
+                  <p>{statName}</p>
+                  <p>t0: {statReadout.t0.toFixed(5)}</p>
+                  <p>t1: {statReadout.t1.toFixed(5)}</p>
+                  <p>t1-t0: {statReadout.dt.toFixed(5)}</p>
+                  <p>min: {statReadout.min.toPrecision(6)}</p>
+                  <p>max: {statReadout.max.toPrecision(6)}</p>
+                  <p>mean: {statReadout.mean.toPrecision(6)}</p>
+                  <p>stddev: {statReadout.stddev.toPrecision(6)}</p>
+                </div>
+              ) : null}
+              {statError ? <p className="mcu-missing">{statError}</p> : null}
               <ul className="mcu-series" aria-label="plot series">
                 {monitor.series.map(series => (
                   <li key={series.channelId || series.name}>{series.name}</li>
@@ -329,6 +427,8 @@ export function VarViewer() {
               series={monitor.series}
               view={follow ? "follow" : "inspect"}
               markers
+              stats={selectRange && !follow}
+              onStatsRange={setStatEdges}
               aria-label="Plots"
             />
           </div>

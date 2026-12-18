@@ -1,0 +1,64 @@
+/**
+ * MCUViewer 1.1.0 statistics combo on a stopped Var Viewer plot.
+ * RUNNING clears it back to OFF. The numbers use the analog interval already
+ * shared with the analysis page.
+ */
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {mkdtemp, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {resolve} from "node:path";
+import {fileURLToPath} from "node:url";
+import test from "node:test";
+import {chromium} from "playwright";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+
+test("stopped Var Viewer shows analog statistics and clears them while running", {timeout: 60000}, async () => {
+  const workspace = await mkdtemp(resolve(tmpdir(), "servobuddy-stats-"));
+  const server = spawn(process.env.SERVOBUDDY_TEST_PYTHON || "python",
+    ["-m", "servobuddy.web_server", "--port", "0", "--workspace", workspace], {
+      cwd: root, env: {...process.env, PYTHONPATH: resolve(root, "src")},
+    });
+  let browser;
+  let diagnostics = "";
+  server.stderr.on("data", chunk => { diagnostics += chunk.toString(); });
+  try {
+    const origin = await new Promise((resolveOrigin, reject) => {
+      let output = "";
+      const startup = setTimeout(() => reject(new Error(`Server startup timed out: ${diagnostics}`)), 10000);
+      server.on("error", error => { clearTimeout(startup); reject(error); });
+      server.on("exit", code => { clearTimeout(startup); reject(new Error(`Server exited ${code}: ${diagnostics}`)); });
+      server.stdout.on("data", chunk => {
+        output += chunk;
+        const match = output.match(/http:\/\/127\.0\.0\.1:\d+/);
+        if (match) { clearTimeout(startup); resolveOrigin(match[0]); }
+      });
+    });
+    browser = await chromium.launch(process.env.SERVOBUDDY_TEST_BROWSER
+      ? {executablePath: process.env.SERVOBUDDY_TEST_BROWSER} : {});
+    const page = await browser.newPage({viewport: {width: 1440, height: 900}});
+    await page.goto(`${origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    const statistics = page.getByLabel("statistics");
+    await statistics.waitFor();
+    assert.equal(await statistics.inputValue(), "");
+    await page.getByRole("button", {name: "STOPPED"}).click();
+    await page.getByRole("button", {name: "RUNNING"}).waitFor();
+    assert.equal(await statistics.isDisabled(), true);
+    await page.getByLabel("plot series").getByText("current").waitFor();
+    await page.getByRole("button", {name: "RUNNING"}).click();
+    await page.getByRole("button", {name: "STOPPED"}).waitFor();
+    await statistics.selectOption({label: "current"});
+    const panel = page.getByLabel("Statistics");
+    await panel.getByText("min:", {exact: false}).waitFor();
+    await panel.getByText("stddev:", {exact: false}).waitFor();
+    await panel.getByText("t1-t0:", {exact: false}).waitFor();
+    await panel.getByLabel("select range").check();
+    assert.equal(await panel.getByLabel("select range").isChecked(), true);
+  } finally {
+    await browser?.close();
+    server.kill();
+    await rm(workspace, {recursive: true, force: true});
+  }
+});

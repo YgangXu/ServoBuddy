@@ -204,6 +204,17 @@
 }
 
 .mcu-groups ul,
+.mcu-stats {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0.2rem 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.mcu-stats p {
+  margin: 0;
+}
+
 .mcu-series {
   list-style: none;
   margin: 0;
