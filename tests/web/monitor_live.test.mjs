@@ -96,6 +96,8 @@ test("workbench shows live simulator channels and can pause the display", {timeo
       return node && node.getAttribute("data-last-sample") !== previous;
     }, held);
     const canvas = page.locator('.chart-panel[data-panel-id="live-monitor"] canvas');
+    assert.equal(await page.getByRole("checkbox", {name: "x0 marker"}).isDisabled(), true);
+    assert.equal(await page.getByRole("checkbox", {name: "x1 marker"}).isDisabled(), true);
     await canvas.hover();
     await page.mouse.wheel(0, -240);
     await page.waitForTimeout(400);
@@ -109,14 +111,31 @@ test("workbench shows live simulator channels and can pause the display", {timeo
     });
     const plot = await canvas.boundingBox();
     assert.ok(plot);
-    await page.mouse.click(plot.x + plot.width * 0.45, plot.y + plot.height * 0.4);
+    assert.equal(await page.getByRole("checkbox", {name: "x0 marker"}).isDisabled(), false);
+    await page.getByRole("checkbox", {name: "x0 marker"}).check();
+    await page.getByRole("checkbox", {name: "x1 marker"}).check();
     await page.waitForFunction(() => {
-      const node = document.querySelector(".cursor-readout");
-      return node && (node.getAttribute("data-cursor") || "").startsWith("#");
+      const text = document.querySelector(".cursor-readout")?.getAttribute("data-cursor") || "";
+      return text.includes("x0 ") && text.includes("x1 ") && text.includes("x1-x0 ");
     });
     const readout = await page.locator(".cursor-readout").getAttribute("data-cursor");
-    assert.match(readout, /#\d+ · \S+ ms · /);
+    assert.match(readout, /x0 \d+\.\d{5} s/);
     assert.match(readout, /speed/);
+    assert.match(readout, /x1-x0 -?\d+\.\d{5} s/);
+    const beforeX0 = await canvas.getAttribute("data-marker-x0");
+    assert.ok(beforeX0);
+    const x0px = 52 + (plot.width - 65) / 3;
+    await page.mouse.move(plot.x + x0px, plot.y + plot.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(plot.x + x0px + 48, plot.y + plot.height * 0.5);
+    await page.mouse.up();
+    assert.notEqual(await canvas.getAttribute("data-marker-x0"), beforeX0);
+    await page.getByRole("checkbox", {name: "x0 marker"}).uncheck();
+    await page.getByRole("checkbox", {name: "x1 marker"}).uncheck();
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.chart-panel[data-panel-id="live-monitor"] canvas');
+      return node && node.getAttribute("data-marker-x0") === "" && node.getAttribute("data-marker-x1") === "";
+    });
     await page.mouse.move(plot.x + plot.width * 0.5, plot.y + plot.height * 0.45);
     await page.mouse.wheel(0, -240);
     await page.waitForFunction(() => {

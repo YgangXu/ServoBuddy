@@ -7,6 +7,7 @@ import type {DisplayFrame, WaveformSeries} from "@/services/api/samples";
 export interface WaveformHostHandle {
   fit: () => void;
   bounds: () => {first: number; last: number} | null;
+  setMarker: (which: "x0" | "x1", enabled: boolean) => void;
 }
 
 interface Props {
@@ -15,8 +16,11 @@ interface Props {
   highlight?: {from: number; to: number} | null;
   onCursor?: (sampleIndex: number) => void;
   axisLabel?: (sampleIndex: number) => string;
-  /** follow locks the latest window. inspect keeps zoom, pan, and one cursor. */
+  /** follow locks the latest window. inspect keeps zoom and pan. */
   view?: "fit" | "follow" | "inspect";
+  /** Stopped MCUViewer curve: x0 and x1 drag lines instead of a click cursor. */
+  markers?: boolean;
+  onMarkers?: (markers: {x0: number | null; x1: number | null}) => void;
   className?: string;
   "aria-label"?: string;
 }
@@ -28,17 +32,24 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
   onCursor,
   axisLabel,
   view = "fit",
+  markers = false,
+  onMarkers,
   className,
   "aria-label": ariaLabel,
 }, ref) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartRef = useRef<Waveform | null>(null);
   const cursorRef = useRef(onCursor);
+  const markersRef = useRef(onMarkers);
   cursorRef.current = onCursor;
+  markersRef.current = onMarkers;
 
   useImperativeHandle(ref, () => ({
     fit: () => {
       chartRef.current?.fit();
+    },
+    setMarker: (which, enabled) => {
+      chartRef.current?.setMarker(which, enabled);
     },
     bounds: () => {
       const chart = chartRef.current as {bounds?: () => {first: number; last: number}; frame?: unknown} | null;
@@ -55,6 +66,7 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
       (index: number) => cursorRef.current?.(index),
       axisLabel || null,
     );
+    chart.onMarkers = markers => markersRef.current?.(markers);
     chartRef.current = chart;
     return () => {
       chart.close();
@@ -66,12 +78,13 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
     const chart = chartRef.current;
     if (!chart || !frame) return;
     chart.highlight = highlight;
+    chart.markerControls = markers;
     chart.setView(view);
     if (view !== "inspect") chart.cursor = null;
     chart.update(frame, series);
     // Follow and result updates fit the window. Inspect keeps the user's zoom.
     if (view !== "inspect") chart.fit();
-  }, [frame, series, highlight, axisLabel, view]);
+  }, [frame, series, highlight, axisLabel, view, markers]);
 
   return (
     <canvas
