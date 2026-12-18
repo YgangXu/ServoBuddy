@@ -42,7 +42,7 @@ export interface LiveMonitor {
   stopDisplay: () => void;
 }
 
-export function useLiveMonitor(active: boolean): LiveMonitor {
+export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visible"): LiveMonitor {
   const [status, setStatus] = useState<MonitorStatus | null>(null);
   const [variables, setVariables] = useState<MonitorVariable[]>([]);
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
@@ -68,7 +68,7 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
 
   const paint = (meta: LiveFrame, envelopes: EnvelopeChannel[], shown: string[], focusId?: string) => {
     const allowed = new Set(shown);
-    const next = envelopes.filter(item => allowed.has(item.channel_id)).map(item => {
+    const next = envelopes.filter(item => scope === "all" || allowed.has(item.channel_id)).map(item => {
       const index = variablesRef.current.findIndex(variable => variable.id === item.channel_id);
       const variable = variablesRef.current[index];
       const unit = variable?.unit && variable.unit !== "1" ? ` (${variable.unit})` : "";
@@ -138,7 +138,7 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [active]);
+  }, [active, scope]);
 
   const run = (action: () => Promise<void>) => {
     if (busy) return;

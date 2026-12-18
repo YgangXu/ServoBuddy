@@ -24,7 +24,7 @@ import {
   selectPlot,
   setPlotVisible,
   visiblePlots,
-  type ViewerPlot,
+  seriesForPlot,
 } from "./plotTree";
 import "./viewer.css";
 
@@ -67,12 +67,6 @@ function indexSeconds(frame: {first_sample_index: number; last_sample_index: num
   return (frame.time_start_ns + (index - frame.first_sample_index) * rate) / 1e9;
 }
 
-function seriesForPlot<T extends {channelId?: string}>(plot: ViewerPlot | undefined, series: T[]): T[] {
-  if (!plot) return [];
-  if (plot.seriesIds == null) return series;
-  const ids = new Set(plot.seriesIds);
-  return series.filter(item => item.channelId != null && ids.has(item.channelId));
-}
 
 function downloadText(filename: string, contents: string) {
   const url = URL.createObjectURL(new Blob([contents], {type: "text/csv;charset=utf-8"}));
@@ -175,7 +169,7 @@ function ViewerMenu({sampling}: {sampling: string}) {
 }
 
 export function VarViewer() {
-  const monitor = useLiveMonitor(true);
+  const monitor = useLiveMonitor(true, "all");
   const hostRef = useRef<WaveformHostHandle>(null);
   const editRef = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
@@ -231,6 +225,7 @@ export function VarViewer() {
       setNameError(applied.error);
       return false;
     }
+    if (applied.tree === tree) return true;
     setTree(applied.tree);
     if (editor.kind === "plot" && draft !== editor.from) {
       setMarkerOn(current => {
@@ -240,7 +235,6 @@ export function VarViewer() {
         return next;
       });
     }
-    setEditor(current => (current ? {...current, from: draft} : current));
     setNameError("");
     return true;
   };
@@ -571,6 +565,7 @@ export function VarViewer() {
                         role="menuitem"
                         onClick={() => {
                           setTree(current => removeSeries(current, current.selectedPlot, item.id, monitor.visibleIds));
+                          if (statSeries === item.id) setStatSeries("");
                           setSeriesMenu(null);
                         }}
                       >
@@ -606,7 +601,7 @@ export function VarViewer() {
                   <WaveformHost
                     ref={plot.name === tree.selectedPlot ? hostRef : undefined}
                     frame={monitor.frame}
-                    series={seriesForPlot(plot, monitor.series)}
+                    series={seriesForPlot(plot, monitor.series, monitor.visibleIds)}
                     view={follow ? "follow" : "inspect"}
                     markers={plot.name === tree.selectedPlot}
                     stats={plot.name === tree.selectedPlot && selectRange && !follow}

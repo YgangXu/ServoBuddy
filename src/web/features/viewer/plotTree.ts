@@ -192,3 +192,14 @@ export function deleteGroup(tree: PlotTree, name: string): PlotTree {
   const selectedPlot = selectedStillThere ? tree.selectedPlot : firstPlot(groups, activeGroup);
   return {...tree, groups, activeGroup, selectedPlot};
 }
+
+// Filter the same display frame independently for each plot. An empty list
+// is an explicit selection, while null follows the variable checkboxes.
+export function seriesForPlot<T extends {channelId?: string}>(
+  plot: ViewerPlot,
+  series: readonly T[],
+  visibleIds: readonly string[],
+): T[] {
+  const ids = new Set(plot.seriesIds ?? visibleIds);
+  return series.filter(item => item.channelId != null && ids.has(item.channelId));
+}

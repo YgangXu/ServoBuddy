@@ -21,12 +21,25 @@ import {
   renameGroup,
   renamePlot,
   selectGroup,
+  seriesForPlot,
   setPlotVisible,
   visiblePlots,
 } from "../../src/web/features/viewer/plotTree.ts";
 import {stopServer} from "./stop_server.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
+
+test("plot assignments and checkbox visibility filter one shared frame independently", () => {
+  const frame = [{channelId: "speed"}, {channelId: "current"}];
+  const tree = addPlot(initialPlotTree());
+  const [live, empty] = tree.groups[0].plots;
+  assert.deepEqual(seriesForPlot(live, frame, ["current"]), [frame[1]]);
+  assert.deepEqual(seriesForPlot(empty, frame, ["current"]), []);
+  const assigned = addSeries(tree, empty.name, "speed").groups[0].plots[1];
+  assert.deepEqual(seriesForPlot(assigned, frame, ["current"]), [frame[0]]);
+  assert.deepEqual(seriesForPlot(assigned, frame, []), [frame[0]]);
+  assert.deepEqual(seriesForPlot(live, frame, []), []);
+});
 
 test("new plots join the active group under the next free name", () => {
   const first = addPlot(initialPlotTree());
@@ -133,7 +146,8 @@ test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, as
     const dialog = page.getByRole("dialog", {name: "Plot Edit"});
     await dialog.getByLabel("name").fill("speed plot");
     await dialog.getByRole("button", {name: "Done"}).click();
-    await page.getByRole("button", {name: "speed plot", pressed: true}).waitFor();
+    await dialog.waitFor({state: "hidden", timeout: 3000});
+    await entry.waitFor({timeout: 3000});
     await page.getByRole("button", {name: "speed plot", pressed: true}).click({button: "right"});
     await page.getByRole("menuitem", {name: "Properties"}).click();
     await dialog.getByLabel("name").fill("new plot0");
