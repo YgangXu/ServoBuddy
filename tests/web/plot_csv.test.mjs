@@ -9,6 +9,7 @@ import {tmpdir} from "node:os";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import test from "node:test";
+import {stopServer} from "./stop_server.mjs";
 import {chromium} from "playwright";
 import {formatCppDouble, plotCsv, ringIndex, samplesToPlotCsv} from "../../src/web/features/viewer/plotCsv.ts";
 
@@ -114,7 +115,7 @@ test("stopped Var Viewer exports the plot csv without writing a Dataset", {timeo
     assert.deepEqual(writes, []);
   } finally {
     await browser?.close();
-    server.kill();
+    await stopServer(server);
     await rm(workspace, {recursive: true, force: true});
   }
 });

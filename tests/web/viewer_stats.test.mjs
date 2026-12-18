@@ -10,6 +10,7 @@ import {tmpdir} from "node:os";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import test from "node:test";
+import {stopServer} from "./stop_server.mjs";
 import {chromium} from "playwright";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -58,7 +59,7 @@ test("stopped Var Viewer shows analog statistics and clears them while running",
     assert.equal(await panel.getByLabel("select range").isChecked(), true);
   } finally {
     await browser?.close();
-    server.kill();
+    await stopServer(server);
     await rm(workspace, {recursive: true, force: true});
   }
 });

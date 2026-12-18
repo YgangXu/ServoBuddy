@@ -9,6 +9,19 @@ import {fetchFrame} from "@/features/monitor/api";
 import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
 import {getAuthToken} from "@/services/api/client";
 import {samplesToPlotCsv} from "./plotCsv";
+import {
+  addGroup,
+  addPlot,
+  deleteGroup,
+  deletePlot,
+  initialPlotTree,
+  orderedGroups,
+  selectGroup,
+  selectPlot,
+  setPlotVisible,
+  visiblePlots,
+  type ViewerPlot,
+} from "./plotTree";
 import "./viewer.css";
 
 async function readStoppedPlot(
@@ -48,6 +61,13 @@ function indexSeconds(frame: {first_sample_index: number; last_sample_index: num
   const span = Math.max(1, frame.last_sample_index - frame.first_sample_index);
   const rate = (frame.time_end_ns - frame.time_start_ns) / span;
   return (frame.time_start_ns + (index - frame.first_sample_index) * rate) / 1e9;
+}
+
+function seriesForPlot<T extends {channelId?: string}>(plot: ViewerPlot | undefined, series: T[]): T[] {
+  if (!plot) return [];
+  if (plot.seriesIds == null) return series;
+  const ids = new Set(plot.seriesIds);
+  return series.filter(item => item.channelId != null && ids.has(item.channelId));
 }
 
 function downloadText(filename: string, contents: string) {
@@ -154,8 +174,9 @@ export function VarViewer() {
   const monitor = useLiveMonitor(true);
   const hostRef = useRef<WaveformHostHandle>(null);
   const [query, setQuery] = useState("");
-  const [groups, setGroups] = useState([{name: "new group0", plots: ["new plot0"]}]);
-  const [selectedPlot, setSelectedPlot] = useState("new plot0");
+  const [tree, setTree] = useState(initialPlotTree);
+  const [menu, setMenu] = useState<{kind: "group" | "plot"; name: string} | null>(null);
+  const [markerOn, setMarkerOn] = useState<Record<string, {x0: boolean; x1: boolean}>>({});
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const [statSeries, setStatSeries] = useState("");
@@ -167,16 +188,37 @@ export function VarViewer() {
   const follow = Boolean(monitor.subscribed && !monitor.paused && streaming);
   const rate = monitor.status ? `${monitor.status.rate_hz.toFixed(2)} Hz` : "— Hz";
   const shown = monitor.variables.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()));
-  const statOptions = monitor.variables
-    .filter(item => monitor.visibleIds.includes(item.id))
-    .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+  const groups = orderedGroups(tree);
+  const drawn = visiblePlots(tree);
+  const selected = tree.groups.flatMap(group => group.plots).find(plot => plot.name === tree.selectedPlot);
+  const plotVariables = monitor.variables.filter(item => (
+    selected?.seriesIds == null
+      ? monitor.visibleIds.includes(item.id)
+      : selected.seriesIds.includes(item.id)
+  ));
+  const statOptions = [...plotVariables].sort((left, right) => (
+    left.name < right.name ? -1 : left.name > right.name ? 1 : 0
+  ));
+  const marks = markerOn[tree.selectedPlot] ?? {x0: false, x1: false};
+
+  useEffect(() => {
+    setStatSeries("");
+    setSelectRange(false);
+    setStatEdges(null);
+  }, [tree.selectedPlot]);
 
   useEffect(() => {
     if (!streaming) return;
     setStatSeries("");
     setSelectRange(false);
     setStatEdges(null);
-  }, [streaming]);
+    setMarkerOn(current => ({...current, [tree.selectedPlot]: {x0: false, x1: false}}));
+  }, [streaming, tree.selectedPlot]);
+
+  useEffect(() => {
+    hostRef.current?.setMarker("x0", marks.x0);
+    hostRef.current?.setMarker("x1", marks.x1);
+  }, [marks.x0, marks.x1, tree.selectedPlot, drawn.length]);
 
   useEffect(() => {
     if (streaming || !statSeries || !monitor.frame) {
@@ -218,12 +260,9 @@ export function VarViewer() {
       if (!meta) throw new Error("图里还没有样本");
       const count = meta.last_sample_index - meta.first_sample_index + 1;
       if (count < 1) throw new Error("图里还没有样本");
-      const channels = monitor.variables
-        .filter(item => monitor.visibleIds.includes(item.id))
-        .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
-      if (channels.length === 0) throw new Error("图上没有序列");
-      const csv = await readStoppedPlot(meta.first_sample_index, count, channels);
-      downloadText(`${selectedPlot}.csv`, csv);
+      if (statOptions.length === 0) throw new Error("图上没有序列");
+      const csv = await readStoppedPlot(meta.first_sample_index, count, statOptions);
+      downloadText(`${tree.selectedPlot}.csv`, csv);
     } catch (error) {
       setExportError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -291,46 +330,50 @@ export function VarViewer() {
           </table>
           <h2>Plots</h2>
           <div className="stack">
-            <button
-              type="button"
-              onClick={() => {
-                const group = groups[0];
-                if (!group) return;
-                const name = `new plot${group.plots.length}`;
-                setGroups(current => current.map((item, index) => (
-                  index === 0 ? {...item, plots: [...item.plots, name]} : item
-                )));
-                setSelectedPlot(name);
-              }}
-            >
+            <button type="button" onClick={() => { setTree(addPlot); setMenu(null); }}>
               Add plot
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                const name = `new group${groups.length}`;
-                setGroups(current => [...current, {name, plots: []}]);
-              }}
-            >
+            <button type="button" onClick={() => { setTree(addGroup); setMenu(null); }}>
               Add group
             </button>
           </div>
           <div className="mcu-plot-tree">
-            <div className="mcu-groups">
+            <div className="mcu-groups" aria-label="plot groups">
               {groups.map(group => (
                 <div key={group.name}>
-                  <strong>{group.name}</strong>
+                  <button
+                    type="button"
+                    aria-pressed={tree.activeGroup === group.name}
+                    onClick={() => { setTree(current => selectGroup(current, group.name)); setMenu(null); }}
+                    onContextMenu={event => {
+                      event.preventDefault();
+                      setTree(current => selectGroup(current, group.name));
+                      setMenu({kind: "group", name: group.name});
+                    }}
+                  >
+                    {group.name}
+                  </button>
                   <ul>
                     {group.plots.map(plot => (
-                      <li key={plot}>
+                      <li key={plot.name}>
                         <label>
-                          <input type="checkbox" defaultChecked />
+                          <input
+                            type="checkbox"
+                            aria-label={`${plot.name} visible`}
+                            checked={plot.visible}
+                            onChange={event => setTree(current => setPlotVisible(current, plot.name, event.target.checked))}
+                          />
                           <button
                             type="button"
-                            aria-pressed={selectedPlot === plot}
-                            onClick={() => setSelectedPlot(plot)}
+                            aria-pressed={tree.selectedPlot === plot.name}
+                            onClick={() => { setTree(current => selectPlot(current, plot.name)); setMenu(null); }}
+                            onContextMenu={event => {
+                              event.preventDefault();
+                              setTree(current => selectPlot(current, plot.name));
+                              setMenu({kind: "plot", name: plot.name});
+                            }}
                           >
-                            {plot}
+                            {plot.name}
                           </button>
                         </label>
                       </li>
@@ -338,6 +381,28 @@ export function VarViewer() {
                   </ul>
                 </div>
               ))}
+              {menu ? (
+                <div className="mcu-menu" role="menu" aria-label={menu.kind === "group" ? "group menu" : "plot menu"}>
+                  {menu.kind === "group" ? (
+                    <button type="button" role="menuitem" onClick={() => { setTree(current => addGroup(selectGroup(current, menu.name))); setMenu(null); }}>
+                      New group
+                    </button>
+                  ) : null}
+                  <button type="button" role="menuitem" onClick={() => { setTree(current => addPlot(current, menu.name && menu.kind === "group" ? menu.name : current.activeGroup)); setMenu(null); }}>
+                    New plot
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setTree(current => (menu.kind === "group" ? deleteGroup(current, menu.name) : deletePlot(current, menu.name)));
+                      setMenu(null);
+                    }}
+                  >
+                    {menu.kind === "group" ? "Delete group" : "Delete plot"}
+                  </button>
+                </div>
+              ) : null}
             </div>
             <div className="stack">
               <label>
@@ -346,7 +411,11 @@ export function VarViewer() {
                   type="checkbox"
                   aria-label="x0 marker"
                   disabled={follow}
-                  onChange={event => hostRef.current?.setMarker("x0", event.target.checked)}
+                  checked={marks.x0 && !follow}
+                  onChange={event => {
+                    const enabled = event.target.checked;
+                    setMarkerOn(current => ({...current, [tree.selectedPlot]: {...marks, x0: enabled}}));
+                  }}
                 />
               </label>
               <label>
@@ -355,7 +424,11 @@ export function VarViewer() {
                   type="checkbox"
                   aria-label="x1 marker"
                   disabled={follow}
-                  onChange={event => hostRef.current?.setMarker("x1", event.target.checked)}
+                  checked={marks.x1 && !follow}
+                  onChange={event => {
+                    const enabled = event.target.checked;
+                    setMarkerOn(current => ({...current, [tree.selectedPlot]: {...marks, x1: enabled}}));
+                  }}
                 />
               </label>
               <label>
@@ -402,7 +475,7 @@ export function VarViewer() {
               ) : null}
               {statError ? <p className="mcu-missing">{statError}</p> : null}
               <ul className="mcu-series" aria-label="plot series">
-                {monitor.series.map(series => (
+                {seriesForPlot(selected, monitor.series).map(series => (
                   <li key={series.channelId || series.name}>{series.name}</li>
                 ))}
               </ul>
@@ -420,17 +493,23 @@ export function VarViewer() {
         </aside>
         <section className="mcu-plots" aria-label="Plots">
           <h2>Plots</h2>
-          <div className="plot-canvas">
-            <WaveformHost
-              ref={hostRef}
-              frame={monitor.frame}
-              series={monitor.series}
-              view={follow ? "follow" : "inspect"}
-              markers
-              stats={selectRange && !follow}
-              onStatsRange={setStatEdges}
-              aria-label="Plots"
-            />
+          <div className="mcu-plot-stack">
+            {(drawn.length > 0 ? drawn : [null]).map(plot => (
+              <div key={plot?.name ?? "empty"} className="plot-canvas">
+                {plot ? (
+                  <WaveformHost
+                    ref={plot.name === tree.selectedPlot ? hostRef : undefined}
+                    frame={monitor.frame}
+                    series={seriesForPlot(plot, monitor.series)}
+                    view={follow ? "follow" : "inspect"}
+                    markers={plot.name === tree.selectedPlot}
+                    stats={plot.name === tree.selectedPlot && selectRange && !follow}
+                    onStatsRange={plot.name === tree.selectedPlot ? setStatEdges : undefined}
+                    aria-label={plot.name}
+                  />
+                ) : null}
+              </div>
+            ))}
           </div>
         </section>
       </div>
