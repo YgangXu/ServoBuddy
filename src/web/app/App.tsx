@@ -1,7 +1,9 @@
 import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
 import {useEffect, useState} from "react";
 import {AnalysisWorkbench} from "@/features/analysis/AnalysisWorkbench";
+import {TraceViewer, VarViewer} from "@/features/viewer/ViewerPages";
 import {exchangeBootstrap, isPublishedPreview} from "@/services/api/client";
+import "@/features/viewer/viewer.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -12,10 +14,19 @@ const queryClient = new QueryClient({
   },
 });
 
+type AppPage = "var" | "trace" | "analysis";
+
+const PAGES: Array<{id: AppPage; label: string}> = [
+  {id: "var", label: "Var Viewer"},
+  {id: "trace", label: "Trace Viewer"},
+  {id: "analysis", label: "分析"},
+];
+
 export function App() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [deploy, setDeploy] = useState("");
+  const [page, setPage] = useState<AppPage>("var");
 
   useEffect(() => {
     if (isPublishedPreview()) {
@@ -80,8 +91,25 @@ export function App() {
             预览 {deploy}
           </p>
         ) : null}
-        <div style={{flex: "1 1 auto", minHeight: 0}}>
-          <AnalysisWorkbench />
+        <div className="app-pages">
+          <nav className="app-page-bar" aria-label="页面">
+            {PAGES.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={page === item.id}
+                onClick={() => setPage(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+          <div className="app-page-body">
+            {page === "var" ? <VarViewer /> : null}
+            {page === "trace" ? <TraceViewer /> : null}
+            {page === "analysis" ? <AnalysisWorkbench /> : null}
+          </div>
         </div>
       </div>
     </QueryClientProvider>

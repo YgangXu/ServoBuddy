@@ -1,0 +1,357 @@
+/** MCUViewer 1.1.0 pages: Var Viewer and Trace Viewer. Analysis stays a separate page. */
+
+import {useRef, useState} from "react";
+import {WaveformHost, type WaveformHostHandle} from "@/core/visualization/WaveformHost";
+import {COLORS} from "@/services/api/samples";
+import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
+import "./viewer.css";
+
+const TRACE_CHANNELS = ["CH0", "CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8", "CH9"];
+const TRACE_TYPES = ["uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "float"];
+
+function ViewerMenu({sampling}: {sampling: string}) {
+  const [fontScale, setFontScale] = useState(1);
+  const aboutRef = useRef<HTMLDialogElement>(null);
+  const acquisitionRef = useRef<HTMLDialogElement>(null);
+  const preferencesRef = useRef<HTMLDialogElement>(null);
+
+  return (
+    <div className="mcu-menu">
+      <details>
+        <summary>File</summary>
+        <div className="mcu-menu-panel">
+          <button type="button" disabled>New</button>
+          <button type="button" disabled>Open</button>
+          <button type="button" disabled>Save</button>
+          <button type="button" disabled>Save As..</button>
+          <button type="button" disabled>Quit</button>
+        </div>
+      </details>
+      <details>
+        <summary>Options</summary>
+        <div className="mcu-menu-panel">
+          <button type="button" onClick={() => acquisitionRef.current?.showModal()}>
+            Acquisition settings...
+          </button>
+        </div>
+      </details>
+      <details>
+        <summary>Window</summary>
+        <div className="mcu-menu-panel">
+          <button type="button" onClick={() => preferencesRef.current?.showModal()}>Preferences</button>
+        </div>
+      </details>
+      <details>
+        <summary>Help</summary>
+        <div className="mcu-menu-panel">
+          <button type="button" onClick={() => aboutRef.current?.showModal()}>About</button>
+        </div>
+      </details>
+      <span className="mcu-sampling">sampling: {sampling}</span>
+
+      <dialog className="mcu-dialog" ref={acquisitionRef}>
+        <form method="dialog">
+          <h2>Acqusition Settings</h2>
+          <p className="mcu-field"><span>elf file</span><input disabled defaultValue="" placeholder="未选择 *.elf" /></p>
+          <p className="mcu-field">
+            <span>debug probe</span>
+            <select disabled defaultValue="stlink">
+              <option value="stlink">STLink</option>
+              <option value="jlink">JLink</option>
+            </select>
+          </p>
+          <p>当前采集走仿真器，不连接探针。</p>
+          <button type="submit">Done</button>
+        </form>
+      </dialog>
+      <dialog className="mcu-dialog" ref={preferencesRef}>
+        <form method="dialog">
+          <h2>Preferences</h2>
+          <label className="mcu-field">
+            font size
+            <input
+              type="range"
+              min="0.8"
+              max="1.6"
+              step="0.05"
+              value={fontScale}
+              onChange={event => {
+                const next = Number(event.target.value);
+                setFontScale(next);
+                document.documentElement.style.setProperty("--mcu-font", String(next));
+              }}
+            />
+          </label>
+          <button type="submit">Done</button>
+        </form>
+      </dialog>
+      <dialog className="mcu-dialog" ref={aboutRef}>
+        <form method="dialog">
+          <h2>About</h2>
+          <p>Var Viewer 与 Trace Viewer 按 MCUViewer 1.1.0 的两页布局。分析是 ServoBuddy 自己的页面。</p>
+          <button type="submit">Done</button>
+        </form>
+      </dialog>
+    </div>
+  );
+}
+
+export function VarViewer() {
+  const monitor = useLiveMonitor(true);
+  const hostRef = useRef<WaveformHostHandle>(null);
+  const [query, setQuery] = useState("");
+  const [groups, setGroups] = useState([{name: "new group0", plots: ["new plot0"]}]);
+  const [selectedPlot, setSelectedPlot] = useState("new plot0");
+  const streaming = monitor.status?.stream === "streaming";
+  const follow = Boolean(monitor.subscribed && !monitor.paused && streaming);
+  const rate = monitor.status ? `${monitor.status.rate_hz.toFixed(2)} Hz` : "— Hz";
+  const shown = monitor.variables.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()));
+
+  return (
+    <section className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
+      <ViewerMenu sampling={rate} />
+      <div className="mcu-body">
+        <aside className="mcu-side">
+          <button
+            type="button"
+            className={`mcu-run ${streaming ? "is-running" : "is-stopped"}`}
+            disabled={monitor.busy}
+            onClick={() => (streaming ? monitor.stopAcquisition() : monitor.startAcquisition())}
+          >
+            {streaming ? "RUNNING" : "STOPPED"}
+          </button>
+          <h2>Variables</h2>
+          <div className="stack">
+            <button type="button" disabled title="变量来自 ELF 之后才能手工添加">Add variable</button>
+            <button type="button" disabled title="先在 Acquisition settings 里选择 *.elf">Import variables from *.elf</button>
+            <button type="button" disabled title="先在 Acquisition settings 里选择 *.elf">Update variable addresses</button>
+            <label>
+              search
+              <input
+                type="search"
+                aria-label="search"
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+              />
+            </label>
+          </div>
+          <table className="mcu-table">
+            <thead>
+              <tr><th>Name</th><th>Address</th><th>Type</th></tr>
+            </thead>
+            <tbody>
+              {shown.map((item, index) => (
+                <tr key={item.id}>
+                  <td>
+                    <span className="mcu-name">
+                      <input
+                        type="checkbox"
+                        aria-label={`显示 ${item.name}`}
+                        checked={monitor.visibleIds.includes(item.id)}
+                        onChange={() => monitor.toggleVisible(item.id)}
+                      />
+                      <span
+                        className="mcu-swatch"
+                        style={{background: COLORS[index % COLORS.length]}}
+                      />
+                      <button type="button" onClick={() => monitor.selectChannel(item.id, false)}>
+                        {item.name}
+                      </button>
+                    </span>
+                  </td>
+                  <td className="mcu-missing">NOT FOUND!</td>
+                  <td>f32</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <h2>Plots</h2>
+          <div className="stack">
+            <button
+              type="button"
+              onClick={() => {
+                const group = groups[0];
+                if (!group) return;
+                const name = `new plot${group.plots.length}`;
+                setGroups(current => current.map((item, index) => (
+                  index === 0 ? {...item, plots: [...item.plots, name]} : item
+                )));
+                setSelectedPlot(name);
+              }}
+            >
+              Add plot
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const name = `new group${groups.length}`;
+                setGroups(current => [...current, {name, plots: []}]);
+              }}
+            >
+              Add group
+            </button>
+          </div>
+          <div className="mcu-plot-tree">
+            <div className="mcu-groups">
+              {groups.map(group => (
+                <div key={group.name}>
+                  <strong>{group.name}</strong>
+                  <ul>
+                    {group.plots.map(plot => (
+                      <li key={plot}>
+                        <label>
+                          <input type="checkbox" defaultChecked />
+                          <button
+                            type="button"
+                            aria-pressed={selectedPlot === plot}
+                            onClick={() => setSelectedPlot(plot)}
+                          >
+                            {plot}
+                          </button>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+            <div className="stack">
+              <label>
+                x0 marker
+                <input
+                  type="checkbox"
+                  aria-label="x0 marker"
+                  disabled={follow}
+                  onChange={event => hostRef.current?.setMarker("x0", event.target.checked)}
+                />
+              </label>
+              <label>
+                x1 marker
+                <input
+                  type="checkbox"
+                  aria-label="x1 marker"
+                  disabled={follow}
+                  onChange={event => hostRef.current?.setMarker("x1", event.target.checked)}
+                />
+              </label>
+              <ul className="mcu-series" aria-label="plot series">
+                {monitor.series.map(series => (
+                  <li key={series.channelId || series.name}>{series.name}</li>
+                ))}
+              </ul>
+              <button type="button" disabled title="从停止后的图导出，不改 Dataset">
+                Export plot to *.csv
+              </button>
+            </div>
+          </div>
+        </aside>
+        <section className="mcu-plots" aria-label="Plots">
+          <h2>Plots</h2>
+          <div className="plot-canvas">
+            <WaveformHost
+              ref={hostRef}
+              frame={monitor.frame}
+              series={monitor.series}
+              view={follow ? "follow" : "inspect"}
+              markers
+              aria-label="Plots"
+            />
+          </div>
+        </section>
+      </div>
+    </section>
+  );
+}
+
+export function TraceViewer() {
+  return (
+    <section className="mcu-page" aria-label="Trace Viewer">
+      <ViewerMenu sampling="— Hz" />
+      <div className="mcu-body">
+        <aside className="mcu-side">
+          <button type="button" className="mcu-run is-stopped" disabled>
+            STOPPED
+          </button>
+          <h2>Settings</h2>
+          <div className="stack">
+            <label className="mcu-field">
+              core frequency [kHz]
+              <input aria-label="core frequency" disabled defaultValue="160000" />
+            </label>
+            <label className="mcu-field">
+              trace prescaler
+              <input aria-label="trace prescaler" disabled defaultValue="80" />
+            </label>
+            <label className="mcu-field">
+              trigger channel
+              <select aria-label="trigger channel" disabled defaultValue="OFF">
+                <option>OFF</option>
+                {TRACE_CHANNELS.map(channel => <option key={channel}>{channel}</option>)}
+              </select>
+            </label>
+            <label className="mcu-field">
+              trigger level
+              <input aria-label="trigger level" disabled defaultValue="0" />
+            </label>
+            <label className="mcu-field">
+              should reset
+              <input aria-label="should reset" type="checkbox" disabled />
+            </label>
+          </div>
+          <h2>Indicators</h2>
+          <ul className="mcu-indicators">
+            {[
+              ["frames total", "0"],
+              ["sleep cycles", "0"],
+              ["error frames total", "0"],
+              ["error frames in view", "0"],
+              ["delayed timestamp 1", "0"],
+              ["delayed timestamp 2", "0"],
+              ["delayed timestamp 3", "0"],
+              ["delayed timestamp 3 in view", "0"],
+            ].map(([label, value]) => (
+              <li key={label}><span>{label}:</span><span>{value}</span></li>
+            ))}
+          </ul>
+          <h2>Channels</h2>
+          <div className="mcu-plot-tree">
+            <ul className="mcu-groups">
+              {TRACE_CHANNELS.map(channel => (
+                <li key={channel}>
+                  <label>
+                    <input type="checkbox" disabled aria-label={`trace ${channel}`} />
+                    {channel}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div className="stack">
+              <label className="mcu-field">alias <input aria-label="alias" disabled defaultValue="" /></label>
+              <label className="mcu-field">
+                domain
+                <select aria-label="domain" disabled defaultValue="analog">
+                  <option>analog</option>
+                  <option>digital</option>
+                </select>
+              </label>
+              <label className="mcu-field">
+                type
+                <select aria-label="type" disabled defaultValue="float">
+                  {TRACE_TYPES.map(type => <option key={type}>{type}</option>)}
+                </select>
+              </label>
+              <label>
+                markers
+                <input type="checkbox" aria-label="trace markers" disabled />
+              </label>
+            </div>
+          </div>
+        </aside>
+        <section className="mcu-plots" aria-label="Trace Plots">
+          <h2>Trace Plots</h2>
+          <p className="mcu-empty">Trace Viewer 还没有 SWO 数据。这一页只按 MCUViewer 1.1.0 放设置、指标和通道。</p>
+        </section>
+      </div>
+    </section>
+  );
+}

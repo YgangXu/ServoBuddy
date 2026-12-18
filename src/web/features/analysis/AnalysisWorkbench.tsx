@@ -629,11 +629,6 @@ export function AnalysisWorkbench() {
       <header className="workbench-top">
         <div className="brand-row">
           <strong><i>∿</i> ServoBuddy</strong>
-          <nav aria-label="主导航">
-            <span>▧　工作台</span><a href="/">监视器</a>
-            <a href="/workbench/" aria-current="page">分析</a>
-            <span>学习</span><span>知识库</span><span>项目</span>
-            </nav>
         </div>
         <div className="chrome-row">
           <ToolLibrary />

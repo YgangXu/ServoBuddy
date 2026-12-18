@@ -9,6 +9,7 @@ import {tmpdir} from "node:os";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import test from "node:test";
+import {openAnalysisPage} from "./pages.mjs";
 import {chromium} from "playwright";
 import {analogInterval, indexFromTime, readSampleValues} from "../../src/web/features/analysis/intervalStats.ts";
 
@@ -110,7 +111,7 @@ test("replay chart reports raw interval statistics and a draggable range", {time
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(`${origin}/workbench/`);
-    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await openAnalysisPage(page);
     await page.getByRole("button", {name: "导入数据"}).click();
     await page.locator(".import-modal input[type=file]").setInputFiles({
       name: "motor_test.csv",

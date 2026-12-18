@@ -6,6 +6,7 @@ import {tmpdir} from "node:os";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import test from "node:test";
+import {openAnalysisPage} from "./pages.mjs";
 import {chromium} from "playwright";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -93,7 +94,7 @@ test("browser records, replays, and redirects classic /analysis to /workbench/",
     const redirected = await page.goto(`${origin}/analysis`);
     assert.ok(redirected);
     assert.match(page.url(), /\/workbench\/?$/);
-    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await openAnalysisPage(page);
     await page.getByLabel("分析工具库").waitFor();
 
     assert.deepEqual(errors, []);
