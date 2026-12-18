@@ -4,6 +4,7 @@
  * Stream sampling and Recording keep their own queues.
  */
 
+import {refreshDelay, sameFrame} from "./refresh";
 import {useEffect, useRef, useState} from "react";
 import {applyFocusHighlight, selectChannel} from "@/core/workspace/channelLink";
 import {COLORS, type DisplayFrame, type WaveformSeries} from "@/services/api/samples";
@@ -60,6 +61,7 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
   const visibleRef = useRef<string[]>([]);
   const selectedRef = useRef<string[]>([]);
   const variablesRef = useRef<MonitorVariable[]>([]);
+  const generation = useRef(0);
   const heldRef = useRef<{frame: LiveFrame; envelopes: EnvelopeChannel[]} | null>(null);
   pausedRef.current = paused;
   visibleRef.current = visibleIds;
@@ -96,9 +98,11 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
     let timer = 0;
     const tick = async () => {
       if (stopped) return;
+      const start = performance.now();
+      const version = generation.current;
       try {
         const nextStatus = await fetchStatus();
-        if (stopped) return;
+        if (stopped || version !== generation.current) return;
         setStatus(nextStatus);
         if (choiceRef.current === "auto" && nextStatus.stream === "streaming") {
           choiceRef.current = "on";
@@ -119,8 +123,10 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
         if (watching && nextStatus.stream === "streaming" && !pausedRef.current) {
           const meta = await fetchFrame();
           if (stopped || choiceRef.current !== "on" || pausedRef.current || !meta?.values_ref) return;
+          if (version !== generation.current || meta.stream_id !== nextStatus.stream_id || sameFrame(heldRef.current?.frame, meta)) return;
           const envelopes = await fetchBuffer(meta.values_ref);
           if (stopped || choiceRef.current !== "on" || pausedRef.current) return;
+          if (version !== generation.current) return;
           heldRef.current = {frame: meta, envelopes};
           paint(meta, envelopes, visibleRef.current, selectedRef.current[0]);
         }
@@ -130,7 +136,7 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
           setNotice(error instanceof Error ? error.message : "实时连接中断，正在重试");
         }
       } finally {
-        if (!stopped) timer = window.setTimeout(tick, 100);
+        if (!stopped) timer = window.setTimeout(tick, refreshDelay(start, performance.now(), document.hidden ? 500 : 100));
       }
     };
     void tick();
@@ -202,6 +208,10 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
       const source = `/api/v1/datasources/${current.source_id}`;
       if (!current.connected) await postStatus(`${source}/connect`);
       const next = await postStatus(`${source}/streams`);
+      generation.current++;
+      heldRef.current = null;
+      setFrame(null);
+      setSeries([]);
       choiceRef.current = "on";
       subscribedRef.current = true;
       pausedRef.current = false;
@@ -213,7 +223,18 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
       const current = status || await fetchStatus();
       if (!current.stream_id || current.stream !== "streaming") return;
       const next = await postStatus(`/api/v1/streams/${current.stream_id}/stop`);
-      setStatus(next);
+      generation.current++;
+      try {
+        if (!subscribedRef.current || pausedRef.current) return;
+        const meta = await fetchFrame();
+        if (!meta || meta.stream_id !== current.stream_id || sameFrame(heldRef.current?.frame, meta)) return;
+        const envelopes = await fetchBuffer(meta.values_ref);
+        if (!subscribedRef.current || pausedRef.current) return;
+        heldRef.current = {frame: meta, envelopes};
+        paint(meta, envelopes, visibleRef.current, selectedRef.current[0]);
+      } finally {
+        setStatus(next);
+      }
     }),
     startDisplay: () => {
       choiceRef.current = "on";

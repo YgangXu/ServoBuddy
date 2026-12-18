@@ -24,6 +24,7 @@ export interface MonitorStatus {
 }
 
 export interface LiveFrame extends DisplayFrame {
+  frame_id?: number;
   stream_id: string;
   channel_ids: string[];
   values_ref: string;

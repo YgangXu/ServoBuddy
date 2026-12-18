@@ -1,3 +1,5 @@
+import {projectFrame, projectRuns} from "../../src/web/waveformProjection.js";
+import {refreshDelay, sameFrame} from "../../src/web/features/monitor/refresh.ts";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
@@ -107,4 +109,29 @@ test("browser records, replays, and redirects classic /analysis to /workbench/",
     }
     await rm(workspace, {recursive: true, force: true, maxRetries: 3});
   }
+});
+
+test("SB-M0-MON-001 pixel projection preserves peak order and breaks at invalid samples", () => {
+  const points = [0, 12, -7, 2, 1, null, 8, 9].map((value, sample_index) =>
+    ({sample_index, min:value, max:value}));
+  points.push({sample_index:11, min:1, max:6});
+  const runs = projectRuns(points, 0, 11, 1, 1);
+  assert.deepEqual(runs.map(run => run.map(p => p.sample_index)), [[0,1,2,4],[6,7],[11]]);
+  const frame = projectFrame([{points}], 0, 11, 1, 1);
+  assert.equal(frame.min, -7);
+  assert.equal(frame.max, 12);
+  const waveform = Array.from({length:2048}, (_, i) => ({sample_index:i, min:-i, max:i}));
+  const [compressed] = projectRuns(waveform, 0, 2047, 100, 1);
+  assert.ok(compressed.length <= 404);
+  assert.deepEqual(projectRuns(waveform, 100, 105, 400, 1)[0], waveform.slice(99,107));
+});
+
+test("refresh skips missed deadlines and distinguishes streams with equal frame ids", () => {
+  assert.equal(refreshDelay(10, 30, 100), 80);
+  assert.equal(refreshDelay(10, 360, 100), 50);
+  const current = {stream_id:"a", frame_id:2};
+  assert.equal(sameFrame(current, {...current}), true);
+  assert.equal(sameFrame(current, {stream_id:"b", frame_id:2}), false);
+  assert.equal(sameFrame(current, {stream_id:"a", frame_id:3}), false);
+  assert.equal(sameFrame(undefined, current), false);
 });

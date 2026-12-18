@@ -34,7 +34,7 @@ export function VarViewer() {
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0
   ));
   const mode = selected?.options?.mode ?? "Curve";
-  const valueIds = drawn.flatMap(plot => plot.options && plot.options.mode !== "Curve"
+  const valueIds = drawn.flatMap(plot => !streaming || (plot.options && plot.options.mode !== "Curve")
     ? seriesForPlot(plot, monitor.series, monitor.visibleIds).map(s => s.channelId || "") : []);
   const marks = markerOn[tree.selectedPlot] ?? {x0: false, x1: false};
 
@@ -173,7 +173,7 @@ export function VarViewer() {
         </aside>
         <PlotCanvas monitor={monitor} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
-          columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement} />
+          stopped={!streaming} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement} />
       </div>
       {editor && <PlotEditor editor={editor} statOptions={statOptions} save={save} close={() => setEditor(null)} />}
     </section>

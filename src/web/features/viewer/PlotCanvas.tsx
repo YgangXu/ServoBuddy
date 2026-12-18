@@ -16,12 +16,13 @@ interface Props {
   statOptions: readonly {id: string; name: string}[];
   columns: Columns;
   marks: {x0:boolean; x1:boolean};
+  stopped: boolean;
   follow: boolean;
   measuring: boolean;
   measurement: Pick<Measurement, "selectRange" | "setStatEdges">;
 }
 
-export function PlotCanvas({monitor, tree, select, edit, dropSeries, statOptions, columns, marks, follow, measuring, measurement}: Props) {
+export function PlotCanvas({monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
   const {selectRange, setStatEdges} = measurement;
   const hostRef = useRef<WaveformHostHandle>(null);
   const drawn = visiblePlots(tree);
@@ -32,7 +33,7 @@ export function PlotCanvas({monitor, tree, select, edit, dropSeries, statOptions
   const firstSample = monitor.frame?.first_sample_index ?? 0;
   const plotSeries = (plot: NonNullable<typeof selected>) => {
     const series = seriesForPlot(plot, monitor.series, monitor.visibleIds);
-    if (!measuring || selected?.name !== plot.name) return series;
+    if (!stopped) return series;
     return series.map(item => {
       const values = columns.data.get(item.channelId || "");
       if (!values) return item;
