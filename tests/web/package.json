@@ -2,6 +2,6 @@
   "name": "servobuddy-web-tests",
   "private": true,
   "type": "module",
-  "scripts": {"test": "node --experimental-strip-types --import ./ts-register.mjs --test --test-concurrency=1 browser_session.test.mjs tool_registry.test.mjs monitor.test.mjs analysis.test.mjs workbench.test.mjs"},
+  "scripts": {"test": "node --experimental-strip-types --import ./ts-register.mjs --test --test-concurrency=1 browser_session.test.mjs tool_registry.test.mjs monitor.test.mjs monitor_live.test.mjs analysis.test.mjs workbench.test.mjs"},
   "devDependencies": {"playwright": "1.58.2"}
 }

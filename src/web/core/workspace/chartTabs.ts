@@ -44,7 +44,8 @@ export function emptyCanvasView(
   };
 }
 
-export function createLiveChartTab(label = "数据观察"): ChartTab {
+/** Live tab is the monitor (数据观察). It stays beside dataset tabs. */
+export function createLiveChartTab(label = "监视"): ChartTab {
   return {id: LIVE_CHART_TAB_ID, kind: "live", label};
 }
 
@@ -95,9 +96,7 @@ export function openOrFocusDatasetTab(
     label: next.label.slice(0, 28) || next.datasetId.slice(0, 8),
     datasetId: next.datasetId,
   };
-  // Drop the empty live placeholder once a real dataset canvas exists.
-  const withoutLive = tabs.filter(item => item.id !== LIVE_CHART_TAB_ID);
-  return {tabs: [...withoutLive, tab], activeChartTabId: tab.id};
+  return {tabs: [...tabs, tab], activeChartTabId: tab.id};
 }
 
 export function closeChartTab(

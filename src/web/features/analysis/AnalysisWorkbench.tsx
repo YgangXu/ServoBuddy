@@ -59,6 +59,8 @@ import {useDatasetController} from "./hooks/useDatasetController";
 import {useResultController} from "./hooks/useResultController";
 import {isClientTool, useAnalysisExecution} from "./hooks/useAnalysisExecution";
 import {ProcessChain} from "./ProcessChain";
+import {LiveChannels, MonitorChrome, MonitorStatus} from "@/features/monitor/MonitorChrome";
+import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
 
 function outputDomainForTool(tool: ReturnType<typeof getTool>): "time" | "frequency" | "time_frequency" | "scalar" {
   if (!tool) return "time";
@@ -165,6 +167,8 @@ export function AnalysisWorkbench() {
   const activeTabKind = chartTabs.find(tab => tab.id === activeChartTabId)?.kind || "live";
   /** Observe canvas (dataset / empty live) vs analysis-result canvas. */
   const live = activeTabKind !== "result";
+  const monitor = activeTabKind === "live";
+  const liveMonitor = useLiveMonitor(monitor);
   const importing = useRef(false);
   const openSequence = useRef(0);
   const datasetsQuery = useQuery({
@@ -261,16 +265,8 @@ export function AnalysisWorkbench() {
     }));
   }, [inspection, openDataset, setInspector, setSelectedChannelIds]);
 
-  useEffect(() => {
-    const items = datasetsQuery.data || [];
-    // Do not auto-open while a result canvas is focused — that would steal display
-    // and clear the just-presented analysis overlays.
-    if (activeTabKind === "result") return;
-    if (!importing.current && !selectedDatasetId && !importOpen && items.length) {
-      const preferred = items.find(item => item.status === "complete") || items[0];
-      if (preferred) void openDataset(preferred.dataset_id);
-    }
-  }, [activeTabKind, datasetsQuery.data, openDataset, selectedDatasetId, importOpen]);
+  // The live tab is the monitor. Datasets open from the resource tree so this
+  // landing canvas is not replaced by the newest recording.
 
   // When a dataset canvas is focused, load its inspection without wiping sibling Views.
   useEffect(() => {
@@ -453,6 +449,19 @@ export function AnalysisWorkbench() {
     : "metrics";
 
   const panels = useMemo(() => {
+    if (monitor) {
+      const livePanel: PanelSpec = {
+        id: "live-monitor",
+        kind: "waveform",
+        title: liveMonitor.series.length
+          ? `实时 · ${liveMonitor.series.map(item => item.name).join(" + ")}`
+          : "实时波形",
+        frame: liveMonitor.frame,
+        series: liveMonitor.series,
+        emptyHint: liveMonitor.status?.stream === "streaming" ? "等待第一帧" : "点击开始监视",
+      };
+      return [{...livePanel}];
+    }
     // Layer 1 — 数据观察: multi-channel overlay only (never dump analysis charts here).
     const observePanels: PanelSpec[] = [];
     if (parentPreview) {
@@ -533,6 +542,10 @@ export function AnalysisWorkbench() {
     rawArtifact,
     timeFrame,
     timeSeries,
+    monitor,
+    liveMonitor.frame,
+    liveMonitor.series,
+    liveMonitor.status?.stream,
   ]);
 
   const rangeBounds = inspection
@@ -570,6 +583,7 @@ export function AnalysisWorkbench() {
         <div className="chrome-row">
           <ToolLibrary />
           <div className="run-actions">
+            {monitor ? <MonitorChrome monitor={liveMonitor} /> : null}
             <button type="button" onClick={() => {
               setMessage("");
               setImportOpen(true);
@@ -697,35 +711,39 @@ export function AnalysisWorkbench() {
               </button>
             </div>
             {leftTab === "resources" ? (
-              <ResourceTree
-                tree={resourceTree.filter(node => node.id !== "results")}
-                onOpenDataset={id => void openDataset(id)}
-                onActivateChannel={(datasetId, channelId, multi) => {
-                  void activateChannel(datasetId, channelId, multi);
-                }}
-                onDeleteDataset={(datasetId, kind) => {
-                  const tip = kind === "derived_signal"
-                    ? "确定彻底删除此派生信号？删除后不可从历史恢复。"
-                    : "确定彻底删除此数据集？删除后不可从历史恢复。";
-                  if (!window.confirm(tip)) return;
-                  void discardDataset(datasetId)
-                    .then(async () => {
-                      if (selectedDatasetId === datasetId) {
-                        setInspection(null);
-                        setSelectedDatasetId(undefined);
-                        setSelectedChannelIds([]);
-                        setVisibleChannelIds([]);
-                      }
-                      await queryClient.invalidateQueries({queryKey: ["datasets"]});
-                      setBottomTab("messages");
-                      setMessage(kind === "derived_signal" ? "派生信号已删除" : "数据集已删除");
-                    })
-                    .catch(error => {
-                      setBottomTab("messages");
-                      setMessage(error instanceof Error ? error.message : String(error));
-                    });
-                }}
-              />
+              <>
+                {monitor ? <MonitorStatus monitor={liveMonitor} /> : null}
+                {monitor ? <LiveChannels monitor={liveMonitor} /> : null}
+                <ResourceTree
+                  tree={resourceTree.filter(node => node.id !== "results")}
+                  onOpenDataset={id => void openDataset(id)}
+                  onActivateChannel={(datasetId, channelId, multi) => {
+                    void activateChannel(datasetId, channelId, multi);
+                  }}
+                  onDeleteDataset={(datasetId, kind) => {
+                    const tip = kind === "derived_signal"
+                      ? "确定彻底删除此派生信号？删除后不可从历史恢复。"
+                      : "确定彻底删除此数据集？删除后不可从历史恢复。";
+                    if (!window.confirm(tip)) return;
+                    void discardDataset(datasetId)
+                      .then(async () => {
+                        if (selectedDatasetId === datasetId) {
+                          setInspection(null);
+                          setSelectedDatasetId(undefined);
+                          setSelectedChannelIds([]);
+                          setVisibleChannelIds([]);
+                        }
+                        await queryClient.invalidateQueries({queryKey: ["datasets"]});
+                        setBottomTab("messages");
+                        setMessage(kind === "derived_signal" ? "派生信号已删除" : "数据集已删除");
+                      })
+                      .catch(error => {
+                        setBottomTab("messages");
+                        setMessage(error instanceof Error ? error.message : String(error));
+                      });
+                  }}
+                />
+              </>
             ) : (
               <ResourceTree
                 tree={resourceTree.filter(node => node.id === "results")}
@@ -768,8 +786,10 @@ export function AnalysisWorkbench() {
 
       <ChartWorkspace
         key={activeChartTabId}
-        title={datasetName || "分析画布"}
-        subtitle={!live && source ? (resultDataset?.label || source.dataset_id.slice(0,8))+" · "+source.channel_name+" · 样本 "+source.first+"–"+(source.first+source.count-1) : inspection
+        title={monitor ? "监视" : (datasetName || "分析画布")}
+        subtitle={monitor
+          ? "运行和停止只表示监视或采集，不表示 HALT"
+          : !live && source ? (resultDataset?.label || source.dataset_id.slice(0,8))+" · "+source.channel_name+" · 样本 "+source.first+"–"+(source.first+source.count-1) : inspection
           ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
           : "请选择数据集"}
         mode={presentation}

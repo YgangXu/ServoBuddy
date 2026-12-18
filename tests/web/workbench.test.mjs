@@ -499,8 +499,7 @@ test("React workbench: chart tabs open on successive runs and close back to live
     await pickTool(page, "频域分析", "FFT 频谱分析");
     await clickRunAndWait(page);
     const tabs = page.getByRole("tablist", {name: "分析页签"}).getByRole("tab");
-    assert.ok(await tabs.count() >= 3); // dataset canvas + statistics + fft
-    // Dataset / observe canvas (live placeholder is dropped once a dataset opens).
+    assert.ok(await tabs.count() >= 3); // live monitor stays, plus the dataset canvas and result tabs
     await tabs.first().click();
     assert.equal(await page.getByRole("button", {name: "仅计算指标"}).count(), 0);
     await page.getByLabel("结果检查器").waitFor();

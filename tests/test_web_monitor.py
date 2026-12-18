@@ -120,6 +120,42 @@ class LocalHTTPMonitorTests(unittest.TestCase):
                          ["error"]["code"], "REQUEST_REJECTED")
         self.json(f"/api/v1/streams/{frame['stream_id']}/stop", "POST")
 
+    def test_slow_display_reader_does_not_stall_recording_or_grow_history(self):
+        self.login()
+        status = self.json("/api/v1/monitor/status")
+        source = f"/api/v1/datasources/{status['source_id']}"
+        datasets = f"/api/v1/projects/{status['project_id']}/datasets"
+        self.json(source + "/connect", "POST")
+        self.json(source + "/streams", "POST")
+        started = self.json(datasets, "POST")
+        dataset_id = started["dataset_id"]
+        frame = self.wait_for(lambda: self.json("/api/v1/monitor/frame"), bool)
+        # Status does not consume display frames. Wait until the window evicts,
+        # instead of assuming a fixed wall-clock rate.
+        deadline = time.monotonic() + 8
+        display = {"evicted_samples": 0}
+        while time.monotonic() < deadline:
+            display = self.json("/api/v1/monitor/status")["display"]
+            if display["evicted_samples"] > 0:
+                break
+            time.sleep(0.05)
+        else:
+            self.fail("display history did not evict while the reader was idle")
+        self.json(f"/api/v1/datasets/{dataset_id}/stop", "POST")
+        meta = self.json(f"/api/v1/datasets/{dataset_id}")
+        self.assertGreater(meta["end"] - meta["first"], WINDOW)
+        again = self.json("/api/v1/monitor/frame")
+        self.assertEqual(again["decimation"]["source_samples"], WINDOW)
+        self.assertLessEqual(again["decimation"]["display_points"], 128)
+        self.assertLess(again["last_sample_index"] - again["first_sample_index"], WINDOW)
+        self.assertGreater(again["last_sample_index"], frame["last_sample_index"])
+        display = self.json("/api/v1/monitor/status")["display"]
+        self.assertGreater(display["evicted_samples"], 0)
+        self.assertIn("dropped_batches", display)
+        payload = json.dumps(again).encode()
+        self.assertLess(len(payload), 96 * 1024)
+        self.json(f"/api/v1/streams/{again['stream_id']}/stop", "POST")
+
     def test_sb_m0_sec_001_and_002_local_session_and_origin(self):
         self.json("/api/v1/monitor/status", expected=401)
         bootstrap = self.login()

@@ -450,7 +450,7 @@ test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
     const existing = tabs.find(t => t.kind === "dataset" && t.datasetId === next.datasetId);
     if (existing) return {tabs, activeChartTabId: existing.id};
     const tab = {id: `dataset:${next.datasetId}`, kind: "dataset", label: next.label, datasetId: next.datasetId};
-    return {tabs: [...tabs.filter(t => t.id !== "live"), tab], activeChartTabId: tab.id};
+    return {tabs: [...tabs, tab], activeChartTabId: tab.id};
   }
   function closeTab(tabs, active, tabId) {
     if (tabId === "live") return {tabs, activeChartTabId: active};
@@ -462,11 +462,11 @@ test("chartTabs open-or-focus is idempotent and live tab cannot close", () => {
   }
   const live = [{id: "live", kind: "live", label: "数据观察"}];
   const dataset = openDataset(live, {datasetId: "d1", label: "81307"});
-  assert.equal(dataset.tabs.some(t => t.id === "live"), false);
-  assert.equal(dataset.tabs[0].kind, "dataset");
+  assert.equal(dataset.tabs.some(t => t.id === "live"), true);
+  assert.equal(dataset.tabs.some(t => t.kind === "dataset"), true);
   const first = openOrFocus(dataset.tabs, {resultId: "r1", label: "fft"});
   const again = openOrFocus(first.tabs, {resultId: "r1", label: "fft"});
-  assert.equal(again.tabs.length, 2);
+  assert.equal(again.tabs.length, 3);
   assert.equal(again.activeChartTabId, first.activeChartTabId);
   const closed = closeTab(again.tabs, again.activeChartTabId, again.activeChartTabId);
   assert.equal(closed.tabs.some(t => t.kind === "dataset"), true);
