@@ -14,6 +14,7 @@ import {
   type CsvTable,
 } from "./csv";
 import type {BrowserSignal} from "./engine";
+import {browserMonitor} from "./monitor";
 
 const PROJECT_ID = "browser";
 
@@ -82,6 +83,8 @@ export async function browserApi(
   const url = new URL(path, "http://browser.local");
   const method = options.method || "GET";
   const body = (options.body || {}) as Record<string, unknown>;
+  const monitor = browserMonitor(method, url.pathname);
+  if (monitor.handled) return monitor.value;
   if (method === "GET" && url.pathname === "/api/v1/projects") {
     return [{id: PROJECT_ID, name: "浏览器项目"}];
   }

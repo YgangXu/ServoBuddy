@@ -54,3 +54,24 @@ test("browser import stores samples that charts can read", async () => {
   assert.equal(view.getFloat32(0, true), 1.25);
   assert.equal(view.getUint8(4), 0);
 });
+
+test("published preview keeps a bounded simulator window", async () => {
+  const status = await browserApi("/api/v1/monitor/status");
+  const source = `/api/v1/datasources/${status.source_id}`;
+  await browserApi(`${source}/connect`, {method: "POST", body: {}});
+  const started = await browserApi(`${source}/streams`, {method: "POST", body: {}});
+  assert.equal(started.stream, "streaming");
+  const variables = await browserApi(`${source}/variables`);
+  assert.deepEqual(variables.map(item => item.name), ["speed", "current"]);
+  await new Promise(resolve => setTimeout(resolve, 40));
+  const frame = await browserApi("/api/v1/monitor/frame");
+  assert.ok(frame.values_ref);
+  assert.ok(frame.decimation.source_samples <= 2048);
+  assert.ok(frame.decimation.display_points <= 128);
+  const envelopes = await browserApi(`/api/v1/monitor/buffers/${frame.values_ref}`);
+  assert.equal(envelopes.length, 2);
+  assert.equal(envelopes[0].points[0].min, 0);
+  const stopped = await browserApi(`/api/v1/streams/${frame.stream_id}/stop`, {method: "POST", body: {}});
+  assert.equal(stopped.stream, "stopped");
+  assert.equal(stopped.recording, "idle");
+});

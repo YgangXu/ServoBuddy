@@ -5,7 +5,6 @@
  */
 
 import {useEffect, useRef, useState} from "react";
-import {isPublishedPreview} from "@/services/api/client";
 import {COLORS, type DisplayFrame, type WaveformSeries} from "@/services/api/samples";
 import {
   fetchBuffer,
@@ -77,10 +76,7 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
   };
 
   useEffect(() => {
-    if (!active || isPublishedPreview()) {
-      if (isPublishedPreview()) setNotice("浏览器预览没有仿真采集。请在本地服务打开工作台。");
-      return;
-    }
+    if (!active) return;
     let stopped = false;
     let timer = 0;
     const tick = async () => {
