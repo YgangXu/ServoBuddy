@@ -241,7 +241,18 @@
   margin: 0;
 }
 
+.mcu-drop-hint {
+  padding: 8px;
+  text-align: center;
+  color: #346095;
+  background: #f3f8ff;
+  border: 1px dashed #95b8e5;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
 .mcu-series {
+  min-height: 34px;
   list-style: none;
   margin: 0;
   padding: 0;
