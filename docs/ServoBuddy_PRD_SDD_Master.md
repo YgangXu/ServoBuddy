@@ -878,7 +878,7 @@ MCUViewer 1.1.0 只有两个顶层页面。ServoBuddy 按这两页各做一页�
 - **Var Viewer**：菜单、STOPPED / RUNNING、变量表（Name / Address / Type）、Plots。没有 ELF 时地址显示 NOT FOUND!。仿真通道类型为 f32。Add plot 与 Add group 只改本页的图树，不拆分析页的 Chart Workspace。
 - **Trace Viewer**：同一菜单和启动按钮，加上 Settings、Indicators、Channels 和 Trace Plots。没有 SWO 探针时这些字段保持禁用，不生成假样本。电平触发只属于这一页。
 
-分析是 ServoBuddy 自己的页面，保留导入、资源树、Chart Workspace、属性检查器、工具库和底栏。以后增加的产品页面同样单独存在。默认打开 Var Viewer。File 菜单的 New / Open / Save 在项目配置接入前保持禁用，不把 Open 改成数据集导入。
+分析是 ServoBuddy 自己的页面，保留导入、资源树、Chart Workspace、属性检查器、工具库和底栏。以后增加的产品页面同样单独存在。默认打开 Var Viewer。File 菜单的 New / Open / Save 在项目配置接入前保持禁用，不把 Open 改成数据集导入。Var Viewer 的 Export plot to *.csv 在 STOPPED 之后把当前图缓冲里的原始样本写成 CSV：表头 `time [s]`，序列按名称排序，数值用 iostream 默认 6 位精度，行尾保留逗号，顺序从最旧样本到最新样本。缺样本的位置不写入。这个文件不创建、不修改 Dataset。RUNNING 时按钮不可用。
 
 ---
 
