@@ -130,8 +130,17 @@ class LocalHTTPMonitorTests(unittest.TestCase):
         started = self.json(datasets, "POST")
         dataset_id = started["dataset_id"]
         frame = self.wait_for(lambda: self.json("/api/v1/monitor/frame"), bool)
-        # No further display reads while recording continues past the display window.
-        time.sleep(2.2)
+        # Status does not consume display frames. Wait until the window evicts,
+        # instead of assuming a fixed wall-clock rate.
+        deadline = time.monotonic() + 8
+        display = {"evicted_samples": 0}
+        while time.monotonic() < deadline:
+            display = self.json("/api/v1/monitor/status")["display"]
+            if display["evicted_samples"] > 0:
+                break
+            time.sleep(0.05)
+        else:
+            self.fail("display history did not evict while the reader was idle")
         self.json(f"/api/v1/datasets/{dataset_id}/stop", "POST")
         meta = self.json(f"/api/v1/datasets/{dataset_id}")
         self.assertGreater(meta["end"] - meta["first"], WINDOW)
