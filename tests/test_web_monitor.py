@@ -156,6 +156,63 @@ class LocalHTTPMonitorTests(unittest.TestCase):
         self.assertLess(len(payload), 96 * 1024)
         self.json(f"/api/v1/streams/{again['stream_id']}/stop", "POST")
 
+    def test_ignoring_display_frames_leaves_recording_and_stream_running(self):
+        self.login()
+        status = self.json("/api/v1/monitor/status")
+        source = f"/api/v1/datasources/{status['source_id']}"
+        datasets = f"/api/v1/projects/{status['project_id']}/datasets"
+        self.json(source + "/connect", "POST")
+        started = self.json(source + "/streams", "POST")
+        again = self.json(source + "/streams", "POST")
+        self.assertEqual(again["stream_id"], started["stream_id"])
+        self.assertEqual(again["stream"], "streaming")
+        recorded = self.json(datasets, "POST")
+        dataset_id = recorded["dataset_id"]
+        frame = self.wait_for(lambda: self.json("/api/v1/monitor/frame"), bool)
+        # Pause and unsubscribe are client-side: the server only sees no further frame reads.
+        deadline = time.monotonic() + 0.6
+        while time.monotonic() < deadline:
+            snap = self.json("/api/v1/monitor/status")
+            self.assertEqual(snap["stream"], "streaming")
+            self.assertEqual(snap["recording"], "recording")
+            self.assertEqual(snap["dataset_id"], dataset_id)
+            time.sleep(0.05)
+        self.json(f"/api/v1/datasets/{dataset_id}/stop", "POST")
+        meta = self.json(f"/api/v1/datasets/{dataset_id}")
+        self.assertGreater(meta["end"] - 1, frame["last_sample_index"])
+        self.assertEqual(self.json("/api/v1/monitor/status")["stream"], "streaming")
+        self.json(f"/api/v1/streams/{started['stream_id']}/stop", "POST")
+
+    def test_stop_acquisition_finalizes_dataset_without_halt_or_a_second_stream(self):
+        self.login()
+        status = self.json("/api/v1/monitor/status")
+        source = f"/api/v1/datasources/{status['source_id']}"
+        datasets = f"/api/v1/projects/{status['project_id']}/datasets"
+        self.json(source + "/connect", "POST")
+        started = self.json(source + "/streams", "POST")
+        self.assertEqual(self.json(source + "/streams", "POST")["stream_id"], started["stream_id"])
+        recorded = self.json(datasets, "POST")
+        dataset_id = recorded["dataset_id"]
+        self.wait_for(lambda: self.json("/api/v1/monitor/frame"), bool)
+        stopped = self.json(f"/api/v1/streams/{started['stream_id']}/stop", "POST")
+        self.assertEqual(stopped["stream"], "stopped")
+        self.assertEqual(stopped["recording"], "idle")
+        self.assertNotIn("halt", json.dumps(stopped).lower())
+        self.json("/api/v1/debug/halt", "POST", expected=404)
+        meta = self.json(f"/api/v1/datasets/{dataset_id}")
+        self.assertGreater(meta["end"], meta["first"])
+        self.assertEqual(len(meta["channels"]), 2)
+        self.json(f"/api/v1/datasets/{dataset_id}/cursor?index={meta['first']}")
+        self.json(f"/api/v1/datasets/{dataset_id}/cursor?index={meta['end'] - 1}")
+        window = min(meta["end"] - meta["first"], WINDOW)
+        replay = self.json(f"/api/v1/datasets/{dataset_id}/display?first={meta['first']}&count={window}")
+        self.assertEqual(replay["first_sample_index"], meta["first"])
+        self.assertEqual(len(replay["channel_ids"]), 2)
+        restarted = self.json(source + "/streams", "POST")
+        self.assertNotEqual(restarted["stream_id"], started["stream_id"])
+        self.assertEqual(restarted["stream"], "streaming")
+        self.json(f"/api/v1/streams/{restarted['stream_id']}/stop", "POST")
+
     def test_sb_m0_sec_001_and_002_local_session_and_origin(self):
         self.json("/api/v1/monitor/status", expected=401)
         bootstrap = self.login()

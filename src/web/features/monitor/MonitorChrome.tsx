@@ -1,33 +1,44 @@
 import type {LiveMonitor} from "./useLiveMonitor";
 
-const STREAM_LABEL: Record<string, string> = {streaming: "监视中", stopped: "已停止", created: "已创建"};
 const RECORD_LABEL: Record<string, string> = {idle: "未录制", recording: "录制中", incomplete: "录制不完整"};
+const LINK_LABEL = {
+  live: "实时连接",
+  idle: "等待采集",
+  down: "连接中断，正在重试",
+  unsubscribed: "未订阅",
+} as const;
 
 export function MonitorChrome({monitor}: {monitor: LiveMonitor}) {
   const streaming = monitor.status?.stream === "streaming";
   return (
     <div className="monitor-chrome" role="group" aria-label="监视控制">
-      <button
-        type="button"
-        disabled={monitor.busy}
-        onClick={streaming ? monitor.stop : monitor.start}
-      >
-        {streaming ? "停止监视" : "开始监视"}
+      <button type="button" disabled={monitor.busy || streaming} onClick={monitor.startAcquisition}>
+        开始采集
+      </button>
+      <button type="button" disabled={monitor.busy || !streaming} onClick={monitor.stopAcquisition}>
+        停止采集
       </button>
       <button
         type="button"
-        disabled={!streaming}
+        disabled={monitor.busy || monitor.subscribed}
+        onClick={monitor.startDisplay}
+      >
+        开始监视显示
+      </button>
+      <button
+        type="button"
+        disabled={monitor.busy || !monitor.subscribed}
+        onClick={monitor.stopDisplay}
+      >
+        停止监视显示
+      </button>
+      <button
+        type="button"
+        disabled={!monitor.subscribed || !streaming}
         onClick={monitor.togglePaused}
       >
         {monitor.paused ? "恢复显示" : "暂停显示"}
       </button>
-      <span className="muted" data-monitor-state={monitor.status?.stream || "idle"}>
-        {STREAM_LABEL[monitor.status?.stream || ""] || "未开始"}
-        {" · "}
-        {monitor.paused ? "显示已暂停" : "显示跟随"}
-        {" · "}
-        {RECORD_LABEL[monitor.status?.recording || ""] || "未录制"}
-      </span>
     </div>
   );
 }
@@ -63,22 +74,30 @@ export function LiveChannels({monitor}: {monitor: LiveMonitor}) {
 
 export function MonitorStatus({monitor}: {monitor: LiveMonitor}) {
   const display = monitor.status?.display;
-  const link = monitor.link === "down" ? "连接中断，正在重试" : monitor.link === "live" ? "实时连接" : "未采集";
   const last = monitor.frame?.last_sample_index;
+  const acquisition = monitor.status?.stream === "streaming" ? "采集中" : "采集已停止";
+  const shown = !monitor.subscribed ? "显示未订阅" : monitor.paused ? "显示已暂停" : "显示跟随";
+  const recording = RECORD_LABEL[monitor.status?.recording || ""] || "未录制";
   return (
     <section className="monitor-dock" aria-label="采集状态">
-      <p>
-        <strong>{link}</strong>
+      <p
+        data-link={monitor.link}
+        data-acquisition={monitor.status?.stream === "streaming" ? "streaming" : "stopped"}
+        data-display={!monitor.subscribed ? "unsubscribed" : monitor.paused ? "paused" : "following"}
+        data-recording={monitor.status?.recording || "idle"}
+      >
+        <strong>{LINK_LABEL[monitor.link]}</strong>
+        {` · ${acquisition}`}
+        {` · ${shown}`}
+        {` · ${recording}`}
         {monitor.frame ? ` · 样本 ${monitor.frame.first_sample_index}–${last}` : ""}
-        {monitor.frame ? ` · 每通道 ${monitor.frame.decimation.display_points} 点` : ""}
         {monitor.status ? ` · ${monitor.status.rate_hz} Hz` : ""}
       </p>
       <p className="muted" data-last-sample={last ?? ""}>
         显示淘汰 {display?.evicted_samples ?? 0}
         {" · "}
         丢弃批次 {display?.dropped_batches ?? 0}
-        {" · "}
-        暂停显示不停止采集。停止监视只停止采样，不发送 HALT。
+        。暂停显示和停止监视显示都不停止采集，也不发送 HALT。停止采集才会停止采样，并收尾正在进行的录制。
       </p>
       {monitor.notice ? <p className="monitor-notice">{monitor.notice}</p> : null}
     </section>

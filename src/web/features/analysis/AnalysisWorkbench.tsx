@@ -458,7 +458,9 @@ export function AnalysisWorkbench() {
           : "实时波形",
         frame: liveMonitor.frame,
         series: liveMonitor.series,
-        emptyHint: liveMonitor.status?.stream === "streaming" ? "等待第一帧" : "点击开始监视",
+        emptyHint: !liveMonitor.subscribed
+          ? "点击开始监视显示"
+          : liveMonitor.status?.stream === "streaming" ? "等待第一帧" : "点击开始采集",
       };
       return [{...livePanel}];
     }
@@ -788,7 +790,7 @@ export function AnalysisWorkbench() {
         key={activeChartTabId}
         title={monitor ? "监视" : (datasetName || "分析画布")}
         subtitle={monitor
-          ? "运行和停止只表示监视或采集，不表示 HALT"
+          ? "停止监视显示不停止采集。停止采集才停止采样并收尾录制，不发送 HALT"
           : !live && source ? (resultDataset?.label || source.dataset_id.slice(0,8))+" · "+source.channel_name+" · 样本 "+source.first+"–"+(source.first+source.count-1) : inspection
           ? `${inspection.label || inspection.dataset_id.slice(0, 8)} · ${inspection.end - inspection.first} 样本 · ${inspection.rate_hz || "?"} Hz`
           : "请选择数据集"}

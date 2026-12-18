@@ -25,13 +25,16 @@ export interface LiveMonitor {
   frame: DisplayFrame | null;
   series: WaveformSeries[];
   paused: boolean;
-  link: "idle" | "live" | "down";
+  subscribed: boolean;
+  link: "idle" | "live" | "down" | "unsubscribed";
   notice: string;
   busy: boolean;
   toggleVisible: (id: string) => void;
   togglePaused: () => void;
-  start: () => void;
-  stop: () => void;
+  startAcquisition: () => void;
+  stopAcquisition: () => void;
+  startDisplay: () => void;
+  stopDisplay: () => void;
 }
 
 export function useLiveMonitor(active: boolean): LiveMonitor {
@@ -41,10 +44,13 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
   const [frame, setFrame] = useState<DisplayFrame | null>(null);
   const [series, setSeries] = useState<WaveformSeries[]>([]);
   const [paused, setPaused] = useState(false);
-  const [link, setLink] = useState<LiveMonitor["link"]>("idle");
+  const [subscribed, setSubscribed] = useState(false);
+  const [link, setLink] = useState<LiveMonitor["link"]>("unsubscribed");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const pausedRef = useRef(false);
+  const subscribedRef = useRef(false);
+  const choiceRef = useRef<"auto" | "on" | "off">("auto");
   const visibleRef = useRef<string[]>([]);
   const variablesRef = useRef<MonitorVariable[]>([]);
   const heldRef = useRef<{frame: LiveFrame; envelopes: EnvelopeChannel[]} | null>(null);
@@ -85,7 +91,13 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
         const nextStatus = await fetchStatus();
         if (stopped) return;
         setStatus(nextStatus);
-        setLink(nextStatus.stream === "streaming" ? "live" : "idle");
+        if (choiceRef.current === "auto" && nextStatus.stream === "streaming") {
+          choiceRef.current = "on";
+          subscribedRef.current = true;
+          setSubscribed(true);
+        }
+        const watching = choiceRef.current === "on";
+        setLink(!watching ? "unsubscribed" : nextStatus.stream === "streaming" ? "live" : "idle");
         if (nextStatus.error) setNotice(nextStatus.error);
         if (!variablesRef.current.length && nextStatus.source_id) {
           const catalog = await fetchVariables(nextStatus.source_id);
@@ -95,11 +107,11 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
           setVariables(catalog);
           setVisibleIds(catalog.map(item => item.id));
         }
-        if (nextStatus.stream === "streaming" && !pausedRef.current) {
+        if (watching && nextStatus.stream === "streaming" && !pausedRef.current) {
           const meta = await fetchFrame();
-          if (stopped || pausedRef.current || !meta?.values_ref) return;
+          if (stopped || choiceRef.current !== "on" || pausedRef.current || !meta?.values_ref) return;
           const envelopes = await fetchBuffer(meta.values_ref);
-          if (stopped || pausedRef.current) return;
+          if (stopped || choiceRef.current !== "on" || pausedRef.current) return;
           heldRef.current = {frame: meta, envelopes};
           paint(meta, envelopes, visibleRef.current);
         }
@@ -135,6 +147,7 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
     frame,
     series,
     paused,
+    subscribed,
     link,
     notice,
     busy,
@@ -148,25 +161,41 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
       if (held) paint(held.frame, held.envelopes, next);
     },
     togglePaused: () => {
+      if (!subscribedRef.current) return;
       pausedRef.current = !pausedRef.current;
       setPaused(pausedRef.current);
     },
-    start: () => run(async () => {
+    startAcquisition: () => run(async () => {
       const current = status || await fetchStatus();
       const source = `/api/v1/datasources/${current.source_id}`;
       if (!current.connected) await postStatus(`${source}/connect`);
       const next = await postStatus(`${source}/streams`);
-      setStatus(next);
-      setPaused(false);
+      choiceRef.current = "on";
+      subscribedRef.current = true;
       pausedRef.current = false;
+      setSubscribed(true);
+      setPaused(false);
+      setStatus(next);
     }),
-    stop: () => run(async () => {
+    stopAcquisition: () => run(async () => {
       const current = status || await fetchStatus();
-      if (!current.stream_id) return;
+      if (!current.stream_id || current.stream !== "streaming") return;
       const next = await postStatus(`/api/v1/streams/${current.stream_id}/stop`);
       setStatus(next);
-      setPaused(false);
-      pausedRef.current = false;
     }),
+    startDisplay: () => {
+      choiceRef.current = "on";
+      subscribedRef.current = true;
+      pausedRef.current = false;
+      setSubscribed(true);
+      setPaused(false);
+    },
+    stopDisplay: () => {
+      choiceRef.current = "off";
+      subscribedRef.current = false;
+      pausedRef.current = false;
+      setSubscribed(false);
+      setPaused(false);
+    },
   };
 }

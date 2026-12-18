@@ -1295,7 +1295,7 @@ button.linkish:hover {
 }
 .workbench-shell .context-inspector h3 {border-left:3px solid #4599f5;padding-left:7px}
 .workbench-shell .inspector-stack>section+section {border-top:1px solid #edf1f6;padding-top:6px}
-.monitor-chrome {display:flex;gap:4px;align-items:center}
+.monitor-chrome {display:flex;gap:4px;align-items:center;flex-wrap:wrap}
 .monitor-chrome button {min-height:29px}
 .variable-directory {display:flex;flex-direction:column;gap:4px;max-height:48%;overflow:auto;padding-bottom:6px;border-bottom:1px solid #edf1f6;margin-bottom:6px}
 .variable-directory-head {display:flex;justify-content:space-between;align-items:center;margin:0;font-size:12px}
