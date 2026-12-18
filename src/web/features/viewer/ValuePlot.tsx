@@ -1,60 +1,10 @@
-import {useEffect, useRef, useState} from "react";
-import type {DisplayFrame, WaveformSeries} from "@/services/api/samples";
-import {getAuthToken} from "@/services/api/client";
-import {decodeColumns, limits, pairs, type Options} from "./plotData";
-
-// All value plots share one interleaved window. Keep one request in flight
-// and skip superseded live frames instead of queuing work on the sampler.
-export function useColumns(frame: DisplayFrame | null, ids: string[], live: boolean) {
-  const key = JSON.stringify(ids);
-  const latest = useRef(frame);
-  latest.current = frame;
-  const stoppedFrame = live ? null : frame;
-  const [data, setData] = useState(new Map<string, number[]>());
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const channels: string[] = JSON.parse(key);
-    setData(new Map());
-    setError("");
-    if (!channels.length) return;
-    const controller = new AbortController();
-    let timer = 0;
-    let previous: DisplayFrame | null = null;
-    async function read() {
-      const current = latest.current;
-      try {
-        if (!current || previous === current) return;
-        const first = current.first_sample_index;
-        const count = current.last_sample_index - first + 1;
-        if (count < 1 || count > 2048) throw new Error("超出监视窗口");
-        const query = new URLSearchParams({from_sample_index: String(first), sample_count: String(count), channel_ids: channels.join(",")});
-        const token = getAuthToken();
-        const response = await fetch("/api/v1/monitor/samples?" + query, {
-          signal: controller.signal, headers: token ? {Authorization: "Bearer " + token} : {},
-        });
-        if (!response.ok) throw new Error("无法读取当前窗口 (" + response.status + ")");
-        const columns = decodeColumns(await response.arrayBuffer(), channels, count);
-        if (!controller.signal.aborted) {
-          previous = current;
-          setData(columns);
-          setError("");
-        }
-      } catch (e) {
-        if (!controller.signal.aborted) setError(String(e));
-      } finally {
-        if (live && !controller.signal.aborted) timer = window.setTimeout(read, 125);
-      }
-    }
-    void read();
-    return () => {controller.abort(); window.clearTimeout(timer);};
-  }, [key, live, stoppedFrame]);
-  return {data, error};
-}
-
-export const numberText = (n?: number) => n != null && Number.isFinite(n) ? String(+n.toPrecision(6)) : "—";
+import {useState} from "react";
+import type {WaveformSeries} from "@/services/api/samples";
+import type {Columns} from "@/features/monitor/useColumns";
+import {limits, pairs, type Options, numberText} from "./plotData";
 
 export function ValuePlot({options, series, columns, name}: {
-  options: Options; series: WaveformSeries[]; columns: ReturnType<typeof useColumns>; name: string;
+  options: Options; series: WaveformSeries[]; columns: Columns; name: string;
 }) {
   const [zoom, setZoom] = useState(1);
   const rows = series.map(s => {

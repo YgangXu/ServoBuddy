@@ -3,7 +3,9 @@
  * RUNNING clears it back to OFF. The numbers use the analog interval already
  * shared with the analysis page.
  */
-import {decodeColumns, pairs, digital} from "../../src/web/features/viewer/plotData.ts";
+import {digital} from "../../src/web/features/analysis/digitalInterval.ts";
+import {decodeColumns} from "../../src/web/features/monitor/decodeColumns.ts";
+import {pairs} from "../../src/web/features/viewer/plotData.ts";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {mkdtemp, rm} from "node:fs/promises";
@@ -52,6 +54,13 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.locator(".mcu-plot-stack[data-last-sample]").waitFor();
     await page.getByRole("button", {name: "RUNNING"}).click();
     await page.getByRole("button", {name: "STOPPED"}).waitFor();
+    const filter = page.locator(".mcu-side input[type='search']");
+    const speed = page.locator(".mcu-table tr").filter({hasText:"speed"});
+    const color = () => speed.locator("[style]").first().evaluate(el => el.style.background);
+    const before = await color();
+    await filter.fill("speed");
+    assert.equal(await color(), before);
+    await filter.fill("");
     await statistics.selectOption({label: "current"});
     const panel = page.getByLabel("Statistics");
     await panel.getByText("min:", {exact: false}).waitFor();
