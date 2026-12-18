@@ -1647,7 +1647,7 @@ MVP-0 最小端点：
 
 MVP-1 Hardware API 仅在 Hardware Read-only 准入通过后启用。创建 Hardware Session 必须显式请求 `access_mode=read_only`；服务端基于 Probe 能力、目标芯片、固件 Build ID 和用户权限校验后创建会话。任何未知或非只读 access_mode 均拒绝。变量读取请求必须引用已登记 FirmwareImage 和 VariableDefinition，不接受任意地址作为普通变量读取参数。寄存器读取仅允许设备描述与策略共同批准的白名单范围，并返回证据记录。MVP-1 不提供通用 GDB 命令透传端点。
 
-`GET /api/v1/datasets/{id}/samples` 必须要求 `from_sample_index`、`sample_count`，可选 `channel_ids`；服务端实施最大窗口限制，不允许一次请求无界读取整个 Dataset。响应使用 `application/vnd.servobuddy.samples-v0`，样本编码沿用 Dataset v0 的 sample-major `float32 + uint8 quality_code` 布局，并通过响应头返回起始序号、样本数、通道顺序和时间基准。Monitor 回放按时间轴分段读取，不把高频样本转换为逐点 JSON。
+`GET /api/v1/datasets/{id}/samples` 必须要求 `from_sample_index`、`sample_count`，可选 `channel_ids`；服务端实施最大窗口限制，不允许一次请求无界读取整个 Dataset。响应使用 `application/vnd.servobuddy.samples-v0`，样本编码沿用 Dataset v0 的 sample-major `float32 + uint8 quality_code` 布局，并通过响应头返回起始序号、样本数、通道顺序和时间基准。Monitor 回放按时间轴分段读取，不把高频样本转换为逐点 JSON。`GET /api/v1/monitor/samples` 用同一编码读取当前显示历史里仍保留的原始样本，单次窗口不超过显示环 2048 点；已经滚出显示环的序号以 quality code 1 占位。停止后的区间统计读取这些原始值，不把 min/max 包络当成样本。
 
 导出必须使用 `POST`，不得通过 GET 产生持久化副作用。请求携带 Idempotency-Key，创建导出 Task 并返回 `202 Accepted` 与 `task_id`；Task 成功后创建新的 Export Artifact。`GET /api/v1/artifacts/{id}/content` 只负责下载已完成 Artifact，不创建或修改资源。
 

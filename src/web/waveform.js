@@ -9,6 +9,8 @@ export class Waveform {
     this.cursor = null;
     this.markerX0 = null;
     this.markerX1 = null;
+    this.statsX0 = null;
+    this.statsX1 = null;
     this.playhead = null;
     this.markerControls = false;
     this.highlight = null;
@@ -45,6 +47,12 @@ export class Waveform {
         try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
         return;
       }
+      const stats = this.hitStats(event.clientX);
+      if (stats) {
+        this.statsDrag = {edge: stats, x: event.clientX, x0: this.statsX0, x1: this.statsX1};
+        try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
+        return;
+      }
       this.drag = {x: event.clientX, offset: this.offset};
       try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
     });
@@ -53,16 +61,25 @@ export class Waveform {
         this.moveMarker(this.markerDrag, event.clientX);
         return;
       }
+      if (this.statsDrag) {
+        this.moveStats(this.statsDrag, event.clientX);
+        return;
+      }
       if (!this.drag) return;
       const delta = (event.clientX - this.drag.x) / canvas.clientWidth / this.zoom;
       this.offset = Math.min(1 - 1 / this.zoom, Math.max(0, this.drag.offset + delta));
       this.draw();
     });
-    listen("pointercancel", () => { this.drag = null; this.markerDrag = null; });
+    listen("pointercancel", () => { this.drag = null; this.markerDrag = null; this.statsDrag = null; });
     listen("pointerup", event => {
       if (this.markerDrag) {
         this.moveMarker(this.markerDrag, event.clientX);
         this.markerDrag = null;
+        return;
+      }
+      if (this.statsDrag) {
+        this.moveStats(this.statsDrag, event.clientX);
+        this.statsDrag = null;
         return;
       }
       if (this.drag && Math.abs(event.clientX - this.drag.x) < 5 && !this.markerControls) placeCursor(event.clientX);
@@ -90,6 +107,11 @@ export class Waveform {
       this.markerX0 = null;
       this.markerX1 = null;
       if (hadMarker) this.emitMarkers();
+      const hadStats = this.statsX0 != null || this.statsX1 != null;
+      this.statsX0 = null;
+      this.statsX1 = null;
+      this.statsDrag = null;
+      if (hadStats) this.emitStats();
     }
     this.draw();
   }
@@ -146,6 +168,86 @@ export class Waveform {
     this.draw();
   }
 
+  setStats(enabled) {
+    if (!enabled || !this.inspect || !this.frame) {
+      const had = this.statsX0 != null || this.statsX1 != null;
+      this.statsX0 = null;
+      this.statsX1 = null;
+      this.statsDrag = null;
+      if (had) this.emitStats();
+      this.draw();
+      return;
+    }
+    const fullFirst = this.frame.first_sample_index;
+    const fullLast = this.frame.last_sample_index;
+    const missing = this.statsX0 == null || this.statsX1 == null;
+    const outside = !missing && (
+      this.statsX0 < fullFirst || this.statsX0 > fullLast
+      || this.statsX1 < fullFirst || this.statsX1 > fullLast
+    );
+    if (missing || outside) {
+      const {first, last} = this.bounds();
+      const span = Math.max(1, last - first);
+      this.statsX0 = first + span / 3;
+      this.statsX1 = first + (2 * span) / 3;
+    }
+    this.emitStats();
+    this.draw();
+  }
+
+  emitStats() {
+    const next = this.statsX0 == null || this.statsX1 == null
+      ? null
+      : {x0: this.statsX0, x1: this.statsX1};
+    const prev = this.emittedStats;
+    if (prev === next) return;
+    if (prev && next && prev.x0 === next.x0 && prev.x1 === next.x1) return;
+    this.emittedStats = next;
+    if (typeof this.onStatsRange === "function") this.onStatsRange(next);
+  }
+
+  hitStats(clientX) {
+    if (this.statsX0 == null || this.statsX1 == null || !this.frame) return null;
+    const {first, last} = this.bounds();
+    const span = Math.max(1, last - first);
+    const width = Math.max(1, this.canvas.clientWidth - 65);
+    const fraction = this.plotFraction(clientX);
+    const frac = index => (index - first) / span;
+    const d0 = Math.abs(fraction - frac(this.statsX0)) * width;
+    const d1 = Math.abs(fraction - frac(this.statsX1)) * width;
+    if (d0 <= 8 && d0 <= d1) return "x0";
+    if (d1 <= 8) return "x1";
+    const lo = Math.min(frac(this.statsX0), frac(this.statsX1));
+    const hi = Math.max(frac(this.statsX0), frac(this.statsX1));
+    if (fraction >= lo && fraction <= hi) return "body";
+    return null;
+  }
+
+  moveStats(drag, clientX) {
+    if (!this.frame) return;
+    const first = this.frame.first_sample_index;
+    const last = this.frame.last_sample_index;
+    if (drag.edge === "body") {
+      const delta = this.indexAt(clientX) - this.indexAt(drag.x);
+      const lo = Math.min(drag.x0, drag.x1);
+      const hi = Math.max(drag.x0, drag.x1);
+      const width = hi - lo;
+      let nextLo = lo + delta;
+      let nextHi = hi + delta;
+      if (nextLo < first) { nextLo = first; nextHi = first + width; }
+      if (nextHi > last) { nextHi = last; nextLo = Math.max(first, last - width); }
+      const x0IsLo = drag.x0 <= drag.x1;
+      this.statsX0 = x0IsLo ? nextLo : nextHi;
+      this.statsX1 = x0IsLo ? nextHi : nextLo;
+    } else if (drag.edge === "x1") {
+      this.statsX1 = Math.min(last, Math.max(first, this.indexAt(clientX)));
+    } else {
+      this.statsX0 = Math.min(last, Math.max(first, this.indexAt(clientX)));
+    }
+    this.emitStats();
+    this.draw();
+  }
+
   markerTime(index) {
     if (!this.frame || index == null) return "";
     const span = Math.max(1, this.frame.last_sample_index - this.frame.first_sample_index);
@@ -172,6 +274,8 @@ export class Waveform {
     c.dataset.cursor = this.cursor == null ? "" : String(this.cursor);
     c.dataset.markerX0 = this.markerX0 == null ? "" : String(this.markerX0);
     c.dataset.markerX1 = this.markerX1 == null ? "" : String(this.markerX1);
+    c.dataset.statsX0 = this.statsX0 == null ? "" : String(this.statsX0);
+    c.dataset.statsX1 = this.statsX1 == null ? "" : String(this.statsX1);
     c.dataset.playhead = this.playhead == null ? "" : String(this.playhead);
     const width = c.clientWidth, height = c.clientHeight;
     if (!width || !height) return;
@@ -262,6 +366,15 @@ export class Waveform {
         part.forEach((point, i) => (i ? g.lineTo : g.moveTo).call(g, x(point.sample_index), y(point.min)));
         g.stroke();
       }
+    }
+    if (this.statsX0 != null && this.statsX1 != null && this.frame) {
+      const leftEdge = x(Math.min(this.statsX0, this.statsX1));
+      const rightEdge = x(Math.max(this.statsX0, this.statsX1));
+      g.fillStyle = "rgba(38, 245, 230, 0.45)";
+      g.strokeStyle = "rgba(38, 245, 230, 0.95)";
+      g.lineWidth = 1;
+      g.fillRect(leftEdge, top, Math.max(1, rightEdge - leftEdge), h);
+      g.strokeRect(leftEdge, top, Math.max(1, rightEdge - leftEdge), h);
     }
     if (this.cursor !== null) {
       g.strokeStyle = "#4e6175"; g.setLineDash([4, 3]);

@@ -8,6 +8,7 @@ export interface WaveformHostHandle {
   fit: () => void;
   bounds: () => {first: number; last: number} | null;
   setMarker: (which: "x0" | "x1", enabled: boolean) => void;
+  setStats: (enabled: boolean) => void;
 }
 
 interface Props {
@@ -21,6 +22,9 @@ interface Props {
   /** Stopped MCUViewer curve: x0 and x1 drag lines instead of a click cursor. */
   markers?: boolean;
   onMarkers?: (markers: {x0: number | null; x1: number | null}) => void;
+  /** Stopped or replayed plot: full-height interval rectangle. */
+  stats?: boolean;
+  onStatsRange?: (range: {x0: number; x1: number} | null) => void;
   /** Dataset replay position. Null on a live stream. */
   playhead?: number | null;
   className?: string;
@@ -36,6 +40,8 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
   view = "fit",
   markers = false,
   onMarkers,
+  stats = false,
+  onStatsRange,
   playhead = null,
   className,
   "aria-label": ariaLabel,
@@ -44,8 +50,10 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
   const chartRef = useRef<Waveform | null>(null);
   const cursorRef = useRef(onCursor);
   const markersRef = useRef(onMarkers);
+  const statsRef = useRef(onStatsRange);
   cursorRef.current = onCursor;
   markersRef.current = onMarkers;
+  statsRef.current = onStatsRange;
 
   useImperativeHandle(ref, () => ({
     fit: () => {
@@ -53,6 +61,9 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
     },
     setMarker: (which, enabled) => {
       chartRef.current?.setMarker(which, enabled);
+    },
+    setStats: enabled => {
+      chartRef.current?.setStats(enabled);
     },
     bounds: () => {
       const chart = chartRef.current as {bounds?: () => {first: number; last: number}; frame?: unknown} | null;
@@ -70,6 +81,7 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
       axisLabel || null,
     );
     chart.onMarkers = markers => markersRef.current?.(markers);
+    chart.onStatsRange = range => statsRef.current?.(range);
     chartRef.current = chart;
     return () => {
       chart.close();
@@ -86,9 +98,10 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
     chart.setView(view);
     if (view !== "inspect") chart.cursor = null;
     chart.update(frame, series);
+    chart.setStats(stats && view === "inspect");
     // Follow and result updates fit the window. Inspect keeps the user's zoom.
     if (view !== "inspect") chart.fit();
-  }, [frame, series, highlight, axisLabel, view, markers, playhead]);
+  }, [frame, series, highlight, axisLabel, view, markers, playhead, stats]);
 
   return (
     <canvas
