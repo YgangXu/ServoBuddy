@@ -20,8 +20,18 @@ export function useCapture(monitor: Pick<LiveMonitor, "variables" | "frame" | "s
     if (!running || !pending || !frame || live.error || !live.data.size) return;
     if (monitor.variables.some(v => !live.data.has(v.id))) return;
     const hit = pending === "freeze" ? null :
-      crossing(live.data.get(pending.id) || [], frame.first_sample_index, pending);
+      pending.hit ?? crossing(live.data.get(pending.id) || [], frame.first_sample_index, pending);
     if (pending !== "freeze" && hit == null) return;
+    if (pending !== "freeze" && hit != null) {
+      if (hit < frame.first_sample_index) {
+        setPending({...pending, after:frame.first_sample_index - 1, hit:undefined});
+        return;
+      }
+      if (frame.last_sample_index - hit < pending.post) {
+        if (pending.hit == null) setPending({...pending, hit});
+        return;
+      }
+    }
     setSnapshot({frame, data:live.data, hit});
     setPending(null);
     setOffset(0);

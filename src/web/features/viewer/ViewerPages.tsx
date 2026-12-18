@@ -16,7 +16,8 @@ export {TraceViewer} from "./TraceViewer";
 import "./viewer.css";
 
 export function VarViewer() {
-  const monitor = useLiveMonitor(true, "all");
+  const [refreshMs, setRefreshMs] = useState(100);
+  const monitor = useLiveMonitor(true, "all", refreshMs);
   const [tree, setTree] = useState(initialPlotTree);
   const [editor, setEditor] = useState<EditTarget | null>(null);
   const [seriesMenu, setSeriesMenu] = useState<string | null>(null);
@@ -101,7 +102,13 @@ export function VarViewer() {
             type="button"
             className={`mcu-run ${streaming ? "is-running" : "is-stopped"}`}
             disabled={monitor.busy}
-            onClick={() => (streaming ? monitor.stopAcquisition() : (capture.reset(), monitor.startAcquisition()))}
+            onClick={() => {
+              if (streaming) monitor.stopAcquisition();
+              else {
+                capture.reset();
+                monitor.startAcquisition();
+              }
+            }}
           >
             {streaming ? "RUNNING" : "STOPPED"}
           </button>
@@ -174,7 +181,7 @@ export function VarViewer() {
             </div>
           </PlotNavigator>
         </aside>
-        <PlotCanvas controls={<CaptureBar monitor={monitor} capture={capture} />} trigger={view?.hit}
+        <PlotCanvas controls={<CaptureBar refreshMs={refreshMs} setRefreshMs={setRefreshMs} monitor={monitor} capture={capture} />} trigger={view?.hit}
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
           stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement} />

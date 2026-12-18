@@ -5,6 +5,8 @@ export interface Trigger {
   edge: "rising" | "falling";
   level: number;
   after: number;
+  post: number;
+  hit?: number;
 }
 
 export interface Capture {

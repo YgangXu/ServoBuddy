@@ -41,6 +41,19 @@ test("browser records, replays, and redirects classic /analysis to /workbench/",
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(origin);
+    const paints = await page.evaluate(async () => {
+      const {Waveform} = await import("/waveform.js");
+      const chart = new Waveform(document.createElement("canvas"), () => {});
+      const seen = [];
+      chart.paint = () => seen.push(chart.frame.last_sample_index);
+      for (let i = 1; i <= 10; i++) chart.update({last_sample_index:i}, []);
+      await new Promise(requestAnimationFrame);
+      chart.update({last_sample_index:11}, []);
+      chart.close();
+      await new Promise(requestAnimationFrame);
+      return seen;
+    });
+    assert.deepEqual(paints, [10]);
     await page.getByText("本地服务在线").waitFor();
     await page.getByRole("button", {name: "连接模拟器"}).click();
     await page.getByRole("button", {name: "开始数据流"}).click();

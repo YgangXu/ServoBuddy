@@ -43,7 +43,9 @@ export interface LiveMonitor {
   stopDisplay: () => void;
 }
 
-export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visible"): LiveMonitor {
+export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visible", refreshMs = 100): LiveMonitor {
+  const interval = useRef(refreshMs);
+  interval.current = Math.max(33, Math.min(500, refreshMs));
   const [status, setStatus] = useState<MonitorStatus | null>(null);
   const [variables, setVariables] = useState<MonitorVariable[]>([]);
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
@@ -136,7 +138,7 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
           setNotice(error instanceof Error ? error.message : "实时连接中断，正在重试");
         }
       } finally {
-        if (!stopped) timer = window.setTimeout(tick, refreshDelay(start, performance.now(), document.hidden ? 500 : 100));
+        if (!stopped) timer = window.setTimeout(tick, refreshDelay(start, performance.now(), document.hidden ? 500 : interval.current));
       }
     };
     void tick();

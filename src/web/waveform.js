@@ -362,7 +362,8 @@ export class Waveform {
       g.beginPath(); g.moveTo(px, top); g.lineTo(px, top + h); g.stroke();
       g.setLineDash([]);
       g.fillStyle = "#c47b00"; g.textAlign = "left";
-      g.fillText(`回放 ${this.markerTime(this.playhead)}`, px + 6, top + h - 8);
+      const label = c.parentElement?.dataset?.playheadLabel || "回放";
+      g.fillText(`${label} ${this.markerTime(this.playhead)}`, px + 6, top + h - 8);
     }
     const drawMarker = (index, color, text, align, yOffset) => {
       if (index == null) return;

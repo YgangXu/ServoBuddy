@@ -99,7 +99,7 @@ export function PlotCanvas({controls, trigger, monitor, tree, select, edit, drop
               <ValuePlot name={plot.name} options={plot.options} columns={columns}
                 series={seriesForPlot(plot, monitor.series, monitor.visibleIds)} />
             ) : plot ? (
-              <div className="curve-body" data-grid={plot.options?.grid ?? true}>
+              <div className="curve-body" data-playhead-label="触发" data-grid={plot.options?.grid ?? true}>
               <WaveformHost
                 playhead={trigger}
                 onMarkers={plot.name === tree.selectedPlot ? setCursors : undefined}
