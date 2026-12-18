@@ -49,7 +49,7 @@ export function Variables({rows,data,draggedChannel,patch,edit,focus}:Props) {
     {message && <small>{message}</small>}
     <input type="search" placeholder="搜索变量、别名、地址" aria-label="search" value={query}
       onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
-    <table className="mcu-table"><thead><tr>
+    <div className="variable-scroller"><table className="mcu-table"><thead><tr>
       <th><input type="checkbox" aria-label="全选变量" checked={!!shown.length && shown.every(r=>picked.includes(r.id))}
         onChange={e=>setPicked(e.target.checked?shown.map(r=>r.id):[])}/></th>
       <th>Name</th><th>当前值</th><th>最小</th><th>最大</th><th>Address</th><th>Type</th>
@@ -83,7 +83,7 @@ export function Variables({rows,data,draggedChannel,patch,edit,focus}:Props) {
         <td>{fmt(min)}</td><td>{fmt(max)}</td><td>{item.address}</td><td>{item.type}</td>
       </tr>;
     })}
-    </tbody></table>
+    </tbody></table></div>
     {shown.length>50 && <div><button disabled={!start} onClick={()=>setPage(start/50-1)}>上一页</button>
       {start+1} / {shown.length}<button disabled={start+50>=shown.length} onClick={()=>setPage(start/50+1)}>下一页</button></div>}
     {current && <div className="var-edit">
@@ -92,7 +92,7 @@ export function Variables({rows,data,draggedChannel,patch,edit,focus}:Props) {
       <button onClick={()=>apply({favorite:!current.config.favorite})}>{current.config.favorite?"取消收藏":"收藏"}</button>
       <button onClick={()=>setPicked([])}>收起</button>
       {picked.length===1 && <label>别名<input maxLength={64} value={current.config.alias||""} onChange={e=>apply({alias:e.target.value})}/></label>}
-      <label>分组<input maxLength={64} value={current.config.group||""} onChange={e=>apply({group:e.target.value})}/></label>
+      <label>分组<input maxLength={64} value={current.config.group||""} onChange={e=>{setGroup("");apply({group:e.target.value});}}/></label>
       <label>单位<input maxLength={32} value={current.unit} onChange={e=>apply({unit:e.target.value})}/></label>
       <label>颜色<input type="color" value={current.color} onChange={e=>apply({color:e.target.value})}/></label>
       <button onClick={()=>apply({color:undefined})}>自动配色</button>

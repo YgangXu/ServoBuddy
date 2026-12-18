@@ -372,7 +372,8 @@
 .mcu-body:has(.vars) {grid-template-columns:clamp(335px,27vw,440px) minmax(0,1fr)}
 .mcu-page .mcu-side {min-width:0}
 .vars {font-size:12px;color:#294663;min-width:0}
-.vars table {display:block; overflow:auto;max-height:270px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.variable-scroller {overflow:auto;max-height:265px}
+.vars table {white-space:nowrap;font-variant-numeric:tabular-nums}
 .vars :is(td,th) {font-size:11px;padding:4px}
 .vars th {position:sticky;top:0;z-index:1}
 .vars tr[data-picked=true] {background:#eaf4ff}
@@ -400,3 +401,8 @@
 .tile-menu button:hover,.plot-tools button:hover,.vars button:hover {background:#deefff}
 .axis-edit {display:flex;gap:4px;align-items:center}
 .axis-edit input[type=number] {width:95px}
+
+.vars tr td:nth-child(2) {position:sticky;left:0;background:#fff}
+.vars tr[data-picked=true] td:nth-child(2) {background:#eaf4ff}
+.vars .mcu-name button {max-width:135px;overflow:hidden;text-overflow:ellipsis}
+.vars .mcu-name .mcu-swatch {flex-shrink:0}

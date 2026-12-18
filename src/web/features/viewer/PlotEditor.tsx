@@ -70,7 +70,7 @@ export function PlotEditor({editor, statOptions, save, close}: Props) {
               return <div className="axis-edit" key={key}>
                 <label><input type="checkbox" checked={!range}
                   onChange={e=>setOptions({...options,[key]:e.target.checked?undefined:[0,1]})}/>
-                  {key==="xRange"?(options.mode==="Curve"?"X 轴 (s)":"X 轴"):"Y 轴"} 自动</label>
+                  {key==="xRange"?(options.mode==="Curve"?"时间范围 (s)":"X 范围"):"Y 范围"} 自动</label>
                 {range && [0,1].map(i=><input key={i} aria-label={key+(i?" 上限":" 下限")} type="number" step="any" required
                   value={range[i]} onChange={e=>{
                     const next=[...range]; next[i]=Number(e.target.value); setOptions({...options,[key]:next});
