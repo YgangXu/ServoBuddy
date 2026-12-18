@@ -1,0 +1,270 @@
+.app-pages {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-page-body > * {
+  height: 100%;
+}
+
+.app-page-bar {
+  display: flex;
+  gap: 0;
+  align-items: end;
+  padding: 0 0.6rem;
+  background: #eef3f8;
+  border-bottom: 1px solid #c5d2e0;
+}
+
+.app-page-bar button {
+  border: 1px solid transparent;
+  border-bottom: 0;
+  background: transparent;
+  padding: 0.45rem 0.85rem;
+  font: inherit;
+  color: #3d5166;
+}
+
+.app-page-bar button[aria-selected="true"] {
+  background: #fff;
+  border-color: #c5d2e0;
+  color: #17324d;
+  font-weight: 650;
+}
+
+.app-page-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mcu-page {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #f7f9fb;
+}
+
+.mcu-menu {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 28px;
+  padding: 0 0.45rem;
+  background: #f3f6f9;
+  border-bottom: 1px solid #d5dee8;
+  font-size: 0.82rem;
+}
+
+.mcu-menu details {
+  position: relative;
+}
+
+.mcu-menu summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 0.15rem 0.4rem;
+}
+
+.mcu-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.mcu-menu details[open] summary {
+  background: #fff;
+}
+
+.mcu-menu-panel {
+  position: absolute;
+  z-index: 20;
+  top: 100%;
+  left: 0;
+  min-width: 220px;
+  padding: 0.35rem;
+  background: #fff;
+  border: 1px solid #d5dee8;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.mcu-menu-panel button,
+.mcu-menu-panel label {
+  font: inherit;
+  text-align: left;
+}
+
+.mcu-sampling {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: #52667a;
+}
+
+.mcu-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+}
+
+.mcu-side {
+  min-height: 0;
+  overflow: auto;
+  padding: 0.35rem 0.5rem 0.75rem;
+  border-right: 1px solid #d5dee8;
+  background: #fff;
+}
+
+.mcu-side h2 {
+  margin: 0.35rem 0;
+  text-align: center;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.mcu-run {
+  width: 100%;
+  height: 50px;
+  border: 0;
+  color: #fff;
+  font: inherit;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+}
+
+.mcu-run.is-stopped {
+  background: #d4890a;
+}
+
+.mcu-run.is-running {
+  background: #2f9e62;
+}
+
+.mcu-run:disabled {
+  opacity: 0.7;
+}
+
+.mcu-side .stack {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.mcu-side input[type="search"],
+.mcu-side input[type="text"],
+.mcu-side input[type="number"],
+.mcu-side select {
+  font: inherit;
+  width: 100%;
+}
+
+.mcu-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.mcu-table th,
+.mcu-table td {
+  border: 1px solid #e1e8f0;
+  padding: 0.2rem 0.3rem;
+  text-align: left;
+}
+
+.mcu-table th {
+  background: #f4f7fb;
+}
+
+.mcu-missing {
+  color: #c62828;
+}
+
+.mcu-name {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.mcu-swatch {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 2px;
+}
+
+.mcu-plot-tree {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 0.4rem;
+  min-height: 180px;
+}
+
+.mcu-groups {
+  border: 1px solid #e1e8f0;
+  padding: 0.3rem;
+}
+
+.mcu-groups ul,
+.mcu-series {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mcu-plots {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mcu-plots h2 {
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  text-align: center;
+  font-size: 0.95rem;
+  border-bottom: 1px solid #d5dee8;
+}
+
+.mcu-plots .plot-canvas {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mcu-field {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 0.35rem;
+  align-items: center;
+  font-size: 0.82rem;
+}
+
+.mcu-indicators {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82rem;
+}
+
+.mcu-indicators li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.1rem 0;
+}
+
+.mcu-empty {
+  margin: auto;
+  color: #52667a;
+  text-align: center;
+}
+
+.mcu-dialog {
+  border: 1px solid #d5dee8;
+  padding: 0.8rem;
+  width: min(420px, 92vw);
+}
+
+.mcu-dialog::backdrop {
+  background: rgba(23, 50, 77, 0.25);
+}

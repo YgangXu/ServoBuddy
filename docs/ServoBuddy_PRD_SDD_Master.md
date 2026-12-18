@@ -86,6 +86,7 @@
 | V1.13-Frontend-Architecture | 2026-12-17 | 冻结 React + TypeScript + Vite 技术栈及 TanStack Query / Zustand 状态分工；新增 §3.12 前端目录边界、Workspace/Tool/Visualization/Result/Resource/Inspector 六引擎、ChartSpec、渐进迁移和前端验收门禁；保留 Python 后端、REST/SSE、现有 Waveform 与 D01～D05。此修订为设计基线，不代表代码迁移或 Gate 2 已完成 |
 | V1.14-Extensible-Workbench | 2026-12-17 | 产品确认：固定「左数据/中波形/右参数/下结果」五区不足以支撑工具持续扩展。扩展 §7.12.6 与 §3.12：工具库（分类/搜索/收藏）+ Schema 驱动动态参数检查器 + 多图形 Chart Workspace + 与 AnalysisResult 绑定的 Result Inspector + 数据资源树；定义 Overlay/Stack/Focus/Grid/Metrics 五种展示模式；明确 Dataset、DerivedSignal、AnalysisResult、View 四类对象及保存与展示解耦。现有五区实现视为过渡脚手架。此修订为设计基线，不代表工作台重构或 Gate 2 已完成 |
 | V1.15-Import-Wizard | 2026-12-17 | 产品补充（不改写 2026-12-16 冻结的首刀表）：导入向导覆盖说明行、表头行、数据起始行、无表头列名、无时间列时的显式采样率、s/ms/μs/ns、转置、多时间列择一、非均匀识别并标记、缺失值与通道单位；多文件可分别导入，或在表头一致时追加合并。对齐与重采样仍只生成派生 Dataset。MAT v4/v5/v7（不含 v7.3/HDF5）纳入该向导。NPY/NPZ 仍属 A0.1 |
+| V1.16-Viewer-Pages | 2026-12-18 | 顶层页面按 MCUViewer 1.1.0 拆成 Var Viewer 与 Trace Viewer，布局跟源码。分析以及以后的产品页面单独存在，不并进这两页。Trace 页在没有 SWO 数据前只放设置、指标和通道，不造样本。见 §3.12.11 |
 
 ---
 
@@ -869,6 +870,15 @@ SSE 事件只作为状态变化提示，收到事件后按需查询权威资源�
 | 回归 | 现有 Analysis / Monitor Playwright 用例继续通过；迁移前后结果和行为一致 |
 
 本节为前端设计与技术基线，不代表 React 迁移已经实施或 Gate 2 已通过。实现进度和验收证据必须在对应 TASK、CI 与 Gate 记录中维护。
+
+### 3.12.11 顶层页面
+
+MCUViewer 1.1.0 只有两个顶层页面。ServoBuddy 按这两页各做一页，标签和分区用源码里的英文：
+
+- **Var Viewer**：菜单、STOPPED / RUNNING、变量表（Name / Address / Type）、Plots。没有 ELF 时地址显示 NOT FOUND!。仿真通道类型为 f32。Add plot 与 Add group 只改本页的图树，不拆分析页的 Chart Workspace。
+- **Trace Viewer**：同一菜单和启动按钮，加上 Settings、Indicators、Channels 和 Trace Plots。没有 SWO 探针时这些字段保持禁用，不生成假样本。电平触发只属于这一页。
+
+分析是 ServoBuddy 自己的页面，保留导入、资源树、Chart Workspace、属性检查器、工具库和底栏。以后增加的产品页面同样单独存在。默认打开 Var Viewer。File 菜单的 New / Open / Save 在项目配置接入前保持禁用，不把 Open 改成数据集导入。
 
 ---
 

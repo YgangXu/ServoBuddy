@@ -9,6 +9,7 @@ import {tmpdir} from "node:os";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import test from "node:test";
+import {openAnalysisPage} from "./pages.mjs";
 import {chromium} from "playwright";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -40,7 +41,7 @@ test("workbench shows live simulator channels and can pause the display", {timeo
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(origin + "/workbench/");
-    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await openAnalysisPage(page);
     const stops = [];
     const recordings = [];
     page.on("request", request => {
@@ -198,7 +199,7 @@ test("workbench shows live simulator channels and can pause the display", {timeo
     await page.locator("[data-recording='idle']").waitFor();
     await page.locator("[data-acquisition='streaming']").waitFor();
     await page.reload();
-    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await openAnalysisPage(page);
     await page.getByText("实时连接").waitFor();
     await page.locator("[data-acquisition='streaming']").waitFor();
     await page.getByText(/样本 \d+–\d+/).waitFor();

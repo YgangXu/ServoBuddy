@@ -1,0 +1,68 @@
+/**
+ * MCUViewer 1.1.0 contributes two pages. Analysis stays its own page.
+ */
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {mkdtemp, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {resolve} from "node:path";
+import {fileURLToPath} from "node:url";
+import test from "node:test";
+import {chromium} from "playwright";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+
+test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000}, async () => {
+  const workspace = await mkdtemp(resolve(tmpdir(), "servobuddy-pages-"));
+  const server = spawn(process.env.SERVOBUDDY_TEST_PYTHON || "python",
+    ["-m", "servobuddy.web_server", "--port", "0", "--workspace", workspace], {
+      cwd: root, env: {...process.env, PYTHONPATH: resolve(root, "src")},
+    });
+  let browser;
+  let diagnostics = "";
+  server.stderr.on("data", chunk => { diagnostics += chunk.toString(); });
+  try {
+    const origin = await new Promise((resolveOrigin, reject) => {
+      let output = "";
+      const startup = setTimeout(() => reject(new Error(`Server startup timed out: ${diagnostics}`)), 10000);
+      server.on("error", error => { clearTimeout(startup); reject(error); });
+      server.on("exit", code => { clearTimeout(startup); reject(new Error(`Server exited ${code}: ${diagnostics}`)); });
+      server.stdout.on("data", chunk => {
+        output += chunk;
+        const match = output.match(/http:\/\/127\.0\.0\.1:\d+/);
+        if (match) { clearTimeout(startup); resolveOrigin(match[0]); }
+      });
+    });
+    browser = await chromium.launch(process.env.SERVOBUDDY_TEST_BROWSER
+      ? {executablePath: process.env.SERVOBUDDY_TEST_BROWSER} : {});
+    const page = await browser.newPage({viewport: {width: 1440, height: 900}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(`${origin}/workbench/`);
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    const pages = page.getByRole("navigation", {name: "页面"});
+    await pages.getByRole("tab", {name: "Var Viewer", selected: true}).waitFor();
+    await page.getByRole("button", {name: "STOPPED"}).waitFor();
+    await page.getByRole("columnheader", {name: "Name"}).waitFor();
+    await page.getByRole("columnheader", {name: "Address"}).waitFor();
+    await page.getByRole("columnheader", {name: "Type"}).waitFor();
+    await page.getByRole("button", {name: "Add plot"}).waitFor();
+    assert.equal(await page.getByLabel("分析工具库").count(), 0);
+
+    await pages.getByRole("tab", {name: "Trace Viewer"}).click();
+    await page.getByLabel("core frequency").waitFor();
+    await page.getByLabel("trace prescaler").waitFor();
+    await page.getByText("frames total:", {exact: true}).waitFor();
+    await page.getByRole("region", {name: "Trace Plots"}).waitFor();
+    assert.equal(await page.getByLabel("分析工具库").count(), 0);
+
+    await pages.getByRole("tab", {name: "分析", exact: true}).click();
+    await page.getByLabel("分析工具库").waitFor();
+    assert.equal(await page.getByRole("button", {name: "STOPPED"}).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    server.kill();
+    await rm(workspace, {recursive: true, force: true});
+  }
+});
