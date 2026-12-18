@@ -213,6 +213,42 @@ class LocalHTTPMonitorTests(unittest.TestCase):
         self.assertEqual(restarted["stream"], "streaming")
         self.json(f"/api/v1/streams/{restarted['stream_id']}/stop", "POST")
 
+    def test_display_choice_does_not_narrow_the_recorded_batch(self):
+        self.login()
+        status = self.json("/api/v1/monitor/status")
+        source = f"/api/v1/datasources/{status['source_id']}"
+        datasets = f"/api/v1/projects/{status['project_id']}/datasets"
+        variables = self.json(source + "/variables")
+        self.assertEqual(
+            [(item["name"], item["unit"], item["source"]) for item in variables],
+            [("speed", "rad/s", "Simulator"), ("current", "A", "Simulator")],
+        )
+        self.assertNotIn("elf", json.dumps(variables).lower())
+        rejected = self.json(datasets, "POST", {"channel_ids": ["speed"]}, expected=422)
+        self.assertEqual(rejected["error"]["message"], "请先开始数据流")
+        self.json(source + "/connect", "POST")
+        started = self.json(source + "/streams", "POST")
+        for requested in (["speed"], ["current"]):
+            recorded = self.json(datasets, "POST", {"channel_ids": requested})
+            dataset_id = recorded["dataset_id"]
+            self.assertEqual(recorded["recording"], "recording")
+            self.assertEqual(recorded["stream"], "streaming")
+            frame = self.wait_for(lambda: self.json("/api/v1/monitor/frame"), bool)
+            self.wait_for(
+                lambda: self.json("/api/v1/monitor/frame"),
+                lambda result: result and result["last_sample_index"] > frame["last_sample_index"],
+            )
+            finished = self.json(f"/api/v1/datasets/{dataset_id}/stop", "POST")
+            self.assertEqual(finished["recording"], "idle")
+            self.assertEqual(finished["stream"], "streaming")
+            meta = self.json(f"/api/v1/datasets/{dataset_id}")
+            self.assertEqual([channel["name"] for channel in meta["channels"]], ["speed", "current"])
+            self.assertEqual(
+                [channel["channel_id"] for channel in meta["channels"]],
+                [item["id"] for item in variables],
+            )
+        self.json(f"/api/v1/streams/{started['stream_id']}/stop", "POST")
+
     def test_sb_m0_sec_001_and_002_local_session_and_origin(self):
         self.json("/api/v1/monitor/status", expected=401)
         bootstrap = self.login()

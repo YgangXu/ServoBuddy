@@ -56,6 +56,10 @@ test("browser import stores samples that charts can read", async () => {
 });
 
 test("published preview keeps a bounded simulator window", async () => {
+  await assert.rejects(
+    () => browserApi("/api/v1/projects/browser/datasets", {method: "POST", body: {channel_ids: ["speed"]}}),
+    /请先开始数据流/,
+  );
   const status = await browserApi("/api/v1/monitor/status");
   const source = `/api/v1/datasources/${status.source_id}`;
   await browserApi(`${source}/connect`, {method: "POST", body: {}});
@@ -71,6 +75,16 @@ test("published preview keeps a bounded simulator window", async () => {
   const envelopes = await browserApi(`/api/v1/monitor/buffers/${frame.values_ref}`);
   assert.equal(envelopes.length, 2);
   assert.equal(envelopes[0].points[0].min, 0);
+  const recorded = await browserApi("/api/v1/projects/browser/datasets", {
+    method: "POST",
+    body: {channel_ids: ["speed"]},
+  });
+  assert.equal(recorded.recording, "recording");
+  assert.equal(recorded.stream, "streaming");
+  assert.equal(frame.channel_ids.length, 2);
+  const released = await browserApi(`/api/v1/datasets/${recorded.dataset_id}/stop`, {method: "POST", body: {}});
+  assert.equal(released.recording, "idle");
+  assert.equal(released.stream, "streaming");
   const stopped = await browserApi(`/api/v1/streams/${frame.stream_id}/stop`, {method: "POST", body: {}});
   assert.equal(stopped.stream, "stopped");
   assert.equal(stopped.recording, "idle");

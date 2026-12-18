@@ -14,6 +14,8 @@ const PERIOD_NS = 1_000_000;
 
 let connected = false;
 let streaming = false;
+let recording = false;
+let datasetId: string | null = null;
 let streamId = "";
 let startedAt = 0;
 let origin = 0;
@@ -39,8 +41,8 @@ function status() {
     stream_id: streaming ? streamId : null,
     stream: streaming ? "streaming" : "stopped",
     rate_hz: 1000,
-    recording: "idle",
-    dataset_id: null,
+    recording: recording ? "recording" : "idle",
+    dataset_id: recording ? datasetId : null,
     error: null,
     display: {
       evicted_samples: Math.max(0, count - WINDOW),
@@ -138,7 +140,23 @@ export function browserMonitor(
     if (streaming && stop[1] === streamId) {
       origin = produced();
       streaming = false;
+      recording = false;
+      datasetId = null;
     }
+    return {handled: true, value: status()};
+  }
+  if (method === "POST" && pathname === "/api/v1/projects/browser/datasets") {
+    if (!streaming) throw new Error("请先开始数据流");
+    if (recording) throw new Error("Recording state conflict");
+    recording = true;
+    datasetId = `browser-${Date.now().toString(36)}`;
+    return {handled: true, value: status()};
+  }
+  const finish = pathname.match(/^\/api\/v1\/datasets\/([^/]+)\/stop$/);
+  if (method === "POST" && finish) {
+    if (!recording || finish[1] !== datasetId) throw new Error("Recording unavailable");
+    recording = false;
+    datasetId = null;
     return {handled: true, value: status()};
   }
   return {handled: false};

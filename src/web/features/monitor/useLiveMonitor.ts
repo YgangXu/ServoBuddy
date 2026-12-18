@@ -5,6 +5,7 @@
  */
 
 import {useEffect, useRef, useState} from "react";
+import {applyFocusHighlight, selectChannel} from "@/core/workspace/channelLink";
 import {COLORS, type DisplayFrame, type WaveformSeries} from "@/services/api/samples";
 import {
   fetchBuffer,
@@ -22,6 +23,7 @@ export interface LiveMonitor {
   status: MonitorStatus | null;
   variables: MonitorVariable[];
   visibleIds: string[];
+  selectedIds: string[];
   frame: DisplayFrame | null;
   series: WaveformSeries[];
   paused: boolean;
@@ -30,6 +32,9 @@ export interface LiveMonitor {
   notice: string;
   busy: boolean;
   toggleVisible: (id: string) => void;
+  selectChannel: (id: string, multi: boolean) => void;
+  startRecording: () => void;
+  stopRecording: () => void;
   togglePaused: () => void;
   startAcquisition: () => void;
   stopAcquisition: () => void;
@@ -41,6 +46,7 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
   const [status, setStatus] = useState<MonitorStatus | null>(null);
   const [variables, setVariables] = useState<MonitorVariable[]>([]);
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [frame, setFrame] = useState<DisplayFrame | null>(null);
   const [series, setSeries] = useState<WaveformSeries[]>([]);
   const [paused, setPaused] = useState(false);
@@ -52,13 +58,15 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
   const subscribedRef = useRef(false);
   const choiceRef = useRef<"auto" | "on" | "off">("auto");
   const visibleRef = useRef<string[]>([]);
+  const selectedRef = useRef<string[]>([]);
   const variablesRef = useRef<MonitorVariable[]>([]);
   const heldRef = useRef<{frame: LiveFrame; envelopes: EnvelopeChannel[]} | null>(null);
   pausedRef.current = paused;
   visibleRef.current = visibleIds;
+  selectedRef.current = selectedIds;
   variablesRef.current = variables;
 
-  const paint = (meta: LiveFrame, envelopes: EnvelopeChannel[], shown: string[]) => {
+  const paint = (meta: LiveFrame, envelopes: EnvelopeChannel[], shown: string[], focusId?: string) => {
     const allowed = new Set(shown);
     const next = envelopes.filter(item => allowed.has(item.channel_id)).map(item => {
       const index = variablesRef.current.findIndex(variable => variable.id === item.channel_id);
@@ -71,6 +79,7 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
         points: item.points,
       };
     });
+    const drawn = applyFocusHighlight(next, focusId);
     setFrame({
       first_sample_index: meta.first_sample_index,
       last_sample_index: meta.last_sample_index,
@@ -78,7 +87,7 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
       time_end_ns: meta.time_end_ns,
       decimation: meta.decimation,
     });
-    setSeries(next);
+    setSeries(drawn);
   };
 
   useEffect(() => {
@@ -113,7 +122,7 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
           const envelopes = await fetchBuffer(meta.values_ref);
           if (stopped || choiceRef.current !== "on" || pausedRef.current) return;
           heldRef.current = {frame: meta, envelopes};
-          paint(meta, envelopes, visibleRef.current);
+          paint(meta, envelopes, visibleRef.current, selectedRef.current[0]);
         }
       } catch (error) {
         if (!stopped) {
@@ -144,6 +153,7 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
     status,
     variables,
     visibleIds,
+    selectedIds,
     frame,
     series,
     paused,
@@ -158,8 +168,30 @@ export function useLiveMonitor(active: boolean): LiveMonitor {
       visibleRef.current = next;
       setVisibleIds(next);
       const held = heldRef.current;
-      if (held) paint(held.frame, held.envelopes, next);
+      if (held) paint(held.frame, held.envelopes, next, selectedRef.current[0]);
     },
+    selectChannel: (id, multi) => {
+      const next = selectChannel({
+        visibleIds: visibleRef.current,
+        selectedIds: selectedRef.current,
+      }, id, multi);
+      selectedRef.current = next.selectedIds;
+      setSelectedIds(next.selectedIds);
+      const held = heldRef.current;
+      if (held) paint(held.frame, held.envelopes, visibleRef.current, next.focusedId);
+    },
+    startRecording: () => run(async () => {
+      const current = status || await fetchStatus();
+      if (current.stream !== "streaming") throw new Error("请先开始数据流");
+      const next = await postStatus(`/api/v1/projects/${current.project_id}/datasets`);
+      setStatus(next);
+    }),
+    stopRecording: () => run(async () => {
+      const current = status || await fetchStatus();
+      if (!current.dataset_id || current.recording !== "recording") return;
+      const next = await postStatus(`/api/v1/datasets/${current.dataset_id}/stop`);
+      setStatus(next);
+    }),
     togglePaused: () => {
       if (!subscribedRef.current) return;
       pausedRef.current = !pausedRef.current;

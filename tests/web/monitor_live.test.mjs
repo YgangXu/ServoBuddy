@@ -42,14 +42,35 @@ test("workbench shows live simulator channels and can pause the display", {timeo
     await page.goto(origin + "/workbench/");
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     const stops = [];
+    const recordings = [];
     page.on("request", request => {
       if (request.method() === "POST" && /\/streams\/[^/]+\/stop$/.test(request.url())) stops.push(request.url());
+      if (request.method() === "POST" && /\/projects\/[^/]+\/datasets$/.test(request.url())) {
+        recordings.push(request.postData() || "");
+      }
     });
+    assert.equal(await page.getByRole("button", {name: "开始录制"}).isDisabled(), true);
     await page.getByRole("button", {name: "开始采集"}).click();
     await page.getByText("实时连接").waitFor();
     await page.getByText(/样本 \d+/).waitFor();
     await page.getByRole("button", {name: /定位通道 speed/}).waitFor();
     await page.getByRole("button", {name: /定位通道 current/}).waitFor();
+    const directory = page.locator(".variable-directory");
+    const directoryText = await directory.innerText();
+    assert.match(directoryText, /speed/);
+    assert.match(directoryText, /rad\/s · Simulator/);
+    assert.match(directoryText, /current/);
+    assert.match(directoryText, /A · Simulator/);
+    assert.doesNotMatch(directoryText, /ELF|DWARF|0x/);
+    const speedName = directory.getByRole("button", {name: "speed", exact: true});
+    const speedBox = page.getByRole("checkbox", {name: "显示 speed"});
+    assert.equal(await speedBox.isChecked(), true);
+    await speedName.click();
+    assert.equal(await speedName.getAttribute("aria-pressed"), "true");
+    assert.equal(await speedBox.isChecked(), true);
+    await speedName.click();
+    assert.equal(await speedName.getAttribute("aria-pressed"), "false");
+    assert.equal(await speedBox.isChecked(), true);
     await page.getByRole("button", {name: "暂停显示"}).click();
     await page.locator("[data-display='paused']").waitFor();
     const frozen = await page.locator("[data-last-sample]").getAttribute("data-last-sample");
@@ -77,6 +98,15 @@ test("workbench shows live simulator channels and can pause the display", {timeo
     await page.getByRole("checkbox", {name: "显示 current"}).uncheck();
     await page.getByRole("button", {name: /定位通道 current/}).waitFor({state: "detached"});
     await page.getByRole("button", {name: /定位通道 speed/}).waitFor();
+    assert.equal(await page.getByRole("checkbox", {name: "显示 speed"}).isChecked(), true);
+    await page.getByRole("button", {name: "开始录制"}).click();
+    await page.locator("[data-recording='recording']").waitFor();
+    assert.equal(await page.getByRole("checkbox", {name: "显示 current"}).isChecked(), false);
+    assert.equal(recordings.length, 1);
+    assert.equal(JSON.parse(recordings[0]).channel_ids, undefined);
+    await page.getByRole("button", {name: "停止录制"}).click();
+    await page.locator("[data-recording='idle']").waitFor();
+    await page.locator("[data-acquisition='streaming']").waitFor();
     await page.reload();
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     await page.getByText("实时连接").waitFor();

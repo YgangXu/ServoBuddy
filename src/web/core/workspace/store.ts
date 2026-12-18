@@ -463,21 +463,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       })),
       setSelectedDatasetId: selectedDatasetId => set({selectedDatasetId,history:{past:[],future:[]}}),
       setSelectedChannelIds: selectedChannelIds => set(state => {
-        const visibleChannelIds = Array.from(new Set([
-          ...state.visibleChannelIds,
-          ...selectedChannelIds,
-        ]));
         const current = state.canvasViews[state.activeChartTabId] || emptyCanvasView();
         return withHistory(state, {
           selectedChannelIds,
-          // Selecting for analysis also ensures the channel is on the observe chart.
-          visibleChannelIds,
           canvasViews: {
             ...state.canvasViews,
             [state.activeChartTabId]: {
               ...current,
               selectedChannelIds,
-              visibleChannelIds,
             },
           },
         });

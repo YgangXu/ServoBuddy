@@ -800,8 +800,12 @@ export function AnalysisWorkbench() {
         rangeBounds={rangeBounds}
         onSelectFullRange={inspection ? () => applyFullRange(inspection, toolId) : undefined}
         onViewActions={actions => { viewActionsRef.current = actions; }}
-        focusedChannelId={selectedChannelIds[0]}
+        focusedChannelId={monitor ? liveMonitor.selectedIds[0] : selectedChannelIds[0]}
         onSeriesSelect={channelId => {
+          if (monitor) {
+            liveMonitor.selectChannel(channelId, false);
+            return;
+          }
           if (!inspection) return;
           void activateChannel(inspection.dataset_id, channelId, false);
         }}

@@ -17,7 +17,11 @@ export function focusedChannelId(state: Pick<ChannelLinkState, "selectedIds" | "
   return state.focusedId || state.selectedIds[0];
 }
 
-/** Click channel name: replace or multi-toggle analysis selection; ensure visible. */
+/**
+ * Click a channel name: analysis selection only.
+ * A second plain click clears it. Ctrl/⌘ toggles one id in the set.
+ * The observe-chart checkbox is a different state and stays as it was.
+ */
 export function selectChannel(
   state: ChannelLinkState,
   channelId: string,
@@ -28,14 +32,13 @@ export function selectChannel(
     selectedIds = state.selectedIds.includes(channelId)
       ? state.selectedIds.filter(id => id !== channelId)
       : [...state.selectedIds, channelId];
+  } else if (state.selectedIds.length === 1 && state.selectedIds[0] === channelId) {
+    selectedIds = [];
   } else {
     selectedIds = [channelId];
   }
-  const visibleIds = selectedIds.length
-    ? Array.from(new Set([...state.visibleIds, ...selectedIds]))
-    : state.visibleIds;
   return {
-    visibleIds,
+    visibleIds: state.visibleIds,
     selectedIds,
     focusedId: selectedIds[0],
   };
