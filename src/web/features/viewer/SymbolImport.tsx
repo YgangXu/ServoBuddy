@@ -25,6 +25,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
   const worker=useRef<Worker | null>(null);
   const sequence=useRef(0);
   const gdbNote=useRef("");
+  const pending=useRef<"import" | "update" | null>(null);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [open,setOpen]=useState(false);
@@ -46,10 +47,17 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     chosen.current = input;
     handle.current = picked ?? null;
     stamp.current = input.lastModified;
-    commit({elfName: input.name, elfPath: input.name});
+    const same = project.elfName === input.name || project.elfPath.endsWith(input.name);
+    commit({elfName: input.name, elfPath: same && project.elfPath ? project.elfPath : input.name});
     try { await saveElf(input.name, await input.arrayBuffer(), picked); }
     catch { setStatus("无法记住 *.elf，重新打开工程后需要再选一次"); }
-    if (open) void refreshList();
+    const next = pending.current;
+    pending.current = null;
+    if (next === "update") void updateAddresses();
+    else if (next === "import" || open) {
+      setOpen(true);
+      void refreshList();
+    }
   }
   useEffect(() => {
     if (chosen.current || !project.elfName) return;
@@ -103,7 +111,12 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     if (result) setObjects(result.objects);
   }
   async function updateAddresses() {
-    if (!chosen.current) { setStatus("请先选择 *.elf"); return; }
+    if (!chosen.current) {
+      pending.current = "update";
+      setStatus("请选择工程里的 *.elf");
+      void chooseFile();
+      return;
+    }
     const names = [...new Set([
       ...project.symbols.map(item => item.name),
       ...Object.values(project.variables).flatMap(item => item.trackedName ? [item.trackedName] : []),
@@ -146,7 +159,16 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
   const mark = busy ? " " + "|/-\\"[spin & 3] : "";
   const elfReady = Boolean(project.elfName);
   return <>
-    <button disabled={busy || !elfReady} onClick={() => { setOpen(true); void refreshList(); }}>Import variables from *.elf</button>
+    <button disabled={busy || !elfReady} onClick={() => {
+      if (!chosen.current) {
+        pending.current = "import";
+        setStatus("请选择工程里的 *.elf");
+        void chooseFile();
+        return;
+      }
+      setOpen(true);
+      void refreshList();
+    }}>Import variables from *.elf</button>
     <button disabled={busy || !elfReady} onClick={() => { void updateAddresses(); }}>
       {stale && !refreshOnElf ? "Click to reload *.elf changes!" : "Update variable addresses" + mark}
     </button>
