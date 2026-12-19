@@ -70,7 +70,7 @@ export function PlotNavigator({plotDrag,tree, setTree, dropSeries, edit, childre
             <button
               type="button"
               aria-pressed={tree.activeGroup === group.name}
-              title="拖入图形以共享"
+              title="Drop a plot to share it"
               onDragOver={event=>{
                 const name=treeDrag.current ?? plotDrag.current;
                 if (!name || group.plots.some(p=>p.name===name)) return;

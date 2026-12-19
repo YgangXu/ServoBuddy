@@ -54,7 +54,7 @@ export function XYPlot({name,options,x,ys}: {name:string; options:Options; x:Row
   return <div className="value-xy">
     <div>X · {x.name}　{ys.map(t=><span key={t.channelId} style={{color:t.color}}> Y · {t.name} </span>)}
       <button onClick={()=>setView(home)}>复位 ×{numberText(view.zoom)}</button></div>
-    {!valid && <span>暂无同步有效样本</span>}
+    {!valid && <span>No paired samples</span>}
     <svg ref={svg} role="img" aria-label={name} viewBox="0 0 600 240" preserveAspectRatio="none"
       style={{touchAction:"none",cursor:"grab"}} onDoubleClick={()=>setView(home)}
       onPointerDown={e=>{

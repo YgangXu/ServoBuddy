@@ -109,6 +109,7 @@
 | V1.36-Viewer-Cfg-Elf | 2026-12-19 | 打开 *.cfg 后，Import 和 Update 在浏览器还没有这份 *.elf 时先请用户选择该文件，再列出或更新符号。见 §3.12.11 |
 | V1.37-Viewer-Colors | 2026-12-19 | 图序列列表和 Statistics 里改颜色会改该变量的颜色，曲线跟着变。RUNNING 时未采样的序列禁用。Trace 通道按 MCUViewer 1.1.0 着色，打开 cfg 后颜色表反向。见 §3.12.11 |
 | V1.38-Trace-Layout | 2026-12-19 | Trace Viewer 的菜单不显示 sampling。第一张可见 Trace 图更高，并在上方标出时间。见 §3.12.11 |
+| V1.39-Bar-Labels | 2026-12-19 | Bar 图的数值按 MCUViewer 显示 5 位小数。空图提示使用英文。见 §3.12.11 |
 
 ---
 

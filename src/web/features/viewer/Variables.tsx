@@ -146,8 +146,8 @@ export function Variables({project,sources,remove,symbols,rows,draggedChannel,pa
         <td>{item.type}</td>
       </tr>)}
     </tbody></table></div>
-    {shown.length>50 && <div><button disabled={!start} onClick={()=>setPage(start/50-1)}>上一页</button>
-      {start+1} / {shown.length}<button disabled={start+50>=shown.length} onClick={()=>setPage(start/50+1)}>下一页</button></div>}
+    {shown.length>50 && <div><button disabled={!start} onClick={()=>setPage(start/50-1)}>Previous</button>
+      {start+1} / {shown.length}<button disabled={start+50>=shown.length} onClick={()=>setPage(start/50+1)}>Next</button></div>}
     </fieldset>
   </section>;
 }

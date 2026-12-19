@@ -616,7 +616,7 @@ ul.mcu-groups {
 .bar-chart {display:flex; align-items:stretch; padding:10px 6px 2px}
 .bar-chart .bar-scale {display:flex; flex-direction:column; justify-content:space-between;
   position:sticky; left:0; z-index:1; background:white; text-align:right; padding-right:6px; margin-bottom:24px}
-.bar-chart .value-bar {display:flex; flex:1 0 94px; min-width:0; flex-direction:column; text-align:center}
+.bar-chart .value-bar {display:flex; flex:0 0 88px; min-width:0; flex-direction:column; text-align:center}
 .bar-track {flex:1; position:relative; background:linear-gradient(#e3ebf3 1px,transparent 1px) 0 0 / 100% 25%;
   border-bottom:1px solid #dae4ed}
 .bar-track::before {content:""; position:absolute; top:50%; left:0; right:0; border-top:1px solid #728ba6}

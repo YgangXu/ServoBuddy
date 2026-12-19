@@ -274,7 +274,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                 onDragOver={event => { if (draggedChannel.current) event.preventDefault(); }}
                 onDrop={event => dropSeries(tree.selectedPlot, event)}
               >
-                {selected && !statOptions.length ? <li className="mcu-drop-hint">拖入变量添加曲线</li> : null}
+                {selected && !statOptions.length ? <li className="mcu-drop-hint">Drop a variable</li> : null}
                 {statOptions.map(item => {
                   const sampledNow = sampledSources.has(item.sourceId) || sampledSources.has(item.id);
                   return (

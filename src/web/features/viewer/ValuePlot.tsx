@@ -30,7 +30,7 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
       bounds:options.mode === "Table" ? limits(values) : []}];
   });
   if (columns.error) return <p role="alert">{columns.error}</p>;
-  if (!rows.length) return <p className="mcu-empty">{series.length ? "请在 Plots 中显示序列" : "拖入变量"}</p>;
+  if (!rows.length) return <p className="mcu-empty">{series.length ? "Show a series in Plots" : "Drop a variable"}</p>;
   if (options.mode === "Table") return <div className="value-scroll"><table aria-label={name}>
     <thead><tr>{["Name", "Address", "Read value", "Write value", "最小值", "最大值"].map(t => <th key={t}>{t}</th>)}</tr></thead>
     <tbody>{rows.map(r => <tr key={r.channelId}><td><i className="mcu-swatch" style={{background:r.color}} aria-hidden="true"/>{r.name}</td>
@@ -62,7 +62,7 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
         return <div key={r.channelId} className="value-bar">
           <div className="bar-track">
             <i style={{bottom:(50+Math.min(0,h))+"%",height:Math.abs(h)+"%",background:r.color}}/>
-            <b data-over={over} style={{top:(50-h/2)+"%"}}>{numberText(r.value)}{over && " 超量程"}</b>
+            <b data-over={over} style={{top:(50-h/2)+"%"}}>{Number.isFinite(r.value) ? r.value.toFixed(5) : "—"}</b>
           </div>
           <span title={r.name}>{r.name}</span>
         </div>;
@@ -70,7 +70,7 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
     </div>;
   }
   const x = options.xId ? rows.find(r => r.channelId === options.xId) : rows[0];
-  if (!x || rows.length < 2) return <p className="mcu-empty">请添加两个通道并指定 X 轴</p>;
+  if (!x || rows.length < 2) return <p className="mcu-empty">Add two variables and choose the X-axis variable</p>;
   return <XYPlot key={JSON.stringify([x.channelId,options.xRange,options.yRange])}
     name={name} options={options} x={x} ys={rows.filter(row=>row!==x)}/>;
 }
