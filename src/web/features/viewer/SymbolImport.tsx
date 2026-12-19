@@ -46,7 +46,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     chosen.current = input;
     handle.current = picked ?? null;
     stamp.current = input.lastModified;
-    commit({elfName: input.name});
+    commit({elfName: input.name, elfPath: input.name});
     try { await saveElf(input.name, await input.arrayBuffer(), picked); }
     catch { setStatus("无法记住 *.elf，重新打开工程后需要再选一次"); }
     if (open) void refreshList();
@@ -111,7 +111,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     const result = await parse(chosen.current, names);
     if (!result) return;
     const changes = planSymbols(project, result.objects, true, result.truncated).filter(item => item.allowed);
-    commit({...applySymbols(project, changes), elfName: chosen.current.name});
+    commit({...applySymbols(project, changes), elfName: chosen.current.name, elfPath: chosen.current.name});
     setStale(false);
     setStatus(gdbNote.current || ("已更新 " + changes.length + " 个地址"));
   }
@@ -163,7 +163,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
         const skipped = selected.filter(item => existing.has(item.name)).map(item => item.name);
         const additions = selected.filter(item => !existing.has(item.name));
         if (project.symbols.length + additions.length > 2000) throw new Error("工程最多保存 2000 个符号");
-        commit({symbols: project.symbols.concat(additions), elfName: chosen.current?.name ?? project.elfName});
+        commit({symbols: project.symbols.concat(additions), elfName: chosen.current?.name ?? project.elfName, elfPath: chosen.current?.name ?? project.elfPath});
         if (skipped.length) setStatus("The following variables were already imported: " + skipped.join(", "));
         else setStatus("已导入 " + additions.length + " 个离线符号");
       }}/>}

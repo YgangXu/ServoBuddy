@@ -141,10 +141,9 @@ export function readMcuConfig(text: string, fileName = "MCUViewer"): Project {
       seriesIds.push(id);
       const visible = flag(field(ini, `plot${index}-series${series}`, "visibility"), true);
       const format = field(ini, `plot${index}-series${series}`, "format").toLowerCase();
-      if (format === "hex" || format === "bin" || format === "dec") {
-        variables[id] = {...variables[id], format};
-      }
-      curves.push({id, hidden: !visible, color: variables[id]?.color ?? "#1d4f91"});
+      const seriesFormat = format === "hex" || format === "bin" || format === "dec" ? format : "dec";
+      if (!variables[id]?.format) variables[id] = {...variables[id], format: seriesFormat};
+      curves.push({id, hidden: !visible, color: variables[id]?.color ?? "#1d4f91", format: seriesFormat});
     }
     const xName = field(ini, "plot" + index, "x_axis_variable");
     const xId = mode === "XY" ? (byName.get(xName) ?? "") : "";
@@ -239,6 +238,8 @@ export function readMcuConfig(text: string, fileName = "MCUViewer"): Project {
   return readProject(JSON.stringify({
     ...project,
     elfName: baseName(field(ini, "elf", "file_path")).slice(0, 512),
+    elfPath: field(ini, "elf", "file_path").slice(0, 512),
+    fileKind: "cfg",
     symbols, variables, order, acquisition, trace,
     tree: {groups, activeGroup: active.name, selectedPlot: selected},
   }));
@@ -246,4 +247,165 @@ export function readMcuConfig(text: string, fileName = "MCUViewer"): Project {
 
 export function readProjectFile(name: string, text: string): Project {
   return looksLikeMcuConfig(name, text) ? readMcuConfig(text, name) : readProject(text);
+}
+
+const TYPE_INDEX = new Map(TYPES.map((name, index) => [name, index]));
+const HIGH_INDEX = new Map(HIGH.map((name, index) => [name, index]));
+const TRACE_INDEX = new Map(TRACE_TYPES.map((name, index) => [name, index]));
+
+function decimal(value: string | undefined, fallback = 0) {
+  if (!value) return fallback;
+  const parsed = value.startsWith("0x") || value.startsWith("0X") ? Number.parseInt(value, 16) : Number(value);
+  return Number.isFinite(parsed) ? Math.trunc(parsed) : fallback;
+}
+
+function packedColor(value: string | undefined) {
+  const hex = (value && /^#[0-9a-f]{6}$/i.test(value) ? value : "#1d4f91").slice(1);
+  const red = Number.parseInt(hex.slice(0, 2), 16);
+  const green = Number.parseInt(hex.slice(2, 4), 16);
+  const blue = Number.parseInt(hex.slice(4, 6), 16);
+  return ((0xff << 24) | (blue << 16) | (green << 8) | red) >>> 0;
+}
+
+function variableName(project: Project, id: string) {
+  const config = project.variables[id];
+  if (config?.removed) return "";
+  if (config?.alias) return config.alias;
+  const symbol = project.symbols.find(item => symbolId(item) === id);
+  return config?.trackedName || symbol?.name || "";
+}
+
+function savedIds(project: Project) {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  const add = (id: string) => {
+    if (seen.has(id) || !variableName(project, id)) return;
+    seen.add(id);
+    ids.push(id);
+  };
+  for (const id of project.order) add(id);
+  for (const symbol of project.symbols) add(symbolId(symbol));
+  for (const id of Object.keys(project.variables)) if (id.startsWith("watch:")) add(id);
+  return ids;
+}
+
+function section(name: string, rows: Array<[string, string | number | boolean]>) {
+  return "[" + name + "]\n" + rows.map(([key, value]) => key + " = " + String(value)).join("\n") + "\n";
+}
+
+/** Write the current project as an MCUViewer 1.1.0 .cfg. */
+export function writeMcuConfig(project: Project): string {
+  const ids = savedIds(project);
+  const names = new Map(ids.map(id => [id, variableName(project, id)]));
+  const blocks = [
+    section("elf", [["file_path", project.elfPath || project.elfName || ""]]),
+    section("settings", [
+      ["version", 0],
+      ["sample_frequency_hz", project.acquisition.sampleHz],
+      ["max_points", project.acquisition.maxPoints],
+      ["max_viewport_points", project.acquisition.maxViewPoints],
+      ["refresh_on_elf_change", project.acquisition.refreshOnElf],
+      ["stop_acq_on_elf_change", project.acquisition.stopOnElf],
+      ["probe_type", project.acquisition.probe === "JLINK" ? 1 : 0],
+      ["target_name", project.acquisition.targetName],
+      ["probe_mode", project.acquisition.probeMode === "HSS" ? 1 : 0],
+      ["probe_speed_kHz", project.acquisition.swdKHz],
+      ["probe_SN", project.acquisition.probeSerial],
+      ["should_log", project.acquisition.logToFile],
+      ["log_directory", project.acquisition.logDirectory],
+      ["gdb_command", project.acquisition.gdbCommand],
+    ]),
+    section("trace_settings", [
+      ["core_frequency", project.trace.coreKHz],
+      ["trace_prescaler", project.trace.prescaler],
+      ["max_points", project.trace.maxPoints],
+      ["max_viewport_points_percent", project.trace.viewportPercent],
+      ["trigger_channel", project.trace.triggerChannel],
+      ["trigger_level", project.trace.triggerLevel],
+      ["timeout", project.trace.timeout],
+      ["probe_type", project.trace.probe === "JLINK" ? 1 : 0],
+      ["target_name", project.trace.targetName],
+      ["probe_speed_kHz", project.trace.swdKHz],
+      ["probe_SN", project.trace.probeSerial],
+      ["should_log", project.trace.logToFile],
+      ["log_directory", project.trace.logDirectory],
+    ]),
+  ];
+  ids.forEach((id, index) => {
+    const config = project.variables[id] ?? {};
+    const symbol = project.symbols.find(item => symbolId(item) === id);
+    const name = names.get(id) ?? "";
+    const tracked = config.trackedName || symbol?.name || name;
+    const type = config.baseType === "f32" ? "float" : (config.baseType || symbol?.type || "unknown");
+    const high = config.highLevel ?? "-";
+    const rows: Array<[string, string | number | boolean]> = [
+      ["name", name],
+      ["tracked_name", tracked],
+      ["address", decimal(config.address || symbol?.address, 0x20000000)],
+      ["type", TYPE_INDEX.get(type as typeof TYPES[number]) ?? 0],
+      ["color", packedColor(config.color)],
+      ["should_update_from_elf", config.updateFromElf !== false],
+      ["shift", config.shift ?? 0],
+      ["mask", decimal(config.mask, 0xffffffff)],
+      ["high_level_type", HIGH_INDEX.get(high) ?? 0],
+    ];
+    if (high !== "-") {
+      rows.push(["frac", config.fractionalBits ?? 15]);
+      const baseId = [...names.entries()].find(([, value]) => value === config.base)?.[0];
+      if (baseId) rows.push(["base", "1"], ["base_variable", config.base ?? ""]);
+      else rows.push(["base", config.base && Number.isFinite(Number(config.base)) ? config.base : "1"], ["base_variable", ""]);
+    }
+    blocks.push(section("var" + index, rows));
+  });
+  const plots: Array<{name: string; plot: Project["tree"]["groups"][number]["plots"][number]}> = [];
+  const seenPlots = new Set<string>();
+  for (const group of project.tree.groups) {
+    for (const plot of group.plots) {
+      if (seenPlots.has(plot.name)) continue;
+      seenPlots.add(plot.name);
+      plots.push({name: plot.name, plot});
+    }
+  }
+  plots.forEach((item, index) => {
+    const options = item.plot.options ?? defaults;
+    const mode = MODES.indexOf(options.mode);
+    const rows: Array<[string, string | number | boolean]> = [
+      ["name", item.name],
+      ["type", mode < 0 ? 0 : mode],
+    ];
+    if (options.mode === "XY") rows.push(["x_axis_variable", names.get(options.xId) ?? ""]);
+    blocks.push(section("plot" + index, rows));
+    const styles = new Map((options.curves ?? []).map(curve => [curve.id, curve]));
+    (item.plot.seriesIds ?? []).forEach((id, series) => {
+      const name = names.get(id);
+      if (!name) return;
+      const style = styles.get(id);
+      const format = style?.format ?? project.variables[id]?.format ?? "dec";
+      blocks.push(section(`plot${index}-series${series}`, [
+        ["name", name],
+        ["visibility", style?.hidden ? false : true],
+        ["format", format.toUpperCase()],
+      ]));
+    });
+  });
+  project.tree.groups.forEach((group, groupIndex) => {
+    blocks.push(section("group" + groupIndex, [["name", group.name]]));
+    group.plots.forEach((plot, plotIndex) => {
+      blocks.push(section(`group${groupIndex}-plot${plotIndex}`, [
+        ["name", plot.name],
+        ["visibility", plot.visible],
+      ]));
+    });
+  });
+  project.trace.channels.forEach((channel, index) => {
+    const rows: Array<[string, string | number | boolean]> = [
+      ["name", "CH" + index],
+      ["alias", channel.alias],
+      ["visibility", channel.visible],
+      ["domain", channel.domain === "analog" ? 0 : 1],
+    ];
+    if (channel.domain === "analog") rows.push(["type", TRACE_INDEX.get(channel.type) ?? 4]);
+    blocks.push(section("trace_plot" + index, rows));
+  });
+  return blocks.join("\n");
 }

@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from "react";
-import {readProjectFile} from "./mcuConfig";
+import {readProjectFile, writeMcuConfig} from "./mcuConfig";
 import {defaultTrace, newProject, readProject, type Project} from "./project";
 
 const draft = "servobuddy.viewer.v1";
@@ -74,22 +74,31 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
     replace(p);
   }
   function dirty() {
-    return Boolean(project.elfName || project.symbols.length || Object.keys(project.variables).length
+    return Boolean(project.elfName || project.elfPath || project.symbols.length || Object.keys(project.variables).length
       || JSON.stringify(project.trace) !== JSON.stringify(defaultTrace())
       || project.tree.groups.some(group => group.name !== "new group0" || group.plots.some(plot => plot.name !== "new plot0")));
   }
   function save(as:boolean) {
-    const name = as ? window.prompt("Save As..", project.name)?.trim() : project.name;
+    const suggested = project.fileKind === "cfg" ? project.name + ".cfg" : project.name;
+    const typed = as ? window.prompt("Save As..", suggested)?.trim() : suggested;
+    if (!typed) return false;
+    const cfg = /\.cfg$/i.test(typed) || (!as && project.fileKind === "cfg");
+    const name = typed.replace(/\.(cfg|servo\.json|json)$/i, "");
     if (!name) return false;
     try {
-      const next = readProject(JSON.stringify({...project,name}));
-      const blob = new Blob([JSON.stringify(next,null,2)], {type:"application/json"});
+      const next = readProject(JSON.stringify({...project, name, fileKind: cfg ? "cfg" : "json"}));
+      const blob = cfg
+        ? new Blob([writeMcuConfig(next)], {type:"text/plain"})
+        : new Blob([JSON.stringify(next,null,2)], {type:"application/json"});
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = name.replace(/[^\p{L}\d._ -]/gu,"_")+".servo.json";
+      link.download = name.replace(/[^\p{L}\d._ -]/gu,"_") + (cfg ? ".cfg" : ".servo.json");
       link.click();
       setTimeout(()=>URL.revokeObjectURL(link.href),1000);
       if (as) rename(name);
+      if ((cfg ? "cfg" : "json") !== project.fileKind) {
+        replace({...project, name: as ? name : project.name, fileKind: cfg ? "cfg" : "json"});
+      }
       saved.current = true;
       setStatus("Saving successful!");
       if (menu.current) menu.current.open=false;

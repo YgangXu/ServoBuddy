@@ -9,7 +9,7 @@ import {duplicatePlot,updatePlot} from "./plotTree";
 import {ValuePlot} from "./ValuePlot";
 import {SampleReadout} from "./SampleReadout";
 import {CurveLegend} from "./CurveLegend";
-import {defaults, numberText} from "./plotData";
+import {changeCurve, defaults, numberText} from "./plotData";
 import {plotInGroup, seriesForPlot, canvasPlots, reorderPlots, resizePlots, type PlotTree} from "./plotTree";
 import {indexSeconds, type Measurement} from "./useMeasurement";
 
@@ -137,8 +137,7 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
               <ValuePlot catalog={catalog} formats={formats} name={plot.name} options={plot.options} columns={columns}
                 series={seriesForPlot(plot, monitor.series, monitor.visibleIds)}
                 setFormat={(id, format) => {
-                  const variables = {...formats, [id]: {...formats[id], format}};
-                  patch({variables} as Partial<Project>);
+                  patch({tree:updatePlot(tree, plot.name, {options: changeCurve(plot.options ?? defaults, id, {format})})});
                 }} />
             ) : plot ? (
               <CurveLegend series={plotSeries(plot)} options={plot.options ?? defaults}

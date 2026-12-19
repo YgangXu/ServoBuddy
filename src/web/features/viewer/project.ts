@@ -28,7 +28,8 @@ export interface TraceSettings {
 export interface Project {
   version:1; name:string; tree:PlotTree; layout:string; linked:boolean; refreshMs:number;
   trigger:{channel:string; edge:"rising"|"falling"; level:string; post:number};
-  variables:Record<string,VariableConfig>; order:string[]; symbols:SymbolInfo[]; elfName:string;
+  variables:Record<string,VariableConfig>; order:string[]; symbols:SymbolInfo[]; elfName:string; elfPath:string;
+  fileKind:"json" | "cfg";
   acquisition: Acquisition; trace: TraceSettings;
 }
 const TRACE_TYPES = ["uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "float"];
@@ -90,7 +91,7 @@ export function clampAcquisition(value: Acquisition): Acquisition {
 }
 export function newProject(name = "Servo_Demo"): Project {
   return {version:1,name,tree:initialPlotTree(),layout:"stack",linked:false,refreshMs:100,
-    trigger:{channel:"",edge:"rising",level:"0",post:256},variables:{},order:[],symbols:[],elfName:"",
+    trigger:{channel:"",edge:"rising",level:"0",post:256},variables:{},order:[],symbols:[],elfName:"",elfPath:"",fileKind:"json",
     acquisition:defaultAcquisition(), trace:defaultTrace()};
 }
 
@@ -161,6 +162,8 @@ export function readProject(text:string): Project {
     (s.type===undefined || ["unknown","uint8_t","int8_t","uint16_t","int16_t","uint32_t","int32_t","float"].includes(s.type)) &&
     flag(s.found)));
   requireValid(p.elfName === undefined || str(p.elfName));
+  requireValid(p.elfPath === undefined || str(p.elfPath));
+  requireValid(p.fileKind === undefined || p.fileKind === "json" || p.fileKind === "cfg");
   const {groups,activeGroup,selectedPlot} = p.tree;
   requireValid(Array.isArray(groups) && groups.length <= 100 && ids(groups.map(g=>g.name)));
   const names = new Set<string>();
@@ -203,7 +206,8 @@ export function readProject(text:string): Project {
         const curves = o.curves;
         requireValid(Array.isArray(curves) && curves.length <= 5000 &&
           curves.every(c => c && str(c.id) && flag(c.hidden) && color(c.color) && flag(c.dash) &&
-            (c.width === undefined || (Number.isFinite(c.width) && c.width >= .5 && c.width <= 8))) &&
+            (c.width === undefined || (Number.isFinite(c.width) && c.width >= .5 && c.width <= 8)) &&
+            (c.format === undefined || ["bin","hex","dec"].includes(c.format))) &&
           ids(curves.map(c => c.id)));
       }
       if (o!==undefined) requireValid(o && ["Curve","Bar","Table","XY"].includes(o.mode) && str(o.xId) &&
@@ -215,6 +219,7 @@ export function readProject(text:string): Project {
   const active = groups.find(g=>g.name===activeGroup);
   requireValid(active && str(selectedPlot) && (!selectedPlot || names.has(selectedPlot)));
   return {version:1,name:p.name,tree:selectGroup(p.tree, activeGroup),layout:p.layout,linked:p.linked,refreshMs:p.refreshMs,
-    trigger:t,variables:p.variables,order:p.order,symbols:p.symbols,elfName:p.elfName ?? "",
+    trigger:t,variables:p.variables,order:p.order,symbols:p.symbols,elfName:p.elfName ?? "",elfPath:p.elfPath ?? p.elfName ?? "",
+    fileKind:p.fileKind === "cfg" ? "cfg" : "json",
     acquisition:{...defaultAcquisition(), ...acquisition}, trace:clampTrace({...defaultTrace(), ...trace, channels: trace.channels})};
 }

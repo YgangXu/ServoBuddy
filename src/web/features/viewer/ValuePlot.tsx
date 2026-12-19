@@ -15,7 +15,8 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
   const [menu, setMenu] = useState<{id: string; x: number; y: number} | null>(null);
   const format = (id:string | undefined, n:number) => {
     const row = catalog.get(id ?? "");
-    return formatValue(n, {...(formats[id ?? ""] ?? {}), baseType: formats[id ?? ""]?.baseType || row?.type}, row?.type);
+    const seriesFormat = options.curves?.find(item => item.id === id)?.format;
+    return formatValue(n, {...(formats[id ?? ""] ?? {}), format: seriesFormat ?? formats[id ?? ""]?.format, baseType: formats[id ?? ""]?.baseType || row?.type}, row?.type);
   };
   const styles = new Map(options.curves?.map(style => [style.id,style] as const));
   const xId = options.mode === "XY" ? options.xId || series[0]?.channelId : undefined;
@@ -45,7 +46,7 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
   </table>{menu && setFormat ? <div className="var-context" role="menu" aria-label="format"
       style={{left: menu.x, top: menu.y}} onMouseLeave={() => setMenu(null)}>
       {(["dec","hex","bin"] as const).map(item => <button key={item} type="button" role="menuitemradio"
-        aria-checked={(formats[menu.id]?.format ?? "dec") === item}
+        aria-checked={(options.curves?.find(item => item.id === menu.id)?.format ?? formats[menu.id]?.format ?? "dec") === item}
         onClick={() => { setFormat(menu.id, item); setMenu(null); }}>{item}</button>)}
     </div> : null}</div>;
   if (options.mode === "Bar") {

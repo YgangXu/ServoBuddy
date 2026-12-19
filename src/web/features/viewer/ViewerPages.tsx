@@ -167,7 +167,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   return (
     <section ref={viewer} className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
       <ViewerMenu sampling={rate} locked={streaming}
-        acquisition={<AcquisitionSettings acquisition={project.acquisition} elfName={project.elfName} locked={streaming}
+        acquisition={<AcquisitionSettings acquisition={project.acquisition} elfName={project.elfPath || project.elfName} locked={streaming}
           change={acquisition=>patch({acquisition})} chooseElf={() => symbols.current?.choose()}/>}
         files={<ProjectFiles project={project} warning={warning}
         rename={name=>patch({name})} replace={replace}/>}/>
