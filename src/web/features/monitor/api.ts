@@ -17,6 +17,7 @@ export interface MonitorStatus {
   stream_id: string | null;
   stream: string;
   rate_hz: number;
+  max_points?: number;
   recording: string;
   dataset_id: string | null;
   error: string | null;
@@ -52,6 +53,10 @@ export function fetchBuffer(token: string): Promise<EnvelopeChannel[]> {
   return apiRequest(`/api/v1/monitor/buffers/${token}`);
 }
 
-export function postStatus(path: string): Promise<MonitorStatus> {
-  return apiRequest(path, {method: "POST", body: {}});
+export function postStatus(path: string, body: unknown = {}): Promise<MonitorStatus> {
+  return apiRequest(path, {method: "POST", body});
+}
+
+export function fetchProbes(kind: "STLINK" | "JLINK"): Promise<{kind: string; devices: string[]}> {
+  return apiRequest("/api/v1/probes?kind=" + kind);
 }

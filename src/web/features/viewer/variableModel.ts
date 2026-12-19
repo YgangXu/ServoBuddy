@@ -37,7 +37,9 @@ export function variableRows(sources: SourceRow[], project:Project) {
   }
   return rows.map((item,i)=>{
     const config=project.variables[item.id] ?? {};
+    const address = config.address || item.address;
     return {...item,original:item.name,name:config.alias||item.name,unit:config.unit??item.unit,
+      address, type:config.baseType || item.type,
       color:config.color||COLORS[i%COLORS.length],config};
   }).filter(item=>!item.config.removed).sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity));
 }

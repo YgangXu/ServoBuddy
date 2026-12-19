@@ -28,13 +28,15 @@ interface Props {
   marks: {x0:boolean; x1:boolean};
   stopped: boolean;
   follow: boolean;
+  maxViewPoints?: number;
+  rateHz?: number;
   measuring: boolean;
   measurement: Pick<Measurement, "selectRange" | "setStatEdges">;
 }
 
 export interface PlotCanvasHandle { fit: () => void }
 
-export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanvas({moving,formats,layout,linked,patch, catalog, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}, ref) {
+export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanvas({moving,formats,layout,linked,patch, catalog, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, maxViewPoints, rateHz, measuring, measurement}, ref) {
   const {selectRange, setStatEdges} = measurement;
   const hostRef = useRef<WaveformHostHandle>(null);
   const all = canvasPlots(tree);
@@ -141,7 +143,9 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
                 change={options => patch({tree:updatePlot(tree, plot.name, {options})})}>
               {visible => <div className="curve-body" data-time-zoom={follow ? undefined : "enabled"}
                 onDoubleClick={() => { if (plot.name === tree.selectedPlot && !follow) hostRef.current?.fit(); }}
-                data-sample-hover={stopped ? "on" : undefined} data-x-min={plot.options?.xRange?.[0]} data-x-max={plot.options?.xRange?.[1]}
+                data-sample-hover={stopped ? "on" : undefined}
+                data-x-min={follow && monitor.frame && maxViewPoints && rateHz ? followWindow(monitor.frame, maxViewPoints, rateHz).min : plot.options?.xRange?.[0]}
+                data-x-max={follow && monitor.frame && maxViewPoints && rateHz ? followWindow(monitor.frame, maxViewPoints, rateHz).max : plot.options?.xRange?.[1]}
                 data-y-min={plot.options?.yRange?.[0]} data-y-max={plot.options?.yRange?.[1]}
                 data-width={plot.options?.width} data-dash={plot.options?.dash} data-grid={plot.options?.grid ?? true}>
               <WaveformHost
@@ -170,3 +174,10 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
     </section>
   );
 });
+
+function followWindow(frame: {time_start_ns: number; time_end_ns: number}, maxViewPoints: number, rateHz: number) {
+  const width = maxViewPoints / Math.max(1, rateHz);
+  const last = frame.time_end_ns / 1e9;
+  const min = last < width ? 0 : last - width;
+  return {min, max: min === 0 ? Math.max(last, width) : min + width};
+}

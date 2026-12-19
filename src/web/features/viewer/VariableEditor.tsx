@@ -1,8 +1,9 @@
 import {useEffect,useRef,useState} from "react";
 import type {VariableConfig} from "./project";
 import type {SourceRow,VariableRow} from "./variableModel";
+import {AxisVariablePicker} from "./AxisVariablePicker";
 
-export type VariableEdit = {kind:"New"|"Copy"|"Properties"; row?:VariableRow};
+export type VariableEdit = {kind:"Properties"; row:VariableRow};
 interface Props {
   request:VariableEdit;
   rows:VariableRow[];
@@ -11,56 +12,84 @@ interface Props {
   close:()=>void;
 }
 
+const types = ["unknown","uint8_t","int8_t","uint16_t","int16_t","uint32_t","int32_t","float"];
+const highLevels = ["-","signed fixed point","unsigned fixed point"] as const;
+
 export function VariableEditor({request,rows,sources,save,close}:Props) {
-  const {kind,row}=request;
-  const editing=kind==="Properties";
+  const {row}=request;
   const ref=useRef<HTMLDialogElement>(null);
-  const [sourceId,setSourceId]=useState(row?.sourceId ?? sources[0]?.id ?? "");
-  const source=sources.find(s=>s.id===sourceId);
-  const [name,setName]=useState(row ? row.name+(editing?"":" copy") : "");
-  const [config,setConfig]=useState<VariableConfig>({...row?.config});
+  const [name,setName]=useState(row.name);
+  const [config,setConfig]=useState<VariableConfig>({...row.config});
+  const [tracked,setTracked]=useState(config.trackedName || row.original);
+  const [picking,setPicking]=useState(false);
   const [error,setError]=useState("");
-  const fixed=editing && row?.id===row?.sourceId;
+  const updateFromElf = config.updateFromElf !== false;
+  const manual = Boolean(config.trackedName) && updateFromElf;
+  const source = sources.find(item => item.name === tracked) ?? sources.find(item => item.id === row.sourceId);
   useEffect(()=>{ref.current?.showModal();},[]);
+  function commit(nextName = name, next = config, nextTracked = tracked) {
+    const alias = nextName.trim() || row.original;
+    if (rows.some(item => item.name === alias && item.id !== row.id)) {
+      setError("Variable already exists!");
+      return false;
+    }
+    const match = sources.find(item => item.name === nextTracked);
+    save(row.id, {...next, alias, trackedName: next.trackedName, sourceId: match && match.id !== row.id ? match.id : next.sourceId});
+    return true;
+  }
   return <dialog className="mcu-dialog variable-editor" ref={ref} aria-label="Variable Edit" onClose={close}>
-    <form onSubmit={event=>{
-      event.preventDefault();
-      if (!source) {setError("请选择有效的数据源变量");return;}
-      const alias=name.trim() || source.name;
-      if (!editing && rows.length >= 5000) {setError("变量数已达到工程上限");return;}
-      if (rows.some(r=>r.name===alias && (!editing || r.id!==row?.id))) {
-        setError("Variable already exists!");return;
-      }
-      const restore=kind==="New" && !rows.some(r=>r.id===source.id);
-      const id=editing && row ? row.id : restore ? source.id : "watch:"+crypto.randomUUID();
-      save(id,{...config,alias,color:config.color ?? (kind==="Copy" ? row?.color : undefined),removed:false,sourceId:id===sourceId?undefined:sourceId});
-      ref.current?.close();
-    }}>
-      <h2>Variable Edit · {kind}</h2>
-      <label>名称<input autoFocus maxLength={128} value={name} placeholder={source?.name}
-        onChange={e=>{setName(e.target.value);setError("");}}/></label>
-      <label>跟踪变量<select disabled={fixed} value={sourceId} onChange={e=>{setSourceId(e.target.value);setError("");}}>
-        {!source && <option value={sourceId}>来源不可用</option>}
-        {sources.map(s=><option key={s.id} value={s.id}>{s.name} · {s.source} · {s.address}</option>)}
-      </select></label>
-      <label>Address<output>{source?.address && source.address!=="—" ? source.address : "NOT FOUND!"}</output></label>
-      <label>Type<output>{source?.type ?? "—"}</output></label>
-      {source?.offline && <small>离线 ELF 符号只显示元数据，不读取设备。</small>}
-      <label>单位<input value={config.unit ?? source?.unit ?? ""} maxLength={32}
-        onChange={e=>setConfig({...config,unit:e.target.value})}/></label>
-      <label>分组<input value={config.group ?? ""} maxLength={64}
-        onChange={e=>setConfig({...config,group:e.target.value})}/></label>
-      <label>格式<select value={config.format ?? "dec"}
-        onChange={e=>setConfig({...config,format:e.target.value as VariableConfig["format"]})}>
-        <option value="dec">十进制</option><option value="hex">十六进制</option><option value="bin">二进制</option>
-      </select></label>
-      <label>小数位<input type="number" min={0} max={10} required disabled={!!config.format && config.format!=="dec"}
-        value={config.precision ?? 3} onChange={e=>setConfig({...config,precision:Number(e.target.value)})}/></label>
-      <label>颜色<input type="color" value={config.color ?? row?.color ?? "#2378ba"}
-        onChange={e=>setConfig({...config,color:e.target.value})}/></label>
-      {error && <p role="alert">{error}</p>}
-      <footer><button type="button" onClick={()=>ref.current?.close()}>取消</button>
-        <button type="submit" disabled={!source}>Done</button></footer>
-    </form>
+    <h2>Variable Edit</h2>
+    <h3>General</h3>
+    <label>name:<input autoFocus aria-label="name" maxLength={128} value={name}
+      onChange={e=>{setName(e.target.value);setError("");}}
+      onBlur={()=>{commit();}}/></label>
+    <label>specify tracked name:
+      <input type="checkbox" aria-label="specify tracked name" disabled={!updateFromElf}
+        checked={manual} onChange={e=>setConfig({...config, trackedName: e.target.checked ? tracked : undefined})}/>
+    </label>
+    <label>tracked variable:
+      <span className="acq-elf">
+        <input aria-label="tracked variable" disabled={!manual} value={tracked}
+          onChange={e=>setTracked(e.target.value)}
+          onBlur={()=>{ if (manual && !sources.some(item => item.name === tracked)) setError("Tracked variable doesn't exist!"); }}/>
+        <button type="button" className="acq-wide" disabled={!manual} onClick={()=>setPicking(true)}>select...</button>
+      </span>
+    </label>
+    <label>update from *.elf:
+      <input type="checkbox" aria-label="update from *.elf" checked={updateFromElf}
+        onChange={e=>setConfig({...config, updateFromElf: e.target.checked, trackedName: undefined})}/>
+    </label>
+    <label>address:<input aria-label="address" disabled={updateFromElf}
+      value={config.address ?? (source?.address && source.address !== "—" ? source.address : "")}
+      onChange={e=>setConfig({...config, address: e.target.value})}/></label>
+    <label>base type:<select aria-label="base type" disabled={updateFromElf}
+      value={config.baseType ?? (row.type === "f32" ? "float" : types.includes(row.type) ? row.type : "unknown")}
+      onChange={e=>setConfig({...config, baseType: e.target.value})}>
+      {types.map(type => <option key={type}>{type}</option>)}
+    </select></label>
+    <h3>Postprocessing</h3>
+    <label>shift right:<input aria-label="shift right" inputMode="numeric" value={config.shift ?? 0}
+      onChange={e=>setConfig({...config, shift: Math.max(0, Number(e.target.value) || 0)})}/></label>
+    <label>mask:<input aria-label="mask" value={config.mask ?? "0xFFFFFFFF"}
+      onChange={e=>setConfig({...config, mask: e.target.value})}/></label>
+    <h3>Interpretation</h3>
+    <label>type:<select aria-label="type" value={config.highLevel ?? "-"}
+      onChange={e=>setConfig({...config, highLevel: e.target.value as VariableConfig["highLevel"]})}>
+      {highLevels.map(item => <option key={item}>{item}</option>)}
+    </select></label>
+    {(config.highLevel === "signed fixed point" || config.highLevel === "unsigned fixed point") && <>
+      <label>fractional bits:<input aria-label="fractional bits" value={config.fractionalBits ?? 15}
+        onChange={e=>setConfig({...config, fractionalBits: Math.max(0, Number(e.target.value) || 0)})}/></label>
+      <label>base:<input aria-label="base" value={config.base ?? "1"}
+        onChange={e=>setConfig({...config, base: e.target.value})}/></label>
+    </>}
+    {error && <p role="alert">{error}</p>}
+    <button type="button" className="mcu-done" onClick={() => { if (commit()) ref.current?.close(); }}>Done</button>
+    {picking && <AxisVariablePicker rows={rows} selected={row.id} dismiss={()=>setPicking(false)}
+      choose={id => {
+        const picked = rows.find(item => item.id === id);
+        if (picked) { setTracked(picked.original); setConfig({...config, trackedName: picked.original, sourceId: picked.sourceId}); }
+        setPicking(false);
+      }}/>}
   </dialog>;
 }

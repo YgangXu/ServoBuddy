@@ -86,8 +86,12 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     await settings.getByLabel("Debug probe S/N").waitFor();
     await settings.getByLabel("GDB command").waitFor();
     assert.equal(await settings.getByLabel("Max points").inputValue(),"2048");
-    assert.equal(await settings.getByLabel("Debug probe", {exact:true}).isDisabled(), true);
-    assert.equal(await settings.getByLabel("GDB command").isDisabled(), true);
+    assert.equal(await settings.getByLabel("Sampling [Hz]").isEditable(), true);
+    assert.equal(await settings.getByLabel("Debug probe", {exact:true}).isEnabled(), true);
+    assert.equal(await settings.getByLabel("GDB command").isEnabled(), true);
+    assert.equal(await settings.getByLabel("Log to file").isEnabled(), true);
+    await settings.getByLabel("Debug probe S/N").waitFor();
+    assert.match(await settings.getByLabel("Debug probe S/N").innerText(), /No devices found/);
     await settings.getByRole("button",{name:"Done"}).click();
     await page.keyboard.press("Escape");
     await page.getByText("Options",{exact:true}).click();
@@ -145,15 +149,11 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     assert.equal(await preferences.getByRole("slider").inputValue(),"2");
     await preferences.getByRole("button",{name:"恢复默认"}).click();
     await preferences.getByRole("button",{name:"Done"}).click();
-    const title = page.locator(".project-title");
-    const original = await title.innerText();
     await fileMenu.click();
-    page.once("dialog",prompt=>prompt.accept("Temporary"));
+    assert.deepEqual(await page.locator(".mcu-menu details[open] button").allTextContents(),
+      ["New","Open Ctrl+O","Save Ctrl+S","Save As..","Quit"]);
     await page.getByRole("button",{name:"New",exact:true}).click();
-    await page.locator(".project-title").filter({hasText:"Temporary"}).waitFor();
-    await fileMenu.click();
-    await page.getByRole("button",{name:/恢复切换前工程/}).click();
-    await page.locator(".project-title").filter({hasText:original}).waitFor();
+    await page.locator(".project-title").filter({hasText:"Untitled"}).waitFor();
     await pages.getByRole("tab", {name: "分析", exact: true}).click();
     await page.getByLabel("分析工具库").waitFor();
     assert.equal(await page.getByRole("button", {name: "STOPPED"}).count(), 0);

@@ -161,8 +161,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   return (
     <section ref={viewer} className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
       <ViewerMenu sampling={rate} locked={streaming}
-        acquisition={<AcquisitionSettings monitor={source} elfName={project.elfName}
-          chooseElf={() => symbols.current?.choose()}/>}
+        acquisition={<AcquisitionSettings acquisition={project.acquisition} elfName={project.elfName} locked={streaming}
+          change={acquisition=>patch({acquisition})} chooseElf={() => symbols.current?.choose()}/>}
         files={<ProjectFiles project={project} warning={warning}
         rename={name=>patch({name})} replace={replace}/>}/>
       <ChannelHighlightProvider>
@@ -178,13 +178,20 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
               if (streaming) monitor.stopAcquisition();
               else {
                 capture.reset();
-                monitor.startAcquisition();
+                monitor.startAcquisition({
+                  rate_hz: project.acquisition.sampleHz,
+                  max_points: project.acquisition.maxPoints,
+                  log: project.acquisition.logToFile,
+                  log_directory: project.acquisition.logDirectory || "logs",
+                });
               }
             }}
           >
             {streaming ? "RUNNING" : "STOPPED"}
           </button>
           <Variables locked={streaming} project={project} sources={sources} symbols={symbols} remove={ids=>setProject(p=>({...p,...removeWatches(p,ids)}))}
+            refreshOnElf={project.acquisition.refreshOnElf} stopOnElf={project.acquisition.stopOnElf}
+            onElfChange={() => { if (streaming) monitor.stopAcquisition(); }}
             rows={rows} edit={editVariables} patch={patch} focus={(id,multi)=>{const row=catalog.get(id); if(row) source.selectChannel(row.sourceId,multi);}} draggedChannel={draggedChannel} />
           <div className="plots-block">
           <PlotNavigator plotDrag={plotDrag} tree={tree} setTree={setTree} edit={openEditor} dropSeries={dropSeries}>
@@ -271,7 +278,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
         <PlotCanvas ref={plotCanvas} moving={plotDrag} catalog={catalog} formats={project.variables} layout="stack" linked={false} patch={patch}
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
-          stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement} />
+          stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement}
+          maxViewPoints={project.acquisition.maxViewPoints} rateHz={monitor.status?.rate_hz ?? project.acquisition.sampleHz} />
       </div>
       </ChannelHighlightProvider>
       {editor && <PlotEditor editor={editor} channels={variables} save={save} close={() => setEditor(null)} />}

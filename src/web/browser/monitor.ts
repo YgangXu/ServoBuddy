@@ -104,6 +104,9 @@ export function browserMonitor(
   if (method === "GET" && pathname === "/api/v1/monitor/status") {
     return {handled: true, value: status()};
   }
+  if (method === "GET" && pathname === "/api/v1/probes") {
+    return {handled: true, value: {kind: "STLINK", devices: []}};
+  }
   if (method === "GET" && pathname === "/api/v1/monitor/frame") {
     return {handled: true, value: frame()};
   }

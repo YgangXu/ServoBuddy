@@ -39,7 +39,7 @@ export interface LiveMonitor {
   startRecording: () => void;
   stopRecording: () => void;
   togglePaused: () => void;
-  startAcquisition: () => void;
+  startAcquisition: (settings?: {rate_hz: number; max_points: number; log?: boolean; log_directory?: string}) => void;
   stopAcquisition: () => void;
   startDisplay: () => void;
   stopDisplay: () => void;
@@ -208,11 +208,11 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
       pausedRef.current = !pausedRef.current;
       setPaused(pausedRef.current);
     },
-    startAcquisition: () => run(async () => {
+    startAcquisition: settings => run(async () => {
       const current = status || await fetchStatus();
       const source = `/api/v1/datasources/${current.source_id}`;
       if (!current.connected) await postStatus(`${source}/connect`);
-      const next = await postStatus(`${source}/streams`);
+      const next = await postStatus(`${source}/streams`, settings ?? {});
       generation.current++;
       heldRef.current = null;
       setFrame(null);

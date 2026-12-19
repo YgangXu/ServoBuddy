@@ -277,6 +277,25 @@ class LocalHTTPMonitorTests(unittest.TestCase):
             )
         self.json(f"/api/v1/streams/{started['stream_id']}/stop", "POST")
 
+    def test_viewer_acquisition_settings_change_rate_window_and_log(self):
+        self.login()
+        status = self.json("/api/v1/monitor/status")
+        source = f"/api/v1/datasources/{status['source_id']}"
+        self.json(source + "/connect", "POST")
+        self.assertEqual(self.json("/api/v1/probes?kind=STLINK")["devices"], [])
+        started = self.json(source + "/streams", "POST", {
+            "rate_hz": 200, "max_points": 400, "log": True, "log_directory": "logs",
+        })
+        self.assertEqual(started["rate_hz"], 200)
+        self.assertEqual(started["max_points"], 400)
+        frame = self.wait_for(lambda: self.json("/api/v1/monitor/frame"), bool)
+        self.assertLessEqual(frame["last_sample_index"] - frame["first_sample_index"] + 1, 400)
+        self.json(f"/api/v1/streams/{started['stream_id']}/stop", "POST")
+        log = self.server.app.store.workspace / "logs" / "variables.csv"
+        self.assertTrue(log.is_file())
+        self.assertTrue(log.read_text(encoding="utf-8").startswith("time [s],speed,current,"))
+        self.json(source + "/streams", "POST", {"log": True, "log_directory": "../outside"}, expected=422)
+
     def test_sb_m0_sec_001_and_002_local_session_and_origin(self):
         self.json("/api/v1/monitor/status", expected=401)
         bootstrap = self.login()

@@ -235,6 +235,9 @@ test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, as
     await page.getByLabel("new plot1 visible").uncheck();
     await page.getByLabel("new plot1", {exact: true}).waitFor({state: "detached"});
     await page.getByRole("button", {name: "new plot1", pressed: true}).click({button: "right"});
+    const plotMenu = page.getByRole("menu", {name: "plot menu"});
+    await plotMenu.waitFor();
+    assert.deepEqual(await plotMenu.getByRole("menuitem").allTextContents(), ["New", "Delete plot", "Properties"]);
     await page.getByRole("menuitem", {name: "Delete plot"}).click();
     assert.equal(await page.getByRole("button", {name: "new plot1"}).count(), 0);
     await page.getByRole("button", {name: "new group0"}).click();
@@ -248,7 +251,7 @@ test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, as
     await otherGroup.getByLabel("new plot0 visible").uncheck();
     assert.equal(await originalGroup.getByLabel("new plot0 visible").isChecked(),true);
     await linkedPlot.click({button:"right"});
-    await page.getByRole("menuitem",{name:"从当前组移除"}).click();
+    await page.getByRole("menuitem",{name:"Delete plot"}).click();
     assert.equal(await linkedPlot.count(),0);
     await originalGroup.getByRole("button",{name:"new group0",exact:true}).click();
     await page.getByLabel("new plot0",{exact:true}).waitFor();

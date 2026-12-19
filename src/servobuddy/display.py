@@ -12,9 +12,12 @@ MAX_MESSAGE_BYTES = 96 * 1024
 
 
 class DisplayHistory:
-    def __init__(self):
+    def __init__(self, capacity=WINDOW):
+        if not isinstance(capacity, int) or capacity < 1:
+            raise ValueError("capacity must be positive")
+        self.capacity = capacity
         self.lock = Lock()
-        self._ring = SampleRing(WINDOW)
+        self._ring = SampleRing(capacity)
         self.sequence = 0
         self.coalesced_samples = 0
 
