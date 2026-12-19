@@ -132,7 +132,12 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
       await dialog.getByLabel("图形类型").selectOption(mode);
       if (mode === "Bar") await dialog.getByLabel("自动量程").uncheck();
       if (mode === "XY") {
-        await dialog.getByLabel("X 轴").selectOption({label:"current"});
+        await dialog.getByRole("button",{name:"select...",exact:true}).click();
+        const picker = page.getByRole("dialog",{name:"Select Variable"});
+        await picker.getByRole("searchbox").fill("CURRENT");
+        await picker.getByRole("button",{name:"current",exact:true}).dblclick();
+        await picker.waitFor({state:"hidden"});
+        assert.equal(await dialog.getByLabel("X 轴").evaluate(el=>el.selectedOptions[0].textContent),"current");
         await dialog.getByLabel("连接轨迹").check();
       }
       await dialog.getByRole("button", {name:"Done"}).click();

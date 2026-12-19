@@ -75,6 +75,16 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     await page.getByRole("button",{name:"RUNNING"}).click({trial:true});
     await page.keyboard.press("Space");
     await page.getByRole("button",{name:"STOPPED"}).waitFor();
+    const preferences = page.getByRole("dialog",{name:"Preferences"});
+    async function showPreferences() {
+      await page.getByText("Window",{exact:true}).click();
+      await page.getByRole("button",{name:"Preferences",exact:true}).click();
+      await preferences.waitFor();
+    }
+    await showPreferences();
+    await preferences.getByRole("slider").press("End");
+    await preferences.getByText("200%",{exact:true}).waitFor();
+    await preferences.getByRole("button",{name:"Done"}).click();
     await pages.getByRole("tab", {name: "Trace Viewer"}).click();
     assert.equal(await page.getByRole("region", {name: "Var Viewer"}).count(), 0);
     assert.equal(await page.getByRole("button", {name: "Add plot"}).count(), 0);
@@ -88,6 +98,19 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     await pages.getByRole("tab", {name: "Var Viewer"}).click();
     await page.getByRole("button", {name: "Add plot"}).waitFor();
     assert.equal(await page.getByRole("region", {name: "Trace Plots"}).count(), 0);
+    await showPreferences();
+    assert.equal(await preferences.getByRole("slider").inputValue(),"2");
+    await preferences.getByRole("button",{name:"恢复默认"}).click();
+    await preferences.getByRole("button",{name:"Done"}).click();
+    const title = page.locator(".project-title");
+    const original = await title.innerText();
+    await fileMenu.click();
+    page.once("dialog",prompt=>prompt.accept("Temporary"));
+    await page.getByRole("button",{name:"New",exact:true}).click();
+    await page.locator(".project-title").filter({hasText:"Temporary"}).waitFor();
+    await fileMenu.click();
+    await page.getByRole("button",{name:/恢复切换前工程/}).click();
+    await page.locator(".project-title").filter({hasText:original}).waitFor();
     await pages.getByRole("tab", {name: "分析", exact: true}).click();
     await page.getByLabel("分析工具库").waitFor();
     assert.equal(await page.getByRole("button", {name: "STOPPED"}).count(), 0);

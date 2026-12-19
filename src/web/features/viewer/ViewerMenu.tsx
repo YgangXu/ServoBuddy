@@ -1,9 +1,29 @@
 import {useMenuBar} from "./useViewerKeys";
-import {type ReactNode, useRef, useState} from "react";
+import {useEffect, type ReactNode, useRef, useState} from "react";
+
+const scaleKey = "servobuddy.viewer.fontScale";
+function readScale() {
+  try {
+    const n = Number(localStorage.getItem(scaleKey));
+    if (n >= .8 && n <= 2) return n;
+  } catch { /* Browser storage may be disabled. */ }
+  return 1;
+}
 
 export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNode}) {
   const bar = useMenuBar(!!files);
-  const [fontScale, setFontScale] = useState(1);
+  const [fontScale, setFontScale] = useState(files ? readScale : () => 1);
+  const [scaleWarning,setScaleWarning] = useState(false);
+  useEffect(()=>{
+    const page = bar.current?.closest<HTMLElement>(".mcu-page");
+    page?.style.setProperty("--mcu-font",String(fontScale));
+  },[fontScale,bar]);
+  function applyScale(scale:number) {
+    setFontScale(scale);
+    if (!files) return;
+    try { localStorage.setItem(scaleKey,String(scale)); setScaleWarning(false); }
+    catch { setScaleWarning(true); }
+  }
   const aboutRef = useRef<HTMLDialogElement>(null);
   const acquisitionRef = useRef<HTMLDialogElement>(null);
   const preferencesRef = useRef<HTMLDialogElement>(null);
@@ -48,7 +68,7 @@ export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNo
           <button type="submit">Done</button>
         </form>
       </dialog>
-      <dialog className="mcu-dialog" ref={preferencesRef}>
+      <dialog className="mcu-dialog" ref={preferencesRef} aria-label="Preferences">
         <form method="dialog">
           <h2>Preferences</h2>
           <label className="mcu-field">
@@ -56,16 +76,15 @@ export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNo
             <input
               type="range"
               min="0.8"
-              max="1.6"
+              max={files ? 2 : 1.6}
               step="0.05"
               value={fontScale}
-              onChange={event => {
-                const next = Number(event.target.value);
-                setFontScale(next);
-                document.documentElement.style.setProperty("--mcu-font", String(next));
-              }}
+              onChange={event => applyScale(event.target.valueAsNumber)}
             />
           </label>
+          {files && <div className="scale-tools"><output>{Math.round(fontScale*100)}%</output>
+            <button type="button" onClick={()=>applyScale(1)}>恢复默认</button></div>}
+          {scaleWarning && <p role="status">浏览器无法保存偏好，本次调整仅在当前页面有效。</p>}
           <button type="submit">Done</button>
         </form>
       </dialog>

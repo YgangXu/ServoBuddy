@@ -1,23 +1,25 @@
 import {useEffect, useRef, useState} from "react";
 import {switchMode, type Mode, type Options} from "./plotData";
-import type {MonitorVariable} from "@/features/monitor/api";
+import type {VariableRow} from "./variableModel";
+import {AxisVariablePicker} from "./AxisVariablePicker";
 
 export interface EditTarget {kind: "plot" | "group"; from: string; options: Options}
 
 interface Props {
   editor: EditTarget;
-  statOptions: readonly MonitorVariable[];
+  channels: readonly VariableRow[];
   save: (name: string, options: Options) => string | null;
   close: () => void;
 }
 
-export function PlotEditor({editor, statOptions, save, close}: Props) {
+export function PlotEditor({editor, channels, save, close}: Props) {
+  const [picking,setPicking] = useState(false);
   const editRef = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(editor.from);
   const [options, setOptions] = useState(editor.options);
   const [nameError, setNameError] = useState("");
   useEffect(() => { editRef.current?.showModal(); }, []);
-  return (
+  return (<>
     <dialog
       className="mcu-dialog"
       ref={editRef}
@@ -67,8 +69,9 @@ export function PlotEditor({editor, statOptions, save, close}: Props) {
             onChange={e=>setOptions({...options,trajectory:e.target.checked})}/>连接轨迹</label>}
           {options.mode === "XY" && <label>X 轴<select value={options.xId} onChange={e => setOptions({...options, xId:e.target.value})}>
             <option value="">首个通道</option>
-            {statOptions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            {channels.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>}
+          {options.mode === "XY" && <button type="button" onClick={()=>setPicking(true)}>select...</button>}
           {(options.mode === "Curve" || options.mode === "XY") && <label>
             <input type="checkbox" checked={options.grid} onChange={e => setOptions({...options, grid:e.target.checked})} />显示网格
           </label>}
@@ -96,5 +99,7 @@ export function PlotEditor({editor, statOptions, save, close}: Props) {
         <button type="submit">Done</button>
       </form>
     </dialog>
-  );
+    {picking && <AxisVariablePicker rows={channels} selected={options.xId}
+      choose={id=>setOptions(old=>({...old,xId:id}))} dismiss={()=>setPicking(false)}/>}
+  </>);
 }

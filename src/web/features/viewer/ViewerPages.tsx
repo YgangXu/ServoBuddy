@@ -91,7 +91,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
 
   const openEditor = (kind: EditTarget["kind"], from: string) => {
     setSeriesMenu(null);
-    setEditor({kind, from, options: selected?.options ?? defaults});
+    const target = kind === "plot" ? tree.groups.flatMap(g=>g.plots).find(p=>p.name===from) : undefined;
+    setEditor({kind, from, options: target?.options ?? defaults});
   };
 
   const save = (draft: string, options: Options) => {
@@ -103,9 +104,17 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
       return applied.error;
     }
     const target = draft || editor.from;
-    setTree(editor.kind === "group" ? applied.tree : {
-      ...applied.tree,
-      groups: applied.tree.groups.map(g => ({...g, plots:g.plots.map(p =>
+    let updated = applied.tree;
+    if (editor.kind === "plot" && options.mode === "XY" && options.xId) {
+      const plot = updated.groups.flatMap(g=>g.plots).find(p=>p.name===target);
+      if (!catalog.has(options.xId)) return "X 轴变量不可用，请重新选择";
+      if (plot && !(plot.seriesIds ?? monitor.visibleIds).includes(options.xId)) {
+        updated = addChannels(updated,target,[options.xId],monitor.visibleIds);
+      }
+    }
+    setTree(editor.kind === "group" ? updated : {
+      ...updated,
+      groups: updated.groups.map(g => ({...g, plots:g.plots.map(p =>
         p.name === target ? {...p, options} : p)})),
     });
     if (editor.kind === "plot" && draft && draft !== editor.from) {
@@ -248,7 +257,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement} />
       </div>
       </ChannelHighlightProvider>
-      {editor && <PlotEditor editor={editor} statOptions={statOptions} save={save} close={() => setEditor(null)} />}
+      {editor && <PlotEditor editor={editor} channels={variables} save={save} close={() => setEditor(null)} />}
     </section>
   );
 }

@@ -443,3 +443,27 @@
 .mcu-series > li {display:flex; align-items:center; gap:5px; min-width:0}
 .mcu-series input[type=color] {width:26px; height:20px; padding:0; cursor:pointer}
 .mcu-series button:first-of-type {min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+
+.var-layout :is(.vars, .plot-caption, .value-scroll, .value-xy, .curve-legend, .curve-style),
+.mcu-page[aria-label="Var Viewer"] :is(.mcu-menu, .mcu-dialog, .plot-tools, .mcu-series) {
+  font-size:calc(12px * var(--mcu-font, 1));
+}
+.var-layout .vars :is(td,th), .var-layout .plot-caption button {
+  font-size:calc(11px * var(--mcu-font, 1));
+}
+.mcu-page[aria-label="Var Viewer"] .mcu-dialog {
+  max-height:85vh; overflow:auto; box-sizing:border-box; padding:12px 14px;
+}
+.mcu-page[aria-label="Var Viewer"] .mcu-dialog :is(button,input,select) {font:inherit;min-width:0}
+.mcu-page[aria-label="Var Viewer"] .mcu-dialog h2 {font-size:1.15em; margin:0 0 10px}
+.scale-tools, .axis-picker footer, .axis-picker label {display:flex;gap:8px;align-items:center;margin-block:8px}
+.axis-picker {width:min(500px,92vw)}
+.axis-picker input {flex:1}
+.axis-picker footer {justify-content:flex-end}
+.axis-results {max-height:min(400px,50vh);overflow:auto;border:1px solid #c7d5e2}
+.axis-results table {width:100%;border-collapse:collapse;text-align:left}
+.axis-results th {position:sticky;top:0;background:#e8eff6}
+.axis-results :is(td,th) {padding:4px 7px;overflow-wrap:anywhere}
+.axis-results tr[data-active=true] {background:#cce6ff}
+.axis-results tbody tr:hover {background:#e6f2ff;cursor:pointer}
+.axis-results button {border:0;background:transparent;text-align:left;color:inherit;width:100%}
