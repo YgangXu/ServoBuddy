@@ -45,10 +45,10 @@ export function XYPlot({name,options,x,ys}: {name:string; options:Options; x:Row
   },[x,ys]);
   const {tracks,left,right,bottom,top}=bounds;
   const valid=left<=right;
-  const [xmin,xmax] = options.xRange ?? [left,right];
-  const [ymin,ymax] = options.yRange ?? [bottom,top];
-  const sx=(xmax-xmin || 1)*(options.xRange?1:1.08);
-  const sy=(ymax-ymin || 1)*(options.yRange?1:1.08);
+  const [xmin,xmax] = options.xRange ?? (valid ? [left,right] : [-1,10]);
+  const [ymin,ymax] = options.yRange ?? (valid ? [bottom,top] : [-0.1,0.1]);
+  const sx=(xmax-xmin || 1)*(options.xRange || !valid ? 1 : 1.08);
+  const sy=(ymax-ymin || 1)*(options.yRange || !valid ? 1 : 1.08);
   const cx=xmin/2+xmax/2+view.x*sx, cy=ymin/2+ymax/2+view.y*sy;
   const dx=sx/(2*view.zoom), dy=sy/(2*view.zoom);
   return <div className="value-xy">
@@ -85,7 +85,7 @@ export function XYPlot({name,options,x,ys}: {name:string; options:Options; x:Row
           return [<circle key={row.channelId + ":" + index} cx={px} cy={py} r={2} fill={row.color}/>];
         }))}
       </svg>
-      {valid && [0,1,2,3,4].map(i=><g key={i} fontSize="11" fill="#49617c">
+      {[0,1,2,3,4].map(i=><g key={i} fontSize="11" fill="#49617c">
         <text x="67" y={14+i*50.5} textAnchor="end">{numberText(cy+dy*(1-i/2))}</text>
         <text x={72+i*127.5} y="230" textAnchor={i===4?"end":"middle"}>{numberText(cx+dx*(i/2-1))}</text>
       </g>)}

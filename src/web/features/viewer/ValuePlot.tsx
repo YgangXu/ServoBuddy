@@ -30,7 +30,7 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
       bounds:options.mode === "Table" ? limits(values) : []}];
   });
   if (columns.error) return <p role="alert">{columns.error}</p>;
-  if (!rows.length) return <p className="mcu-empty">{series.length ? "Show a series in Plots" : "Drop a variable"}</p>;
+  if (!rows.length && options.mode !== "XY") return <p className="mcu-empty">{series.length ? "Show a series in Plots" : "Drop a variable"}</p>;
   if (options.mode === "Table") return <div className="value-scroll"><table aria-label={name}>
     <thead><tr>{["Name", "Address", "Read value", "Write value", "最小值", "最大值"].map(t => <th key={t}>{t}</th>)}</tr></thead>
     <tbody>{rows.map(r => <tr key={r.channelId}><td><i className="mcu-swatch" style={{background:r.color}} aria-hidden="true"/>{r.name}</td>
@@ -70,7 +70,10 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
     </div>;
   }
   const x = options.xId ? rows.find(r => r.channelId === options.xId) : rows[0];
-  if (!x || rows.length < 2) return <p className="mcu-empty">Add two variables and choose the X-axis variable</p>;
-  return <XYPlot key={JSON.stringify([x.channelId,options.xRange,options.yRange])}
-    name={name} options={options} x={x} ys={rows.filter(row=>row!==x)}/>;
+  const axis = x ?? {channelId: "", name: "", color: "#385676", points: [], values: []};
+  return <>
+    {(!x || rows.length < 2) && <p className="mcu-empty">Add two variables and choose the X-axis variable</p>}
+    <XYPlot key={JSON.stringify([axis.channelId,options.xRange,options.yRange])}
+      name={name} options={options} x={axis} ys={rows.filter(row=>row!==x)}/>
+  </>;
 }
