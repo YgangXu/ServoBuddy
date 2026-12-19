@@ -42,12 +42,13 @@ class AmplitudeAxis {
 }
 
 export class Waveform {
-  constructor(canvas, onCursor, axisLabel = null) {
+  constructor(canvas, onCursor, axisLabel = null, axisUnit = null) {
     this.canvas = canvas;
     this.amplitude = new AmplitudeAxis();
     this.context = canvas.getContext("2d");
     this.onCursor = onCursor;
     this.axisLabel = axisLabel;
+    this.axisUnit = axisUnit;
     this.zoom = 1;
     this.offset = 0;
     this.cursor = null;
@@ -507,7 +508,7 @@ export class Waveform {
     if (c.width !== pixelsX || c.height !== pixelsY) { c.width = pixelsX; c.height = pixelsY; }
     g.setTransform(scale, 0, 0, scale, 0, 0);
     g.clearRect(0, 0, width, height);
-    const left = 52, top = 19, w = width - 65, h = height - 50;
+    const left = 52, top = 19, w = width - 65, h = height - (this.axisUnit === "s" ? 62 : 50);
     if (w <= 0 || h <= 0) return;
     const {first, last} = this.frame ? this.bounds() : {first: 0, last: 1};
     const timed = Boolean(this.frame?.sample_times_ns?.length);
@@ -548,7 +549,10 @@ export class Waveform {
         const index = first + i * (last - first) / 8;
         const ms = this.timeNs(index) / 1e6;
         g.textAlign = i === 8 ? "right" : "center";
-        g.fillText(this.axisLabel ? this.axisLabel(index) : Number(ms.toPrecision(6)) + " ms", px, top + h + 20);
+        const label = this.axisLabel ? this.axisLabel(index)
+          : this.axisUnit === "s" ? (this.timeNs(index) / 1e9).toFixed(3)
+          : Number(ms.toPrecision(6)) + " ms";
+        g.fillText(label, px, top + h + 20);
       }
     }
     const step = (ymax - ymin) / 6;
@@ -559,6 +563,11 @@ export class Waveform {
       g.textAlign = "right";
       const value = ymax - i * step;
       g.fillText(step < 1e-5 || Math.abs(value) >= 1e6 ? value.toExponential(1) : value.toFixed(decimals), left - 8, py + 4);
+    }
+    if (this.axisUnit === "s") {
+      g.fillStyle = "#52667a";
+      g.textAlign = "center";
+      g.fillText("time[s]", left + w / 2, top + h + 36);
     }
     g.save(); g.beginPath(); g.rect(left, top, w, h); g.clip();
     if (this.highlight && this.frame) {
