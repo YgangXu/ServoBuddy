@@ -4,6 +4,7 @@ import {variableRows} from "./variableModel";
 import type {Project,VariableConfig} from "./project";
 import {useCapture} from "./useCapture";
 import {ViewerSplitter} from "./ViewerSplitter";
+import {AcquisitionSettings} from "./AcquisitionSettings";
 import {CaptureBar} from "./CaptureBar";
 import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
 import {changeCurve, defaults, type CurveStyle, type Options} from "./plotData";
@@ -151,7 +152,10 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
 
   return (
     <section ref={viewer} className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
-      <ViewerMenu sampling={rate} files={<ProjectFiles project={project} warning={warning}
+      <ViewerMenu sampling={rate}
+        acquisition={<AcquisitionSettings monitor={source} symbols={project.symbols.length}
+          refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})}/>}
+        files={<ProjectFiles project={project} warning={warning}
         rename={name=>patch({name})} replace={replace}/>}/>
       <ChannelHighlightProvider>
       <div className="mcu-body var-layout">
@@ -212,8 +216,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                 {selected && !statOptions.length ? <li className="mcu-drop-hint">拖入变量添加曲线</li> : null}
                 {statOptions.map(item => (
                   <li key={item.id}>
-                    {mode === "Curve" && <>
-                      <input type="checkbox" aria-label={"曲线可见 " + item.name}
+                    {(mode !== "XY" || item.id !== (selected?.options?.xId || plotVariables[0]?.id)) && <>
+                      <input type="checkbox" aria-label={(mode === "Curve" ? "曲线可见 " : "序列可见 ") + item.name}
                         checked={!styles.get(item.id)?.hidden}
                         onChange={e=>editCurve(item.id,{hidden:!e.target.checked})}/>
                       <input type="color" aria-label={"序列颜色 " + item.name}
@@ -249,9 +253,9 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           </PlotNavigator>
         </aside>
         <ViewerSplitter />
-        <PlotCanvas formats={project.variables} layout={project.layout} linked={project.linked} patch={patch}
-          controls={<CaptureBar trigger={project.trigger} updateTrigger={trigger=>patch({trigger})}
-          refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})} monitor={monitor} capture={capture} />} trigger={view?.hit}
+        <PlotCanvas catalog={catalog} formats={project.variables} layout={project.layout} linked={project.linked} patch={patch}
+          controls={<CaptureBar
+          refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})} monitor={monitor} capture={capture} />}
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
           stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement} />

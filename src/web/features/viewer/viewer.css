@@ -357,9 +357,9 @@
 .value-scroll table { width: 100%; text-align: right; border-collapse: collapse; }
 .value-scroll :is(td, th) { padding: 7px; border-bottom: 1px solid #e3ebf6; }
 .value-scroll :is(td, th):first-child { text-align: left; }
-.value-bar { display: grid; gap: 8px; grid-template-columns: 25% 1fr 20%; align-items: center; padding: 10px 0; }
-.value-bar > div { position: relative; height: 20px; background: linear-gradient(90deg,#f0f5fb 49.8%,#99abc1 50%,#f0f5fb 50.2%); }
-.value-bar i { position: absolute; height: 100%; border-radius: 2px; }
+
+
+
 .value-xy { display: flex; flex-direction: column; overscroll-behavior: contain; }
 .value-xy > svg { flex: 1; min-height: 0; width: 100%; }
 
@@ -430,7 +430,7 @@
 .plot-divider[aria-orientation="horizontal"] {cursor:row-resize}
 .plot-divider:is(:hover,:active,:focus-visible) {background:#6b9ed4}
 
-.bar-scale {display:flex; justify-content:space-between; margin:0 20% 0 25%; font-variant-numeric:tabular-nums}
+
 .value-bar b[data-over="true"] {color:#ba4217}
 .value-scroll thead th {position:sticky; top:0; background:#edf3fb; color:#24466a}
 .value-xy > svg:active {cursor:grabbing !important}
@@ -467,3 +467,22 @@
 .axis-results tr[data-active=true] {background:#cce6ff}
 .axis-results tbody tr:hover {background:#e6f2ff;cursor:pointer}
 .axis-results button {border:0;background:transparent;text-align:left;color:inherit;width:100%}
+
+.mcu-page[aria-label="Var Viewer"] .mcu-dialog[data-simulator=true] {width:min(680px,94vw)}
+.acq-info {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr)); gap:10px; margin-bottom:12px}
+.acq-info fieldset {border:1px solid #cedae5; min-width:0; padding:10px}
+.acq-info legend {font-weight:600; color:#29547a}
+.acq-info dl {display:grid; grid-template-columns:auto minmax(0,1fr); gap:7px}
+.acq-info dd {margin:0; text-align:right; overflow-wrap:anywhere; font-variant-numeric:tabular-nums}
+.acq-info small {color:#52667b}
+.bar-chart {display:flex; align-items:stretch; padding:10px 6px 2px}
+.bar-chart .bar-scale {display:flex; flex-direction:column; justify-content:space-between;
+  position:sticky; left:0; z-index:1; background:white; text-align:right; padding-right:6px; margin-bottom:24px}
+.bar-chart .value-bar {display:flex; flex:1 0 94px; min-width:0; flex-direction:column; text-align:center}
+.bar-track {flex:1; position:relative; background:linear-gradient(#e3ebf3 1px,transparent 1px) 0 0 / 100% 25%;
+  border-bottom:1px solid #dae4ed}
+.bar-track::before {content:""; position:absolute; top:50%; left:0; right:0; border-top:1px solid #728ba6}
+.bar-track i {position:absolute; left:25%; width:50%}
+.bar-track b {position:absolute; left:50%; transform:translate(-50%,-50%); white-space:nowrap;
+  padding:1px 3px; background:#ffffffdf; border-radius:3px}
+.bar-chart .value-bar > span {height:24px; line-height:24px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}

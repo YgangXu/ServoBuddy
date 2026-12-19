@@ -17,7 +17,7 @@ interface Props {
   formats: Project["variables"];
   controls: ReactNode;
   layout:string; linked:boolean; patch:(p:Partial<Project>)=>void;
-  trigger?: number | null;
+  catalog: ReadonlyMap<string,{address:string}>;
   monitor: Pick<LiveMonitor, "frame" | "series" | "visibleIds">;
   tree: PlotTree;
   select: (plot: string) => void;
@@ -32,7 +32,7 @@ interface Props {
   measurement: Pick<Measurement, "selectRange" | "setStatEdges">;
 }
 
-export function PlotCanvas({formats,layout,linked,patch,controls, trigger, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
+export function PlotCanvas({formats,layout,linked,patch,controls, catalog, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
   const {selectRange, setStatEdges} = measurement;
   const hostRef = useRef<WaveformHostHandle>(null);
   const all = canvasPlots(tree);
@@ -144,17 +144,16 @@ export function PlotCanvas({formats,layout,linked,patch,controls, trigger, monit
             duplicate={()=>patch({tree:duplicatePlot(tree,plot.name)})}
             move={box=>patch({tree:updatePlot(tree,plot.name,{box})})}>
             {plot.options && plot.options.mode !== "Curve" ? (
-              <ValuePlot formats={formats} name={plot.name} options={plot.options} columns={columns}
+              <ValuePlot catalog={catalog} formats={formats} name={plot.name} options={plot.options} columns={columns}
                 series={seriesForPlot(plot, monitor.series, monitor.visibleIds)} />
             ) : plot ? (
               <CurveLegend series={plotSeries(plot)} options={plot.options ?? defaults}
                 change={options => patch({tree:updatePlot(tree, plot.name, {options})})}>
               {visible => <div className="curve-body" data-time-zoom={follow ? undefined : "enabled"}
-                data-sample-hover={stopped ? "on" : undefined} data-playhead-label="触发" data-x-min={plot.options?.xRange?.[0]} data-x-max={plot.options?.xRange?.[1]}
+                data-sample-hover={stopped ? "on" : undefined} data-x-min={plot.options?.xRange?.[0]} data-x-max={plot.options?.xRange?.[1]}
                 data-y-min={plot.options?.yRange?.[0]} data-y-max={plot.options?.yRange?.[1]}
                 data-width={plot.options?.width} data-dash={plot.options?.dash} data-grid={plot.options?.grid ?? true}>
               <WaveformHost
-                playhead={trigger}
                 onMarkers={plot.name === tree.selectedPlot ? setCursors : undefined}
                 ref={plot.name === tree.selectedPlot ? hostRef : undefined}
                 frame={monitor.frame}

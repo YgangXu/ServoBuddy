@@ -230,8 +230,15 @@ export function duplicatePlot(tree: PlotTree, name: string): PlotTree {
 
 
 /** Canvas order is independent of the alphabetic navigator. */
+function canvasOrder(a: ViewerPlot, b: ViewerPlot) {
+  if (a.position !== undefined || b.position !== undefined) {
+    return (a.position ?? Infinity) - (b.position ?? Infinity);
+  }
+  return Number(b.options?.mode === "Table") - Number(a.options?.mode === "Table");
+}
+
 export function canvasPlots(tree: PlotTree): ViewerPlot[] {
-  return visiblePlots(tree).sort((a,b) => (a.position ?? Infinity) - (b.position ?? Infinity));
+  return visiblePlots(tree).sort(canvasOrder);
 }
 
 export function reorderPlots(tree: PlotTree, from: string, to: string): PlotTree {
@@ -240,7 +247,7 @@ export function reorderPlots(tree: PlotTree, from: string, to: string): PlotTree
   const target = plots.findIndex(p => p.name === to);
   if (source < 0 || target < 0 || source === target) return tree;
   // Keep hidden plots in their slots when visible tiles change places.
-  const order = activePlots(tree).sort((a,b) => (a.position ?? Infinity) - (b.position ?? Infinity));
+  const order = activePlots(tree).sort(canvasOrder);
   plots.splice(target, 0, ...plots.splice(source, 1));
   let next = 0;
   const positions = new Map(order.map((p,i) => [p.visible ? plots[next++].name : p.name, i]));

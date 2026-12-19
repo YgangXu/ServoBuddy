@@ -1,3 +1,4 @@
+import {RefreshSelect} from "./AcquisitionSettings";
 import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
 import type {CaptureState} from "./useCapture";
 
@@ -9,9 +10,7 @@ export function CaptureBar({monitor, capture, refreshMs, setRefreshMs}: {monitor
   const {view, pending, total, length, offset} = capture;
   const ready = active && monitor.frame && !monitor.busy;
   return <div className="plot-tools capture-bar" aria-label="采集工具">
-    <select aria-label="曲线刷新周期" title="仅调整显示刷新，不改变采样率" value={refreshMs} onChange={e => setRefreshMs(Number(e.target.value))}>
-      {[50,100,200,500].map(ms => <option key={ms} value={ms}>刷新 {ms} ms</option>)}
-    </select>
+    <RefreshSelect refreshMs={refreshMs} setRefreshMs={setRefreshMs} label="曲线刷新周期"/>
     {view ? <>
       <strong>已冻结</strong>
       <button onClick={capture.reset}>{active ? "恢复实时" : "返回停采窗口"}</button>

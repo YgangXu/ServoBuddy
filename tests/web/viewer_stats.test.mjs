@@ -142,8 +142,18 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
       }
       await dialog.getByRole("button", {name:"Done"}).click();
       await dialog.waitFor({state:"hidden"});
-      if (mode === "Bar") await page.locator(".value-bar b").first().filter({hasText:/[0-9]/}).waitFor();
-      if (mode === "Table") await page.locator(".value-scroll tbody td").nth(1).filter({hasText:/[0-9]/}).waitFor();
+      if (mode === "Bar") {
+        await page.locator(".value-bar b").first().filter({hasText:/[0-9]/}).waitFor();
+        assert.ok(await page.locator(".bar-track i").first().evaluate(el=>el.style.height.endsWith("%")));
+      }
+      if (mode === "Table") {
+        const table = page.locator(".value-scroll table");
+        await table.getByRole("columnheader",{name:"Read value"}).waitFor();
+        await table.locator("tbody td").nth(2).filter({hasText:/[0-9]/}).waitFor();
+        assert.equal(await table.locator("tbody td").nth(1).innerText(),"NOT FOUND!");
+        assert.equal(await table.locator("tbody td").nth(3).getAttribute("aria-disabled"),"true");
+        assert.equal(await table.locator("input,button").count(),0);
+      }
       if (mode === "XY") {
         await page.locator(".value-xy [data-pairs]").first().waitFor({state:"attached"});
         const xy = page.locator(".value-xy > svg");

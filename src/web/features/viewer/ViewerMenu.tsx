@@ -10,7 +10,7 @@ function readScale() {
   return 1;
 }
 
-export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNode}) {
+export function ViewerMenu({sampling, files, acquisition}: {sampling: string; files?: ReactNode; acquisition?: ReactNode}) {
   const bar = useMenuBar(!!files);
   const [fontScale, setFontScale] = useState(files ? readScale : () => 1);
   const [scaleWarning,setScaleWarning] = useState(false);
@@ -53,10 +53,10 @@ export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNo
       </details>
       <span className="mcu-sampling">sampling: {sampling}</span>
 
-      <dialog className="mcu-dialog" ref={acquisitionRef}>
+      <dialog className="mcu-dialog" ref={acquisitionRef} aria-label="Acquisition Settings" data-simulator={!!acquisition}>
         <form method="dialog">
           <h2>Acquisition Settings</h2>
-          <p className="mcu-field"><span>elf file</span><input disabled defaultValue="" placeholder="未选择 *.elf" /></p>
+          {acquisition ?? <><p className="mcu-field"><span>elf file</span><input disabled defaultValue="" placeholder="未选择 *.elf" /></p>
           <p className="mcu-field">
             <span>debug probe</span>
             <select disabled defaultValue="stlink">
@@ -64,7 +64,7 @@ export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNo
               <option value="jlink">JLink</option>
             </select>
           </p>
-          <p>当前采集走仿真器，不连接探针。</p>
+          <p>当前采集走仿真器，不连接探针。</p></>}
           <button type="submit">Done</button>
         </form>
       </dialog>

@@ -48,6 +48,14 @@ test("batch channel assignment keeps followed channels and deduplicates the new 
   assert.equal(tree.groups[0].plots[0].seriesIds,null);
 });
 
+test("tables precede charts until a user arranges the tiles", () => {
+  const tree = addPlot(initialPlotTree());
+  tree.groups[0].plots[1].options = {mode:"Table",grid:true,xId:""};
+  assert.deepEqual(canvasPlots(tree).map(p=>p.name), ["new plot1","new plot0"]);
+  const moved = reorderPlots(tree,"new plot1","new plot0");
+  assert.deepEqual(canvasPlots(moved).map(p=>p.name), ["new plot0","new plot1"]);
+});
+
 test("canvas order keeps hidden slots and independent layout weights", () => {
   const base = addPlot(addPlot(initialPlotTree()));
   const hidden = setPlotVisible(base, "new plot1", false);
