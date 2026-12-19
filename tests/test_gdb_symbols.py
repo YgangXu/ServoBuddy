@@ -114,6 +114,19 @@ class GdbSymbolTests(unittest.TestCase):
         with self.assertRaises(ValueError) as missing:
             read_symbols("definitely-not-a-gdb-command", elf_bytes())
         self.assertEqual(str(missing.exception), GDB_ERROR)
+        with self.assertRaises(ValueError) as quoted:
+            read_symbols('"gdb; echo pwned"', elf_bytes())
+        self.assertEqual(str(quoted.exception), GDB_ERROR)
+
+    def test_quoted_gdb_path_with_spaces_and_a_long_windows_style_path(self):
+        folder = Path(self.directory) / "Program Files" / ("n" * 80)
+        folder.mkdir(parents=True)
+        script = folder / "fake_gdb.py"
+        script.write_text(FAKE_GDB)
+        command = f'"{sys.executable}" "{script}"'
+        self.assertGreater(len(command), 128)
+        result = read_symbols(command, elf_bytes())
+        self.assertEqual({item["name"] for item in result["objects"]} >= {"speed", "motor.flags"}, True)
 
     def test_non_elf_is_rejected(self):
         with self.assertRaises(ValueError) as raised:

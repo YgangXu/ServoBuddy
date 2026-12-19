@@ -16,8 +16,9 @@ MAX_ELF_BYTES = 64 * 1024 * 1024
 MAX_OBJECTS = 2000
 MAX_NAME = 256
 
-_TOKEN = re.compile(r"^[A-Za-z0-9_./\\:+-]+$")
+_SHELL = set(";&|$`<>")
 _UNSAFE_NAME = re.compile(r"[\r\n\"'\\]")
+MAX_COMMAND = 512
 
 _TRIVIAL = {
     "_Bool": "uint8_t", "bool": "uint8_t", "unsigned char": "uint8_t", "unsigned 8-bit": "uint8_t",
@@ -77,13 +78,32 @@ def decode_elf(payload: object) -> bytes:
 
 
 def _command_argv(command: object) -> list[str]:
+    """Split a saved GDB command into argv. Quotes keep spaces in a path. No shell."""
     if not isinstance(command, str):
         raise ValueError(GDB_ERROR)
     text = command.strip()
-    if not text or len(text) > 128:
+    if not text or len(text) > MAX_COMMAND:
         raise ValueError(GDB_ERROR)
-    parts = text.split()
-    if not parts or any(not _TOKEN.fullmatch(part) for part in parts):
+    parts: list[str] = []
+    buf: list[str] = []
+    quoted = False
+    for char in text:
+        if char == '"':
+            quoted = not quoted
+            continue
+        if not quoted and char.isspace():
+            if buf:
+                parts.append("".join(buf))
+                buf = []
+            continue
+        if char in _SHELL or ord(char) < 32:
+            raise ValueError(GDB_ERROR)
+        buf.append(char)
+    if quoted:
+        raise ValueError(GDB_ERROR)
+    if buf:
+        parts.append("".join(buf))
+    if not parts or any(not part for part in parts):
         raise ValueError(GDB_ERROR)
     return parts
 

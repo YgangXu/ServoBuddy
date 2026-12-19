@@ -33,7 +33,7 @@ export function clampAcquisition(value: Acquisition): Acquisition {
   const maxViewPoints = Math.min(maxPoints, Math.max(100, Math.round(value.maxViewPoints) || 100));
   const swdKHz = Math.max(1, Math.round(value.swdKHz) || 1);
   return {...value, sampleHz, maxPoints, maxViewPoints, swdKHz,
-    gdbCommand: value.gdbCommand.slice(0, 128) || "gdb",
+    gdbCommand: value.gdbCommand.slice(0, 512) || "gdb",
     logDirectory: value.logDirectory.slice(0, 512),
     targetName: value.targetName.slice(0, 128),
     probeSerial: value.probeSerial.slice(0, 128)};
