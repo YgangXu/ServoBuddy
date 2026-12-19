@@ -44,7 +44,7 @@ export function Variables({project,sources,remove,addToPlot,rows,data,draggedCha
   const start=Math.min(page,Math.max(0,Math.ceil(shown.length/50)-1))*50;
 
   return <section className="vars" onKeyDown={e=>{if(e.key==="Escape") setMenu(null);}}>
-    {editor && <VariableEditor request={editor} rows={rows} sources={sources} close={()=>setEditor(null)}
+    {editor && <VariableEditor key={editor.kind} request={editor} rows={rows} sources={sources} close={()=>setEditor(null)}
       save={(id,config)=>{
         edit([id],config); setPicked([id]); anchor.current=id;
         if(editor.kind!=="Properties") {
