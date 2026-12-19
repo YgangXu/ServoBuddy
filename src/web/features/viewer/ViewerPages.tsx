@@ -107,8 +107,10 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   const draggedChannel = useRef<string | null>(null);
   const dropSeries = (plotName: string, event: DragEvent) => {
     event.preventDefault();
-    const channelId = event.dataTransfer.getData("text/plain") || draggedChannel.current;
+    const channelId = draggedChannel.current;
+    const payload = event.dataTransfer.getData("text/plain");
     draggedChannel.current = null;
+    if (payload && payload !== channelId) return;
     if (!plotName || !channelId || !monitor.variables.some(item => item.id === channelId)) return;
     setSeriesMenu(null);
     setTree(current => addSeries(selectPlot(current, plotName), plotName, channelId, monitor.visibleIds));
@@ -174,7 +176,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
               <ul
                 className="mcu-series"
                 aria-label="plot series"
-                onDragOver={event => event.preventDefault()}
+                onDragOver={event => { if (draggedChannel.current) event.preventDefault(); }}
                 onDrop={event => dropSeries(tree.selectedPlot, event)}
               >
                 {selected && !statOptions.length ? <li className="mcu-drop-hint">拖入变量添加曲线</li> : null}
