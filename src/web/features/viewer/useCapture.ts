@@ -3,6 +3,8 @@ import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
 import {useColumns} from "@/features/monitor/useColumns";
 import {crossing, windowOf, type Trigger, type Capture} from "./capture";
 
+const emptyColumns: ReadonlyMap<string, number[]> = new Map();
+
 export function useCapture(monitor: Pick<LiveMonitor, "variables" | "frame" | "status">, ids: string[]) {
   const [pending, setPending] = useState<Trigger | "freeze" | null>(null);
   const [snapshot, setSnapshot] = useState<Capture | null>(null);
@@ -45,6 +47,9 @@ export function useCapture(monitor: Pick<LiveMonitor, "variables" | "frame" | "s
     setLength(count);
   };
   return {pending, arm:setPending, reset, view, total, offset, setOffset, length, resize,
-    columns:view ? {data:view.data, error:""} : live};
+    columns:view ? {data:view.data, error:""} :
+      !running && live.sourceFrame !== monitor.frame
+        ? {data:emptyColumns, error:live.error}
+        : live};
 }
 export type CaptureState = ReturnType<typeof useCapture>;

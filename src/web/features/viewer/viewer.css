@@ -412,17 +412,13 @@
 .vars .mcu-name button {max-width:135px;overflow:hidden;text-overflow:ellipsis}
 .vars .mcu-name .mcu-swatch {flex-shrink:0}
 
-.curve-legend, .curve-style {
-  display:flex; align-items:center; gap:6px; overflow-x:auto; flex:none;
-  padding:2px 6px; white-space:nowrap; font-size:12px;
+.curve-body[data-sample-hover] {position:relative}
+.sample-readout {position:absolute; inset:0; pointer-events:none; overflow:hidden}
+.sample-readout > i {position:absolute; top:19px; bottom:31px; border-left:1px dashed #66849e}
+.sample-card {
+  position:absolute; top:18px; max-height:calc(100% - 48px); max-width:calc(100% - 76px);
+  display:grid; gap:3px; padding:5px 8px; overflow:hidden; white-space:nowrap;
+  background:rgba(255,255,255,.94); color:#183b59; border:1px solid #aac1d4;
+  border-radius:4px; font:12px ui-monospace,monospace;
 }
-.curve-legend span, .curve-legend button, .curve-style label {
-  display:inline-flex; align-items:center; gap:4px;
-}
-.curve-legend button {background:transparent; color:inherit; border:0; padding:2px 4px; cursor:pointer}
-.curve-legend button:hover, .curve-legend button[aria-expanded=true] {background:#d9eaff; color:#153a67}
-.curve-legend button[aria-pressed=false] {opacity:.55; text-decoration:line-through}
-.curve-legend i {width:20px}
-.curve-style {background:#edf3fb; color:#233950}
-.curve-style input[type=color] {width:30px; height:22px; padding:0}
-.curve-style input[type=range] {width:75px}
+.sample-card span {overflow:hidden; text-overflow:ellipsis}

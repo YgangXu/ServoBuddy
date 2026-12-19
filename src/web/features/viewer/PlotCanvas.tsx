@@ -6,10 +6,11 @@ import {PlotTile} from "./PlotTile";
 import type {Project} from "./project";
 import {duplicatePlot,updatePlot} from "./plotTree";
 import {ValuePlot} from "./ValuePlot";
+import {SampleReadout} from "./SampleReadout";
 import {CurveLegend} from "./CurveLegend";
 import {defaults, numberText} from "./plotData";
 import {seriesForPlot, visiblePlots, type PlotTree} from "./plotTree";
-import {indexSeconds, type Measurement} from "./useMeasurement";
+import type {Measurement} from "./useMeasurement";
 
 interface Props {
   controls: ReactNode;
@@ -85,9 +86,10 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
   useEffect(() => {
     hostRef.current?.setMarker("x1", marks.x1);
   }, [marks.x1, markerTarget, selected?.visible, mode]);
-  const seconds = (index: number) => monitor.frame ? indexSeconds(monitor.frame, index) : 0;
   const cursorDelta = cursors.x0 != null && cursors.x1 != null
-    ? Math.abs(seconds(cursors.x1) - seconds(cursors.x0)) : 0;
+    && monitor.frame ? Math.abs(cursors.x1 - cursors.x0) *
+      Math.abs(monitor.frame.time_end_ns - monitor.frame.time_start_ns) /
+      Math.max(1, monitor.frame.last_sample_index - firstSample) / 1e9 : 0;
   return (
     <section className="mcu-plots" aria-label="Plots">
       {controls}
@@ -100,7 +102,7 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
         {selected && <button onClick={() => edit(selected.name)}>图形属性</button>}
         {mode === "Curve" && <>
           <button disabled={follow} onClick={() => hostRef.current?.fit()}>适应窗口</button>
-          <span>滚轮缩放 · 拖动平移</span>
+          <span title="刻度上滚轮缩放、拖动平移、双击复位该轴 · Shift + 左键框选时间段 · Esc 取消">滚轮缩放 · 拖动平移{stopped && " · 悬停读数"}</span>
           {cursors.x0 != null && cursors.x1 != null && measuring &&
             <output>Δt {numberText(cursorDelta)} s · 1/Δt {numberText(cursorDelta ? 1/cursorDelta : undefined)} Hz</output>}
         </>}
@@ -129,7 +131,7 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
               <CurveLegend series={plotSeries(plot)} options={plot.options ?? defaults}
                 change={options => patch({tree:updatePlot(tree, plot.name, {options})})}>
               {visible => <div className="curve-body" data-time-zoom={follow ? undefined : "enabled"}
-                title={follow ? undefined : "在左侧或底部刻度上滚轮缩放、拖动平移、双击复位该轴 · 图内 Shift + 左键框选时间段 · Esc 取消 · 双击复位双轴"} data-playhead-label="触发" data-x-min={plot.options?.xRange?.[0]} data-x-max={plot.options?.xRange?.[1]}
+                data-sample-hover={stopped ? "on" : undefined} data-playhead-label="触发" data-x-min={plot.options?.xRange?.[0]} data-x-max={plot.options?.xRange?.[1]}
                 data-y-min={plot.options?.yRange?.[0]} data-y-max={plot.options?.yRange?.[1]}
                 data-width={plot.options?.width} data-dash={plot.options?.dash} data-grid={plot.options?.grid ?? true}>
               <WaveformHost
@@ -145,6 +147,8 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
                   old?.x0 === edges?.x0 && old?.x1 === edges?.x1 ? old : edges) : undefined}
                 aria-label={plot.name}
               />
+              {stopped && monitor.frame && <SampleReadout frame={monitor.frame} columns={columns} series={visible}
+                linked={linked && measuring && plot.name !== tree.selectedPlot ? cursors : undefined} />}
               </div>}
               </CurveLegend>
             ) : null}

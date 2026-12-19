@@ -97,11 +97,19 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.locator(".plot-tools output").waitFor();
     await page.getByLabel("游标测量").getByText(/current.*Δ -?[0-9]/).waitFor();
     await canvas.hover();
+    const hoverCard = page.getByLabel("悬停读数");
+    await hoverCard.getByText(/^#\d+ · /).waitFor();
+    await hoverCard.getByText(/current.*-?\d/).waitFor();
+    await page.mouse.move(1, 1);
+    await hoverCard.waitFor({state:"detached"});
+    await canvas.hover();
     await page.mouse.wheel(0, -120);
     await page.waitForFunction(() => Number(document.querySelector(".curve-body canvas")?.dataset.zoom) > 1);
     await page.getByRole("button", {name:"适应窗口"}).click();
     assert.equal(await canvas.getAttribute("data-zoom"), "1");
     const box = await canvas.boundingBox();
+    const marker = await canvas.getAttribute("data-marker-x0");
+    assert.ok(marker && Number.isInteger(Number(marker)));
     const dragTime = async (from, to, cancel = false) => {
       const x = f => box.x + 52 + (box.width - 65) * f;
       const y = box.y + box.height / 2;

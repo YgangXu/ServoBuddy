@@ -153,6 +153,30 @@ export class Waveform {
       this.drag = {x: event.clientX, offset: this.offset};
       try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
     });
+    let hovering = false;
+    const clearHover = () => {
+      if (!hovering) return;
+      hovering = false;
+      canvas.dispatchEvent(new CustomEvent("viewer-sample", {detail:null}));
+    };
+    for (const name of ["pointerleave", "pointerdown", "pointercancel", "wheel", "waveform-apply"]) {
+      listen(name, clearHover);
+    }
+    listen("pointermove", event => {
+      if (!this.frame || event.buttons || !canvas.parentElement?.dataset?.sampleHover) return;
+      const y = event.clientY - canvas.getBoundingClientRect().top;
+      const fraction = this.plotFraction(event.clientX);
+      if (y < 19 || y > canvas.clientHeight - 31 || fraction < 0 || fraction > 1) return clearHover();
+      const index = this.indexAt(event.clientX);
+      if (index < this.frame.first_sample_index || index > this.frame.last_sample_index) return clearHover();
+      const {first, last} = this.bounds();
+      const position = (index - first) / (last - first);
+      if (!(position >= 0 && position <= 1)) return clearHover();
+      hovering = true;
+      canvas.dispatchEvent(new CustomEvent("viewer-sample", {detail:{
+        index, x:52 + position * (canvas.clientWidth - 65), right:position > .5
+      }}));
+    });
     listen("pointermove", event => {
       if (this.amplitude.drag) {
         this.amplitude.move(event, canvas.clientHeight - 50);
@@ -268,7 +292,7 @@ export class Waveform {
     } else {
       const {first, last} = this.bounds();
       const fraction = which === "x1" ? 2 / 3 : 1 / 3;
-      this[key] = Math.round(first + Math.max(1, last - first) * fraction);
+      this[key] = this.markerSample(first + (last - first) * fraction);
     }
     this.emitMarkers();
     this.draw();
@@ -313,9 +337,14 @@ export class Waveform {
     return best ? best.id : null;
   }
 
+  markerSample(index) {
+    return Math.max(this.frame.first_sample_index, Math.min(this.frame.last_sample_index, Math.round(index)));
+  }
+
   moveMarker(id, clientX) {
     const key = id === "x1" ? "markerX1" : "markerX0";
-    this[key] = this.indexAt(clientX);
+    if (!this.frame) return;
+    this[key] = this.markerSample(this.indexAt(clientX));
     this.emitMarkers();
     this.draw();
   }
