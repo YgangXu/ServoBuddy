@@ -1,4 +1,5 @@
 import {symbolId} from "./symbolUpdate";
+import {sizeType} from "./postprocess";
 import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
 import type {Project,VariableConfig} from "./project";
 import {COLORS} from "@/services/api/samples";
@@ -15,9 +16,9 @@ export function formatValue(value:number, config:VariableConfig) {
 export function sourceRows(monitor:LiveMonitor, project:Project) {
 
   const rows=[
-    ...monitor.variables.map(v=>({...v,address:"—",type:"f32",offline:false})),
+    ...monitor.variables.map(v=>({...v,address:"—",type:"float",offline:false})),
     ...project.symbols.map(s=>({id:symbolId(s),name:s.name,unit:"",source:"ELF",
-      address:s.address,type:s.size+" B",offline:true})),
+      address:s.address,type:sizeType(s.size),offline:true})),
   ];
   return rows;
 }

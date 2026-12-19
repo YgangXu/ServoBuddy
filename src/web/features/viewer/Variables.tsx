@@ -35,7 +35,8 @@ export function Variables({project,sources,remove,symbols,rows,draggedChannel,pa
     const alias = copy ? nextName(origin.name + "_copy_") : nextName("-new");
     const id = "watch:" + crypto.randomUUID();
     patch({
-      variables:{...project.variables,[id]:{alias, sourceId:origin.sourceId, color:copy ? origin.color : undefined, hidden:true}},
+      variables:{...project.variables,[id]:{...(copy ? origin.config : {}), alias, sourceId:origin.sourceId,
+        color:copy ? origin.color : undefined, hidden:true, removed:undefined}},
       order:[...project.order.filter(item => item !== id), id],
     });
     setPicked([id]);

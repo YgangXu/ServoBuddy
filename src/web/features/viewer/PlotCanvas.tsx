@@ -140,7 +140,12 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
                 series={seriesForPlot(plot, monitor.series, monitor.visibleIds)} />
             ) : plot ? (
               <CurveLegend series={plotSeries(plot)} options={plot.options ?? defaults}
-                change={options => patch({tree:updatePlot(tree, plot.name, {options})})}>
+                change={options => patch({tree:updatePlot(tree, plot.name, {options})})}
+                markerValue={plot.name === tree.selectedPlot && marks.x0 && cursors.x0 != null ? id => {
+                  const column = columns.data.get(id);
+                  const value = column?.[cursors.x0! - firstSample];
+                  return value;
+                } : undefined}>
               {visible => <div className="curve-body" data-time-zoom={follow ? undefined : "enabled"}
                 onDoubleClick={() => { if (plot.name === tree.selectedPlot && !follow) hostRef.current?.fit(); }}
                 data-sample-hover={stopped ? "on" : undefined}

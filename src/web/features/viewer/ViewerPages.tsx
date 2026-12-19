@@ -3,6 +3,7 @@ import type {SymbolImportHandle} from "./SymbolImport";
 import {ProjectFiles,restoreDraft} from "./ProjectFiles";
 import {removeWatches,watchColumns} from "./watchList";
 import {sourceRows,variableRows} from "./variableModel";
+import {transformColumns, transformSeries} from "./postprocess";
 import type {Project,VariableConfig} from "./project";
 import {useCapture} from "./useCapture";
 import {ViewerSplitter} from "./ViewerSplitter";
@@ -52,10 +53,10 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   const variables=rows.filter(r=>!r.offline);
   const catalog=new Map(variables.map(r=>[r.id,r]));
   const monitor={...source, variables,visibleIds:variables.filter(r=>!r.config.hidden).map(r=>r.id),
-    series:variables.flatMap(r=>{
+    series:transformSeries(variables, variables.flatMap(r=>{
       const series=byChannel.get(r.sourceId);
       return series ? [{...series,channelId:r.id,name:r.name+(r.unit && r.unit!=="1"?" ("+r.unit+")":""),color:r.color}] : [];
-    })};
+    }))};
   const [editor, setEditor] = useState<EditTarget | null>(null);
   const [seriesMenu, setSeriesMenu] = useState<string | null>(null);
   const [markerOn, setMarkerOn] = useState<Record<string, {x0: boolean; x1: boolean}>>({});
@@ -88,7 +89,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
 
   const capture = useCapture(source, valueIds);
   const {view} = capture;
-  const columns = {data:watchColumns(variables,capture.columns.data),error:capture.columns.error};
+  const columns = {data:transformColumns(variables, watchColumns(variables,capture.columns.data)),error:capture.columns.error};
   const frame = view?.frame ?? monitor.frame;
   const live = streaming && !view;
   const follow = Boolean(monitor.subscribed && !monitor.paused && live);
@@ -269,7 +270,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                   </li>
                 ))}
               </ul>
-              <PlotExport name={tree.selectedPlot} frame={frame} channels={statOptions} streaming={live} captured={view ? columns.data : undefined} />
+              <PlotExport name={tree.selectedPlot} frame={frame} channels={statOptions} streaming={live}
+                captured={view ? columns.data : undefined} views={variables} />
             </div>
           </PlotNavigator>
           </div>

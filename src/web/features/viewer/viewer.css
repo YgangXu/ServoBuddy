@@ -603,7 +603,10 @@ ul.mcu-groups {
 .var-dismiss {position:fixed; inset:0; z-index:1000}
 .var-context {position:fixed; z-index:1001; display:grid; gap:2px; width:180px; padding:4px;
   background:#fff; border:1px solid #b7cadd; border-radius:5px; box-shadow:0 5px 16px #16305224;
-  max-height:min(330px,95vh); overflow:auto}
+  max-height:min(330px,95vh); overflow:visible}
+.var-nest {position:relative}
+.var-flyout {position:absolute; left:100%; top:0; display:grid; gap:2px; width:120px; padding:4px;
+  background:#fff; border:1px solid #b7cadd; border-radius:5px}
 .vars .var-context button {text-align:left; padding:6px; border:0}
 .var-context button[data-nest=true] {padding-left: 18px}
 
@@ -726,6 +729,11 @@ ul.mcu-groups {padding: 4px}
   font-size: 11px;
   line-height: 14px;
   text-align: center;
+}
+.acq-elf .var-help, h3 .var-help, .variable-editor .var-help, .symbol-preview .var-help {
+  position: static;
+  display: inline-block;
+  flex: 0 0 auto;
 }
 .vars input[type=color] {
   width: 16px;

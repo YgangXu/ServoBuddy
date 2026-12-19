@@ -1,6 +1,7 @@
 import {useEffect, useState} from "react";
 import {fetchProbes} from "@/features/monitor/api";
 import {clampAcquisition, type Acquisition} from "./project";
+import {HelpMark} from "./HelpMark";
 
 export function RefreshSelect({refreshMs,setRefreshMs,label}:{
   refreshMs:number; setRefreshMs:(ms:number)=>void; label:string;
@@ -16,6 +17,7 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
   change:(next:Acquisition)=>void; locked?:boolean;
 }) {
   const [devices, setDevices] = useState<string[]>([]);
+  const [targetNote, setTargetNote] = useState("");
   const [draft, setDraft] = useState(acquisition);
   useEffect(() => { setDraft(acquisition); }, [acquisition]);
   function commit(next: Acquisition) {
@@ -57,10 +59,31 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
       <input type="checkbox" aria-label="Stop on *.elf change" disabled={locked}
         checked={draft.stopOnElf} onChange={event => commit({...draft, stopOnElf: event.target.checked})} />
     </label>
-    {field("Sampling [Hz]:", String(draft.sampleHz), "sampleHz", true)}
-    {field("Max points:", String(draft.maxPoints), "maxPoints", true)}
-    {field("Max view points:", String(draft.maxViewPoints), "maxViewPoints", true)}
-    <h3>Debug Probe</h3>
+    <label className="trace-field"><span>Sampling [Hz]:</span>
+      <span className="acq-elf">
+        <input aria-label="Sampling [Hz]:" disabled={locked} value={String(draft.sampleHz)}
+          onChange={event => setDraft({...draft, sampleHz: Number(event.target.value)})}
+          onBlur={() => commit(draft)} />
+        <HelpMark text="Maximum sampling frequency. Depending on the used debug probe it can be reached or not."/>
+      </span>
+    </label>
+    <label className="trace-field"><span>Max points:</span>
+      <span className="acq-elf">
+        <input aria-label="Max points:" disabled={locked} value={String(draft.maxPoints)}
+          onChange={event => setDraft({...draft, maxPoints: Number(event.target.value)})}
+          onBlur={() => commit(draft)} />
+        <HelpMark text="Max points used for a single series after which the oldest points will be overwritten."/>
+      </span>
+    </label>
+    <label className="trace-field"><span>Max view points:</span>
+      <span className="acq-elf">
+        <input aria-label="Max view points:" disabled={locked} value={String(draft.maxViewPoints)}
+          onChange={event => setDraft({...draft, maxViewPoints: Number(event.target.value)})}
+          onBlur={() => commit(draft)} />
+        <HelpMark text="Max points used for a single series that will be shown in the viewport without scroling."/>
+      </span>
+    </label>
+    <h3>Debug Probe <HelpMark text="Select the debug probe type and the serial number of the probe to unlock the START button."/></h3>
     <label className="trace-field"><span>Debug probe:</span>
       <select aria-label="Debug probe" disabled={locked} value={draft.probe}
         onChange={event => commit({...draft, probe: event.target.value as Acquisition["probe"], probeSerial: ""})}>
@@ -84,7 +107,8 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
           <input aria-label="Target name" disabled={locked} value={draft.targetName}
             onChange={event => setDraft({...draft, targetName: event.target.value})}
             onBlur={() => commit(draft)} />
-          <button type="button" aria-label="读取目标名" disabled={locked}>...</button>
+          <button type="button" aria-label="读取目标名" disabled={locked}
+            onClick={() => setTargetNote(draft.probeSerial ? "探针未连接，无法读取目标名" : "No devices found")}>...</button>
         </span>
       </label>
       <label className="trace-field"><span>Mode:</span>
@@ -92,9 +116,10 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
           onChange={event => commit({...draft, probeMode: event.target.value as Acquisition["probeMode"]})}>
           <option>NORMAL</option><option>HSS</option>
         </select>
+        <HelpMark text="Select normal or high speed sampling (HSS) mode"/>
       </label>
     </>}
-    <h3>Logging</h3>
+    <h3>Logging <HelpMark text="Log all registered variables values to a selected log directory. File is created automatically and overwritten on each start."/></h3>
     <label className="trace-field"><span>Log to file:</span>
       <input type="checkbox" aria-label="Log to file" disabled={locked}
         checked={draft.logToFile} onChange={event => commit({...draft, logToFile: event.target.checked})} />
@@ -113,6 +138,7 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
     </label>
     <h3>Advanced</h3>
     {field("GDB command:", draft.gdbCommand, "gdbCommand")}
+    {targetNote && <p role="status">{targetNote}</p>}
     <p className="acq-note">当前采集仍走仿真器。探针列表只做发现，不连接设备，也不读写目标。日志写到工作区内的 CSV。</p>
   </div>;
 }

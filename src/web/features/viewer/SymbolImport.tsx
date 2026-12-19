@@ -2,6 +2,7 @@ import {forwardRef,useEffect,useImperativeHandle,useMemo,useRef,useState} from "
 import type {Project,SymbolInfo} from "./project";
 import {applySymbols,planSymbols,symbolId} from "./symbolUpdate";
 import {inspectObjects} from "../firmware/elf";
+import {HelpMark} from "./HelpMark";
 
 interface Props {
   project:Project;
@@ -24,6 +25,8 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
   const [status,setStatus]=useState("");
   const [open,setOpen]=useState(false);
   const [objects,setObjects]=useState<SymbolInfo[]>([]);
+  const [stale,setStale]=useState(false);
+  const [spin,setSpin]=useState(0);
   useImperativeHandle(ref, () => ({choose: () => file.current?.click()}));
   function abort() {
     sequence.current++;
@@ -57,6 +60,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     if (!result) return;
     const changes = planSymbols(project, result.objects, true, result.truncated).filter(item => item.allowed);
     commit({...applySymbols(project, changes), elfName: chosen.current.name});
+    setStale(false);
     setStatus("已更新 " + changes.length + " 个地址");
   }
   useEffect(() => {
@@ -65,15 +69,24 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
       const current = chosen.current;
       if (!current || current.lastModified === stamp.current) return;
       stamp.current = current.lastModified;
+      setStale(true);
       if (stopOnElf) onElfChange?.();
       if (refreshOnElf) void updateAddresses();
     }, 1000);
     return () => window.clearInterval(timer);
   }, [refreshOnElf, stopOnElf, project]);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = window.setInterval(() => setSpin(value => value + 1), 50);
+    return () => window.clearInterval(timer);
+  }, [busy]);
+  const mark = busy ? " " + "|/-\\"[spin & 3] : "";
   const elfReady = Boolean(project.elfName);
   return <>
     <button disabled={busy || !elfReady} onClick={() => { setOpen(true); void refreshList(); }}>Import variables from *.elf</button>
-    <button disabled={busy || !elfReady} onClick={() => { void updateAddresses(); }}>Update variable addresses</button>
+    <button disabled={busy || !elfReady} onClick={() => { void updateAddresses(); }}>
+      {stale && !refreshOnElf ? "Click to reload *.elf changes!" : "Update variable addresses" + mark}
+    </button>
     <input ref={file} type="file" hidden accept=".elf,.axf" aria-label="ELF 文件" onChange={e=>{
       const input=e.target.files?.[0]; e.target.value="";
       if (!input) return;
@@ -84,7 +97,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     }}/>
     {busy && <small role="status">Refresh</small>}
     {status && <small role="status">{status}</small>}
-    {open && <ImportVariables objects={objects} project={project} refresh={() => { void refreshList(); }}
+    {open && <ImportVariables objects={objects} project={project} busy={busy} mark={mark} refresh={() => { void refreshList(); }}
       dismiss={() => setOpen(false)} apply={selected => {
         const existing = new Set(project.symbols.map(item => item.name));
         const skipped = selected.filter(item => existing.has(item.name)).map(item => item.name);
@@ -97,8 +110,8 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
   </>;
 });
 
-function ImportVariables({objects, project, refresh, dismiss, apply}:{
-  objects:SymbolInfo[]; project:Project; refresh:()=>void; dismiss:()=>void;
+function ImportVariables({objects, project, busy, mark, refresh, dismiss, apply}:{
+  objects:SymbolInfo[]; project:Project; busy:boolean; mark:string; refresh:()=>void; dismiss:()=>void;
   apply:(items:SymbolInfo[])=>void;
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
@@ -118,8 +131,10 @@ function ImportVariables({objects, project, refresh, dismiss, apply}:{
   }
   return <dialog className="mcu-dialog symbol-preview" ref={dialog} aria-label="Import Variables" onClose={dismiss}>
     <h2>Import Variables</h2>
-    <button type="button" onClick={refresh}>Refresh</button>
-    <label>search <input aria-label="search" value={query} onChange={e=>setQuery(e.target.value)} /></label>
+    <button type="button" disabled={busy} onClick={refresh}>{"Refresh" + mark}</button>
+    <label>search <input aria-label="search" value={query} onChange={e=>setQuery(e.target.value)} />
+      <HelpMark text="Import feature is still in Beta. If you're unable to find your variable on the list please open an issue on GitHub (remember to attach your *.elf file)."/>
+    </label>
     <div className="axis-results"><table>
       <thead><tr><th>Name</th><th>Address</th></tr></thead>
       <tbody>{filtered.map(item =>

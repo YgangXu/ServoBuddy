@@ -139,19 +139,20 @@ export function PlotNavigator({plotDrag,tree, setTree, dropSeries, edit, childre
           <div className="var-dismiss" onPointerDown={() => setMenu(null)} onContextMenu={event => { event.preventDefault(); setMenu(null); }} />
           <div className="var-context" role="menu" aria-label={menu.kind === "group" ? "group menu" : "plot menu"}
             style={{left: menu.x, top: menu.y}}>
-            <button type="button" role="menuitem" onClick={() => setMenu({...menu, nest: !menu.nest})}>New</button>
-            {menu.nest && menu.kind === "group" ? (
-              <button type="button" role="menuitem" data-nest="true" onClick={() => {
-                const next = addGroup(tree);
-                setTree(next); setMenu(null); edit("group", next.activeGroup);
-              }}>Group</button>
-            ) : null}
-            {menu.nest ? (
-              <button type="button" role="menuitem" data-nest="true" onClick={() => {
-                const next = addPlot(tree, menu.kind === "group" ? menu.name : tree.activeGroup);
-                setTree(next); setMenu(null); edit("plot", next.selectedPlot);
-              }}>Plot</button>
-            ) : null}
+            <div className="var-nest" onMouseEnter={() => setMenu({...menu, nest: true})}>
+              <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={menu.nest}
+                onClick={() => setMenu({...menu, nest: true})}>New</button>
+              {menu.nest ? <div className="var-flyout" role="menu" aria-label="New">
+                {menu.kind === "group" ? <button type="button" role="menuitem" onClick={() => {
+                  const next = addGroup(tree);
+                  setTree(next); setMenu(null); edit("group", next.activeGroup);
+                }}>Group</button> : null}
+                <button type="button" role="menuitem" onClick={() => {
+                  const next = addPlot(tree, menu.kind === "group" ? menu.name : tree.activeGroup);
+                  setTree(next); setMenu(null); edit("plot", next.selectedPlot);
+                }}>Plot</button>
+              </div> : null}
+            </div>
             <button type="button" role="menuitem" onClick={() => {
               setTree(current => (menu.kind === "group" ? deleteGroup(current, menu.name) : deletePlot(current, menu.name)));
               setMenu(null);

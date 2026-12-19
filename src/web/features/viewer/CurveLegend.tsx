@@ -7,11 +7,12 @@ interface Props {
   series: WaveformSeries[];
   options: Options;
   change: (options: Options) => void;
+  markerValue?: (id: string) => number | undefined;
   children: (visible: WaveformSeries[]) => ReactNode;
 }
 
 /** Plot-local presentation only. Keep point buffers and channel assignments intact. */
-export function CurveLegend({series, options, change, children}: Props) {
+export function CurveLegend({series, options, change, markerValue, children}: Props) {
   const {id:focus, show:setFocus} = useContext(ChannelHighlight);
   const [editing, setEditing] = useState<string>();
   const styles = new Map<string, CurveStyle>(options.curves?.map(item => [item.id, item] as const));
@@ -34,7 +35,8 @@ export function CurveLegend({series, options, change, children}: Props) {
         const id = item.channelId;
         if (!id) return null;
         const style = styles.get(id);
-        const name = item.name || id;
+        const marked = markerValue?.(id);
+        const name = (item.name || id) + (marked != null && Number.isFinite(marked) ? " = " + marked : "");
         return <span key={id} data-highlight={focus===id} onMouseEnter={() => setFocus(id)} onMouseLeave={() => setFocus(undefined)}>
           <button type="button" aria-label={"显示曲线 " + name} aria-pressed={!style?.hidden}
             onFocus={() => setFocus(id)} onBlur={() => setFocus(undefined)}

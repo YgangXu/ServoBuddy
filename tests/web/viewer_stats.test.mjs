@@ -9,6 +9,7 @@ import {pairs, switchMode, xyPath} from "../../src/web/features/viewer/plotData.
 import {removeWatches,watchColumns} from "../../src/web/features/viewer/watchList.ts";
 import {newProject,readProject} from "../../src/web/features/viewer/project.ts";
 import {applySymbols,planSymbols,symbolId} from "../../src/web/features/viewer/symbolUpdate.ts";
+import {transformSample,transformColumns} from "../../src/web/features/viewer/postprocess.ts";
 import {readObjects} from "../../src/web/features/firmware/elf.ts";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
@@ -373,4 +374,33 @@ test("missing, ambiguous, resized, truncated and conflicting symbols cannot repl
   }
   project.variables[symbolId(after)]={alias:"reserved"};
   assert.equal(planSymbols(project,[after],true,false)[0].allowed,false);
+});
+
+test("MCUViewer postprocessing shifts, masks and interprets fixed-point samples", () => {
+  const row = {id:"speed", name:"speed", type:"float", config:{}};
+  assert.equal(transformSample(1.5, row), 1.5);
+  const shifted = transformSample(16, {id:"n", name:"n", type:"uint32_t", config:{shift:4, mask:"0x0000000F", baseType:"uint32_t"}});
+  assert.equal(shifted, 1);
+  const frac = transformSample(0x00018000, {id:"q", name:"q", type:"int32_t",
+    config:{baseType:"int32_t", highLevel:"signed fixed point", fractionalBits:15, base:"2"}});
+  assert.equal(frac, 6);
+  const columns = transformColumns(
+    [{id:"q", name:"q", type:"int32_t", config:{baseType:"int32_t", highLevel:"unsigned fixed point", fractionalBits:1, base:"speed"}},
+     {id:"speed", name:"speed", type:"float", config:{}}],
+    new Map([["q",[2]],["speed",[4]]]),
+  );
+  assert.equal(columns.get("q")[0], 4);
+});
+
+test("update from elf off keeps the previous address when the symbol moves", () => {
+  const project = newProject();
+  const before = {name:"speed", address:"0x1000", size:4};
+  const after = {...before, address:"0x2000"};
+  project.symbols = [before];
+  project.variables[symbolId(before)] = {updateFromElf:false, address:"0x1000"};
+  const plan = planSymbols(project, [after], true, false);
+  const next = applySymbols(project, plan);
+  assert.deepEqual(next.symbols, [before, after]);
+  assert.equal(next.variables[symbolId(before)].address, "0x1000");
+  assert.equal(next.variables[symbolId(after)], undefined);
 });

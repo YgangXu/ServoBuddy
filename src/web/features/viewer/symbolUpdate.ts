@@ -43,10 +43,16 @@ export function applySymbols(project:Project, changes:SymbolChange[]): Partial<P
     if (item.before) moved.set(symbolId(item.before),item.after);
     else additions.push(item.after);
   }
-  const symbols=project.symbols.map(s=>moved.get(symbolId(s)) ?? s).concat(additions);
+  const frozen = (id:string) => project.variables[id]?.updateFromElf === false;
+  const symbols=project.symbols.flatMap(s=>{
+    const next=moved.get(symbolId(s));
+    if (next && frozen(symbolId(s))) return [s, next];
+    return [next ?? s];
+  }).concat(additions);
   if (symbols.length>2000) throw new Error("工程最多保存 2000 个符号，请减少选择。");
   if (new Set(symbols.map(symbolId)).size!==symbols.length) throw new Error("重复符号，未应用更新。");
   function mapped(id:string) {
+    if (frozen(id)) return id;
     const replacement=moved.get(id);
     return replacement ? symbolId(replacement) : id;
   }
