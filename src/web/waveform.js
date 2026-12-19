@@ -1,8 +1,50 @@
 import {projectFrame, drawTraces} from "./waveformProjection.js";
 
+// Per-curve inspection state. Never publish amplitude ranges to time-linked plots.
+class AmplitudeAxis {
+  reset() {
+    this.override = null;
+    this.drag = null;
+  }
+
+  resolve(min, max, config) {
+    if (this.config !== config) this.reset();
+    this.config = config;
+    this.base = {min, max};
+    return this.override ?? this.base;
+  }
+
+  set(min, max) {
+    if (max > min && Number.isFinite(max - min)) this.override = {min, max};
+  }
+
+  wheel(fraction, delta) {
+    if (!this.base || !delta) return;
+    const {min, max} = this.override ?? this.base;
+    const baseSpan = this.base.max - this.base.min;
+    const span = Math.max(baseSpan / 64, Math.min(baseSpan * 64,
+      (max - min) * (delta < 0 ? .8 : 1.25)));
+    const anchor = max - fraction * (max - min);
+    this.set(anchor - (1 - fraction) * span, anchor + fraction * span);
+  }
+
+  start(event) {
+    const range = this.override ?? this.base;
+    if (range) this.drag = {...range, id: event.pointerId, y: event.clientY};
+  }
+
+  move(event, height) {
+    const {id, y, min, max} = this.drag;
+    if (event.pointerId !== id || height <= 0) return;
+    const shift = (event.clientY - y) * (max - min) / height;
+    this.set(min + shift, max + shift);
+  }
+}
+
 export class Waveform {
   constructor(canvas, onCursor, axisLabel = null) {
     this.canvas = canvas;
+    this.amplitude = new AmplitudeAxis();
     this.context = canvas.getContext("2d");
     this.onCursor = onCursor;
     this.axisLabel = axisLabel;
@@ -34,9 +76,24 @@ export class Waveform {
       this.markerX1=x1;
       this.draw();
     });
+    const axisAt = event => {
+      if (!canvas.parentElement?.dataset?.timeZoom) return null;
+      const {left, top} = canvas.getBoundingClientRect();
+      const x = event.clientX - left, y = event.clientY - top;
+      if (x < 52 && y >= 19 && y <= canvas.clientHeight - 31) return "y";
+      if (y > canvas.clientHeight - 31 && x >= 52) return "x";
+      return null;
+    };
     listen("wheel", event => {
       event.preventDefault();
-      if (!this.inspect || this.zoomBox) return;
+      if (!this.inspect || this.zoomBox || this.amplitude.drag) return;
+      if (axisAt(event) === "y") {
+        if (!this.frame) return;
+        const y = event.clientY - canvas.getBoundingClientRect().top - 19;
+        this.amplitude.wheel(y / Math.max(1, canvas.clientHeight - 50), event.deltaY);
+        this.draw();
+        return;
+      }
       const anchor = 1 - Math.min(1, Math.max(0, this.plotFraction(event.clientX)));
       const previousSpan = 1 / this.zoom;
       this.zoom = Math.min(64, Math.max(1, this.zoom * (event.deltaY < 0 ? 1.25 : .8)));
@@ -62,7 +119,16 @@ export class Waveform {
     listen("lostpointercapture", cancelZoom);
     listen("pointerdown", event => {
       if (!this.inspect) return;
-      if (this.zoomBox) return;
+      if (this.zoomBox || this.amplitude.drag) return;
+      const axis = axisAt(event);
+      if (axis) {
+        if (!this.frame || event.button !== 0) return;
+        event.preventDefault();
+        canvas.setPointerCapture(event.pointerId);
+        if (axis === "y") this.amplitude.start(event);
+        else this.drag = {x: event.clientX, offset: this.offset, axis: true};
+        return;
+      }
       if (event.shiftKey && event.button === 0 && canvas.closest("[data-time-zoom]")) {
         const start = this.plotFraction(event.clientX);
         if (!this.frame || start < 0 || start > 1) return;
@@ -88,6 +154,11 @@ export class Waveform {
       try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
     });
     listen("pointermove", event => {
+      if (this.amplitude.drag) {
+        this.amplitude.move(event, canvas.clientHeight - 50);
+        this.draw();
+        return;
+      }
       if (this.zoomBox) {
         if (this.zoomBox.id !== event.pointerId) return;
         this.zoomBox.end = Math.max(0, Math.min(1, this.plotFraction(event.clientX)));
@@ -103,13 +174,21 @@ export class Waveform {
         return;
       }
       if (!this.drag) return;
-      const delta = (event.clientX - this.drag.x) / canvas.clientWidth / this.zoom;
+      const delta = (event.clientX - this.drag.x) / Math.max(1, canvas.clientWidth - 65) / this.zoom;
       this.offset = Math.min(1 - 1 / this.zoom, Math.max(0, this.drag.offset + delta));
       this.publish();
       this.draw();
     });
     listen("pointercancel", () => { cancelZoom(); this.drag = null; this.markerDrag = null; this.statsDrag = null; });
+    listen("lostpointercapture", event => {
+      if (this.amplitude.drag?.id === event.pointerId) this.amplitude.drag = null;
+      if (this.drag?.axis) this.drag = null;
+    });
     listen("pointerup", event => {
+      if (this.amplitude.drag) {
+        if (event.pointerId === this.amplitude.drag.id) this.amplitude.drag = null;
+        return;
+      }
       if (this.zoomBox) {
         const {id, start} = this.zoomBox;
         if (id !== event.pointerId) return;
@@ -136,17 +215,26 @@ export class Waveform {
         this.statsDrag = null;
         return;
       }
-      if (this.drag && Math.abs(event.clientX - this.drag.x) < 5 && !this.markerControls) placeCursor(event.clientX);
+      if (this.drag && !this.drag.axis && Math.abs(event.clientX - this.drag.x) < 5 && !this.markerControls) placeCursor(event.clientX);
       this.drag = null;
       this.draw();
     });
     listen("click", event => {
-      if (!this.inspect || this.markerControls || (event.shiftKey && canvas.closest("[data-time-zoom]"))) return;
+      if (!this.inspect || axisAt(event) || this.markerControls || (event.shiftKey && canvas.closest("[data-time-zoom]"))) return;
       placeCursor(event.clientX);
     });
-    listen("dblclick", () => {
+    listen("dblclick", event => {
       if (!this.inspect) return;
-      this.fit();
+      const axis = axisAt(event);
+      if (axis === "y") {
+        this.amplitude.reset();
+        this.draw();
+      } else if (axis === "x") {
+        this.zoom = 1;
+        this.offset = 0;
+        this.draw();
+        this.publish();
+      } else this.fit();
     });
   }
 
@@ -154,6 +242,8 @@ export class Waveform {
     this.viewMode = mode;
     this.inspect = mode !== "follow";
     if (!this.inspect) {
+      this.amplitude.reset();
+      this.drag = null;
       this.zoomBox = null;
       this.zoom = 1;
       this.offset = 0;
@@ -318,7 +408,7 @@ export class Waveform {
     return seconds.toFixed(5);
   }
 
-  fit() { this.zoomBox = null; this.zoom = 1; this.offset = 0; this.draw(); this.publish(); }
+  fit() { this.amplitude.reset(); this.zoomBox = null; this.zoom = 1; this.offset = 0; this.draw(); this.publish(); }
 
   update(frame, series) { this.frame = frame; this.series = series; this.draw(); }
 
@@ -378,6 +468,18 @@ export class Waveform {
     const style = c.parentElement?.dataset;
     if (style?.yMin && style?.yMax && Number(style.yMax)>Number(style.yMin)) {
       ymin=Number(style.yMin); ymax=Number(style.yMax);
+    }
+    if (style?.timeZoom) {
+      const range = this.amplitude.resolve(ymin, ymax, [style.yMin, style.yMax].join(":"));
+      ymin = range.min;
+      ymax = range.max;
+      c.dataset.amplitudeMin = String(ymin);
+      c.dataset.amplitudeMax = String(ymax);
+      c.dataset.amplitudeMode = this.amplitude.override ? "inspect" : "base";
+    } else if (c.dataset.amplitudeMode) {
+      delete c.dataset.amplitudeMin;
+      delete c.dataset.amplitudeMax;
+      delete c.dataset.amplitudeMode;
     }
     const y = value => top + (ymax - value) / (ymax - ymin) * h;
     g.strokeStyle = c.parentElement?.dataset?.grid === "false" ? "transparent" : "#e4ebf3"; g.fillStyle = "#52667a";
