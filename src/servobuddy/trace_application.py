@@ -111,6 +111,8 @@ class TraceApplication:
                 for index in range(CHANNELS)
             ],
             "times": list(self.times),
+            "error_times": list(self.error_frames.times),
+            "delayed3_times": list(self.delayed3.times),
         }
 
     def start(self, options):

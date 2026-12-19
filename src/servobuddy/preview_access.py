@@ -88,13 +88,27 @@ def _checkout_identity() -> tuple[str, str]:
     return commit, branch
 
 
+def _ci_branch() -> str:
+    """GitHub Actions checks out a detached HEAD, so the branch is in the event env."""
+    head = (os.environ.get("GITHUB_HEAD_REF") or "").strip()
+    if head:
+        return head
+    ref = (os.environ.get("GITHUB_REF") or "").strip()
+    if ref.startswith("refs/heads/"):
+        return ref[len("refs/heads/"):]
+    name = (os.environ.get("GITHUB_REF_NAME") or "").strip()
+    if name and "/" not in name:
+        return name
+    return ""
+
+
 def deployment_info() -> dict[str, str]:
     commit = os.environ.get("RENDER_GIT_COMMIT") or os.environ.get("SERVOBUDDY_GIT_COMMIT") or ""
     branch = os.environ.get("RENDER_GIT_BRANCH") or os.environ.get("SERVOBUDDY_GIT_BRANCH") or ""
     if not commit or not branch:
         checkout_commit, checkout_branch = _checkout_identity()
         commit = commit or checkout_commit
-        branch = branch or checkout_branch
+        branch = branch or checkout_branch or _ci_branch()
     if not re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
         commit = ""
     branch = re.sub(r"[^A-Za-z0-9._/-]", "", branch)[:80]

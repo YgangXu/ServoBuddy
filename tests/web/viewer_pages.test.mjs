@@ -155,6 +155,8 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     await page.getByLabel("trace prescaler").waitFor();
     await page.getByText("frames total:", {exact: true}).waitFor();
     await page.getByRole("region", {name: "Trace Plots"}).waitFor();
+    assert.equal(await page.getByLabel("statistics").inputValue(), "");
+    assert.equal(await page.getByLabel("statistics").isEnabled(), true);
     assert.equal(await page.getByLabel("分析工具库").count(), 0);
 
     await pages.getByRole("tab", {name: "Var Viewer"}).click();

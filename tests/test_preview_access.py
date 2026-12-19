@@ -8,7 +8,7 @@ from http.client import HTTPConnection
 from pathlib import Path
 from urllib.parse import urlencode
 
-from servobuddy.preview_access import cookie_token, deployment_info, passwords_match
+from servobuddy.preview_access import _ci_branch, cookie_token, deployment_info, passwords_match
 from servobuddy.web_server import Server
 
 
@@ -111,6 +111,23 @@ class PreviewAccessTests(unittest.TestCase):
             info = deployment_info()
             self.assertRegex(info["commit"], r"^[0-9a-f]{40}$")
             self.assertTrue(info["branch"])
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+    def test_ci_branch_reads_the_actions_ref(self):
+        previous = {name: os.environ.get(name) for name in ("GITHUB_HEAD_REF", "GITHUB_REF", "GITHUB_REF_NAME")}
+        try:
+            os.environ["GITHUB_HEAD_REF"] = "cursor/remaining-viewer-align-1307"
+            os.environ["GITHUB_REF"] = "refs/pull/55/merge"
+            os.environ["GITHUB_REF_NAME"] = "55/merge"
+            self.assertEqual(_ci_branch(), "cursor/remaining-viewer-align-1307")
+            os.environ.pop("GITHUB_HEAD_REF")
+            os.environ["GITHUB_REF"] = "refs/heads/cursor/remaining-viewer-align-1307"
+            self.assertEqual(_ci_branch(), "cursor/remaining-viewer-align-1307")
         finally:
             for name, value in previous.items():
                 if value is None:
