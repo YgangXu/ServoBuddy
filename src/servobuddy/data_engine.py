@@ -50,25 +50,42 @@ class Simulator:
     def __init__(self):
         self.running = False
         self.index = 0
+        self.overrides = {}
 
     def start(self):
         if self.running:
             raise ValueError("Simulator is already running")
         self.running = True
         self.index = 0
+        self.overrides = {}
 
     def stop(self):
         self.running = False
+
+    def write(self, channel_id, value):
+        if not self.running:
+            raise ValueError("Write requires RUNNING")
+        if channel_id not in {channel[0] for channel in self.channels}:
+            raise ValueError("Write address is not being sampled")
+        number = float(value)
+        if number != number or number in (float("inf"), float("-inf")):
+            raise ValueError("Write value is invalid")
+        self.overrides[channel_id] = number
 
     def read_batch(self, stream_id, period_ns, count):
         if not self.running or not 0 < count <= 1024:
             raise ValueError("Unavailable source or invalid batch size")
         first = self.index
         self.index += count
+        speed = self.overrides.get(self.channels[0][0])
+        current = self.overrides.get(self.channels[1][0])
         return Batch(
             stream_id, self.id, self.version, utc_now(), self.clock_domain, period_ns, first,
             tuple(channel[0] for channel in self.channels),
-            tuple((((i % 1000) / 4, 0), (-(i % 1000) / 8, 0)) for i in range(first, self.index)),
+            tuple((
+                (speed if speed is not None else (i % 1000) / 4, 0),
+                (current if current is not None else -(i % 1000) / 8, 0),
+            ) for i in range(first, self.index)),
         )
 
 

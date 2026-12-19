@@ -41,15 +41,13 @@ export function CurveLegend({series, options, change, markerValue, recolor, chil
         return <span key={id} data-highlight={focus===id} onMouseEnter={() => setFocus(id)} onMouseLeave={() => setFocus(undefined)}>
           <button type="button" aria-label={"显示曲线 " + name} aria-pressed={!style?.hidden}
             onFocus={() => setFocus(id)} onBlur={() => setFocus(undefined)}
-            title="单击切换显示，右键编辑样式"
+            title={name}
             onContextMenu={e => {e.preventDefault(); e.stopPropagation(); setEditing(id);}}
             onClick={() => update(id, {hidden: !style?.hidden})}>
             <i style={{borderColor: item.color,
               borderTopStyle: (style?.dash ?? options.dash) ? "dashed" : "solid",
               borderTopWidth: style?.width ?? options.width ?? 1.2}}/>{name}
           </button>
-          <button type="button" aria-label={"曲线样式 " + name} aria-expanded={editing === id}
-            onClick={() => setEditing(editing === id ? undefined : id)}>⋯</button>
         </span>;
       })}
     </div>}

@@ -122,7 +122,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await panel.getByText("stddev:", {exact:false}).waitFor();
     await curve.click();
     assert.equal(await curve.getAttribute("aria-pressed"), "true");
-    await legend.getByRole("button", {name:/^曲线样式 /}).first().click();
+    await curve.click({button:"right"});
     const editor = page.getByRole("group", {name:"曲线样式设置"});
     await editor.getByLabel("曲线线型").selectOption("dash");
     await editor.getByLabel("曲线颜色").fill("#13579b");
@@ -198,9 +198,10 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
         const xy = page.locator(".value-xy > svg");
         await xy.hover();
         await page.mouse.wheel(0,-120);
-        await page.getByRole("button",{name:"复位 ×1.25",exact:true}).waitFor();
+        await page.waitForFunction(() => Number(document.querySelector(".value-xy > svg")?.getAttribute("data-zoom")) === 1.25);
+        assert.match(await xy.getAttribute("data-x-label") || "", /^current/);
         await xy.dblclick();
-        await page.getByRole("button",{name:"复位 ×1",exact:true}).waitFor();
+        await page.waitForFunction(() => Number(document.querySelector(".value-xy > svg")?.getAttribute("data-zoom")) === 1);
       }
       if (mode === "Curve") await canvas.waitFor();
     }

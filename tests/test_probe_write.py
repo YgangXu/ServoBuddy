@@ -62,6 +62,37 @@ class ProbeWriteTests(unittest.TestCase):
             time.sleep(0.02)
         self.fail("probe stream produced no frame")
 
+    def test_simulator_write_updates_running_samples(self):
+        self.app.connect()
+        with self.assertRaises(ValueError):
+            self.app.write_series({"address": "0x20001000", "value": 7})
+        self.app.start_stream({"rate_hz": 40})
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            if self.app.live_frame():
+                break
+            time.sleep(0.02)
+        else:
+            self.fail("simulator stream produced no frame")
+        written = self.app.write_series({"address": "0x20001000", "value": 7})
+        self.assertTrue(written["written"])
+        speed = self.app.variables()[0]["id"]
+        seen = None
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            frame = self.app.live_frame() or {}
+            last = int(frame.get("last_sample_index") or 0)
+            _channels, _time, rows = self.app.live_samples(last, 1, speed)
+            if rows:
+                seen = rows[-1][0][0]
+                if seen == 7:
+                    break
+            time.sleep(0.02)
+        self.assertEqual(seen, 7)
+        self.app.stop_stream(self.app.stream.id)
+        with self.assertRaises(ValueError):
+            self.app.write_series({"address": "0x20001000", "value": 9})
+
     def test_write_requires_running_probe_and_updates_memory(self):
         self.app.connect()
         with self.assertRaises(ValueError):

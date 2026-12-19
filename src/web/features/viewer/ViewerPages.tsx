@@ -58,7 +58,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     series:[
       ...transformSeries(sampled, sampled.flatMap(r=>{
         const series=byChannel.get(r.sourceId);
-        return series ? [{...series,channelId:r.id,name:r.name+(r.unit && r.unit!=="1"?" ("+r.unit+")":""),color:r.color}] : [];
+        return series ? [{...series,channelId:r.id,name:r.name,color:r.color}] : [];
       })),
       ...rows.filter(r=>r.offline).map(r=>({channelId:r.id,name:r.name,color:r.color,points:[]})),
     ]};

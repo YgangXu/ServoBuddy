@@ -5,7 +5,7 @@ import {formatValue} from "./formatValue";
 import type {Project, VariableConfig} from "./project";
 import type {WaveformSeries} from "@/services/api/samples";
 import type {Columns} from "@/features/monitor/useColumns";
-import {limits, type Options, numberText} from "./plotData";
+import {type Options, numberText} from "./plotData";
 
 function writeBase(config: VariableConfig | undefined, catalog: ReadonlyMap<string, {name?: string}>, columns: Columns): number {
   const text = config?.base ?? "1";
@@ -44,13 +44,12 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
     const values = columns.data.get(s.channelId || "") || [];
     const address = catalog.get(s.channelId ?? "")?.address;
     return [{...s, address: address || "NOT FOUND!",
-      color:s.color, values, value:values[values.length-1],
-      bounds:options.mode === "Table" ? limits(values) : []}];
+      color:s.color, values, value:values[values.length-1]}];
   });
   if (columns.error) return <p role="alert">{columns.error}</p>;
   if (!rows.length && options.mode !== "XY") return <p className="mcu-empty">{series.length ? "Show a series in Plots" : "Drop a variable"}</p>;
   if (options.mode === "Table") return <div className="value-scroll"><table aria-label={name}>
-    <thead><tr>{["Name", "Address", "Read value", "Write value", "最小值", "最大值"].map(t => <th key={t}>{t}</th>)}</tr></thead>
+    <thead><tr>{["Name", "Address", "Read value", "Write value"].map(t => <th key={t}>{t}</th>)}</tr></thead>
     <tbody>{rows.map(r => {
       const id = r.channelId ?? "";
       const locked = Boolean(running && sampled.size && !sampled.has(id));
@@ -81,7 +80,7 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
           }}).then(() => setDrafts(current => ({...current, [id]: ""}))).catch(error => {
             window.alert(error instanceof Error ? error.message : "Error while writing new value!");
           });
-        }} /></td><td>{format(r.channelId,r.bounds[0])}</td><td>{format(r.channelId,r.bounds[1])}</td></tr>;
+        }} /></td></tr>;
     })}</tbody>
   </table>{menu && setFormat ? <div className="var-context" role="menu" aria-label="format"
       style={{left: menu.x, top: menu.y}} onMouseLeave={() => setMenu(null)}>

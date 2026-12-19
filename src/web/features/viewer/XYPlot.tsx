@@ -52,10 +52,9 @@ export function XYPlot({name,options,x,ys}: {name:string; options:Options; x:Row
   const cx=xmin/2+xmax/2+view.x*sx, cy=ymin/2+ymax/2+view.y*sy;
   const dx=sx/(2*view.zoom), dy=sy/(2*view.zoom);
   return <div className="value-xy">
-    <div>X · {x.name}　{ys.map(t=><span key={t.channelId} style={{color:t.color}}> Y · {t.name} </span>)}
-      <button onClick={()=>setView(home)}>复位 ×{numberText(view.zoom)}</button></div>
     {!valid && <span>No paired samples</span>}
     <svg ref={svg} role="img" aria-label={name} viewBox="0 0 600 240" preserveAspectRatio="none"
+      data-zoom={view.zoom} data-x-label={x.name}
       style={{touchAction:"none",cursor:"grab"}} onDoubleClick={()=>setView(home)}
       onPointerDown={e=>{
         if (!valid || e.button!==0 || drag.current) return;
@@ -87,8 +86,10 @@ export function XYPlot({name,options,x,ys}: {name:string; options:Options; x:Row
       </svg>
       {[0,1,2,3,4].map(i=><g key={i} fontSize="11" fill="#49617c">
         <text x="67" y={14+i*50.5} textAnchor="end">{numberText(cy+dy*(1-i/2))}</text>
-        <text x={72+i*127.5} y="230" textAnchor={i===4?"end":"middle"}>{numberText(cx+dx*(i/2-1))}</text>
+        <text x={72+i*127.5} y="222" textAnchor={i===4?"end":"middle"}>{numberText(cx+dx*(i/2-1))}</text>
       </g>)}
+      {x.name ? <text x="327" y="236" textAnchor="middle" fontSize="11" fill="#49617c">{x.name}</text> : null}
+      {ys.map((row, index) => <text key={row.channelId} x="574" y={24 + index * 14} textAnchor="end" fontSize="11" fill={row.color}>{row.name}</text>)}
     </svg>
   </div>;
 }

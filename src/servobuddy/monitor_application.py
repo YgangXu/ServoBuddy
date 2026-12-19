@@ -251,13 +251,23 @@ class MonitorApplication:
     def write_series(self, body):
         with self.commands, self.producer_lock:
             source = self.source
+            stream = self.stream
+            if stream is None or stream.state != "streaming":
+                raise ValueError("Write requires RUNNING")
+            address_text = body.get("address") if isinstance(body.get("address"), str) else ""
+            address = parse_address(address_text)
+            config = body.get("config") if isinstance(body.get("config"), dict) else {}
+            if isinstance(source, Simulator) and source.running:
+                match = next((item for item in self.variables() if parse_address(item["address"]) == address), None)
+                if match is None:
+                    raise ValueError("Write address is not being sampled")
+                source.write(match["id"], body.get("value"))
+                return {"written": True, "address": match["address"], "size": 4}
             if not isinstance(source, ProbeSource) or not source.running:
-                raise ValueError("Write requires a running probe session")
-            address = parse_address(body.get("address") if isinstance(body.get("address"), str) else "")
+                raise ValueError("Write requires RUNNING")
             match = next((item for item in source.variables if int(item["address"]) == address), None)
             if match is None:
                 raise ValueError("Write address is not being sampled")
-            config = body.get("config") if isinstance(body.get("config"), dict) else {}
             payload = raw_from_double(
                 body.get("value"), match.get("type") or "uint32_t", int(match["size"]),
                 config, body.get("base", 1),
