@@ -79,7 +79,14 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     await settings.getByText("帧内时钟不确定",{exact:true}).waitFor();
     await settings.getByLabel("设置显示周期").selectOption("200");
     await settings.getByRole("button",{name:"Done"}).click();
-    assert.equal(await page.getByLabel("曲线刷新周期").inputValue(),"200");
+    await page.keyboard.press("Escape");
+    await page.getByText("Options",{exact:true}).click();
+    await page.getByRole("button",{name:"Acquisition settings..."}).click();
+    assert.equal(await settings.getByLabel("设置显示周期").inputValue(),"200");
+    await settings.getByRole("button",{name:"Done"}).click();
+    assert.equal(await page.getByLabel("曲线刷新周期").count(), 0);
+    assert.equal(await page.getByRole("button",{name:"冻结窗口"}).count(), 0);
+    assert.equal(await page.getByRole("button",{name:"开始录制"}).count(), 0);
     await page.locator(".curve-body canvas").first().focus();
     const [download] = await Promise.all([page.waitForEvent("download"),page.keyboard.press("Control+s")]);
     assert.match(download.suggestedFilename(),/\.servo\.json$/);

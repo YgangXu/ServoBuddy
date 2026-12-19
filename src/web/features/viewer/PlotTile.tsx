@@ -65,7 +65,7 @@ export function PlotTile({plot,index,children,free,selected,maximized,select,edi
       onDragEnd={()=>dragging(null)}
       onClick={()=>{if (!selected) select();}}
       onPointerDown={e=>begin(e,false)} onDoubleClick={edit}>
-      <span>{plot.name} · {plot.options?.mode??"Curve"}</span>
+      <span>{plot.name}</span>
       {error}
       <button onClick={maximize}>{maximized?"还原":"最大化"}</button>
       <button aria-label="图形菜单" onClick={()=>setMenu(true)}>•••</button>

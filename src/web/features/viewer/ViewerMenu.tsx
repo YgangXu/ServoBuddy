@@ -10,7 +10,7 @@ function readScale() {
   return 1;
 }
 
-export function ViewerMenu({sampling, files, acquisition}: {sampling: string; files?: ReactNode; acquisition?: ReactNode}) {
+export function ViewerMenu({sampling, files, acquisition, tools, windowTools, locked}: {sampling: string; files?: ReactNode; acquisition?: ReactNode; tools?: ReactNode; windowTools?: ReactNode; locked?: boolean}) {
   const bar = useMenuBar(!!files);
   const [fontScale, setFontScale] = useState(files ? readScale : () => 1);
   const [scaleWarning,setScaleWarning] = useState(false);
@@ -34,21 +34,23 @@ export function ViewerMenu({sampling, files, acquisition}: {sampling: string; fi
       <details>
         <summary>Options</summary>
         <div className="mcu-menu-panel">
-          <button type="button" onClick={() => acquisitionRef.current?.showModal()}>
+          <button type="button" disabled={locked} onClick={() => acquisitionRef.current?.showModal()}>
             Acquisition settings...
           </button>
+          {tools}
         </div>
       </details>
       <details>
         <summary>Window</summary>
         <div className="mcu-menu-panel">
-          <button type="button" onClick={() => preferencesRef.current?.showModal()}>Preferences</button>
+          <button type="button" disabled={locked} onClick={() => preferencesRef.current?.showModal()}>Preferences</button>
+          {windowTools}
         </div>
       </details>
       <details>
         <summary>Help</summary>
         <div className="mcu-menu-panel">
-          <button type="button" onClick={() => aboutRef.current?.showModal()}>About</button>
+          <button type="button" disabled={locked} onClick={() => aboutRef.current?.showModal()}>About</button>
         </div>
       </details>
       <span className="mcu-sampling">sampling: {sampling}</span>

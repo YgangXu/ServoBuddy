@@ -49,8 +49,8 @@ export function SymbolImport({project,commit}:Props) {
     } catch(error) {fail(String(error));}
   }
   return <>
-    <button disabled={busy} onClick={()=>{updating.current=false;file.current?.click();}}>导入 ELF</button>
-    {!!project.symbols.length && <button disabled={busy} onClick={()=>{updating.current=true;file.current?.click();}}>更新符号地址</button>}
+    <button disabled={busy} onClick={()=>{updating.current=false;file.current?.click();}}>Import variables from *.elf</button>
+    <button disabled={busy || !project.symbols.length} onClick={()=>{updating.current=true;file.current?.click();}}>Update variable addresses</button>
     <input ref={file} type="file" hidden accept=".elf,.axf" aria-label="ELF 文件" onChange={e=>{
       const input=e.target.files?.[0]; e.target.value="";
       if (input) void inspect(input);

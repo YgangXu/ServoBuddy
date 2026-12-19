@@ -59,7 +59,8 @@ export function StatisticsPanel({frame, streaming, statOptions, values, statErro
       </select>
     </label>
     {statReadout ? (
-      <div className="mcu-stats" aria-label="Statistics">
+      <div className="mcu-stats mcu-stats-window" role="dialog" aria-label="Statistics">
+        <strong>Statistics</strong>
         <label>
           select range
           <input
