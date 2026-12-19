@@ -230,6 +230,11 @@
 }
 
 .mcu-groups ul,
+ul.mcu-groups {
+  list-style: none;
+  padding-left: 0;
+  margin: 0.2rem 0;
+}
 .mcu-stats {
   display: grid;
   gap: 0.1rem;
@@ -410,7 +415,7 @@
 
 .vars tr td:nth-child(2) {position:sticky;left:0;background:#fff}
 .vars tr[data-picked=true] td:nth-child(2) {background:#eaf4ff}
-.vars .mcu-name button {max-width:135px;overflow:hidden;text-overflow:ellipsis}
+.vars .mcu-name button {overflow:hidden;text-overflow:ellipsis}
 .vars .mcu-name .mcu-swatch {flex-shrink:0}
 
 .curve-body[data-sample-hover] {position:relative}
@@ -528,7 +533,7 @@
   gap: 6px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.var-filter {grid-template-columns: minmax(0, 1fr) 32% auto}
+.var-filter {grid-template-columns: minmax(0, 1fr) auto minmax(6.75rem, 8.5rem)}
 .var-order {margin-block: 6px}
 .var-layout :is(.var-head, .var-filter, .var-order, .plot-tree-head, .plot-tools) > :is(input, button, select),
 .var-layout .mcu-plot-tree :is(button, select) {
@@ -547,6 +552,7 @@
 }
 .var-layout .mcu-groups {min-width: 0; padding: 4px; background: #f7f9fc}
 .var-layout .mcu-groups ul {list-style: none; padding-left: 14px}
+ul.mcu-groups {padding: 4px}
 .var-layout .mcu-groups button {max-width: 100%; overflow-wrap: anywhere; text-align: left}
 .var-layout .mcu-groups button[aria-pressed=true] {
   background: #e6f1ff;
@@ -554,12 +560,51 @@
   color: #0959ac;
 }
 .var-layout .mcu-plot-tree .stack {grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere}
+.plot-markers {
+  grid-template-columns: minmax(0, 1fr);
+}
 .plot-markers label, .var-layout .plot-tools label, .var-layout .mcu-series li:not(.mcu-drop-hint) {
   display: flex;
   gap: 4px;
   align-items: center;
 }
-.var-layout .mcu-series li {flex-wrap: wrap}
+.plot-markers label {white-space: nowrap; justify-content: flex-start}
+.mcu-page input[type="checkbox"] {
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  min-width: 13px;
+  min-height: 13px;
+  margin: 0;
+  padding: 0;
+  flex: 0 0 13px;
+  border-radius: 2px;
+}
+.mcu-groups li > label,
+.var-layout .mcu-groups li > label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.var-layout .mcu-groups li > label > button {
+  flex: 1 1 auto;
+  width: auto;
+}
+.var-layout .mcu-series li {flex-wrap: nowrap}
+.vars table {width: 100%}
+.vars td:nth-child(2) {min-width: 7rem}
+@container (max-width: 520px) {
+  .vars :is(th, td):nth-child(4),
+  .vars :is(th, td):nth-child(5) {display: none}
+}
+.vars .mcu-name {min-width: 0}
+.vars .mcu-name button {
+  max-width: none;
+  flex: 1 1 auto;
+  min-width: 4.5em;
+  text-align: left;
+}
 .var-layout .mcu-series input[type=color] {width: 24px; height: 22px; padding: 1px}
 .var-layout .mcu-series button {overflow-wrap: anywhere; text-align: left; flex: 1}
 .var-layout .mcu-plots {container-type: inline-size}
