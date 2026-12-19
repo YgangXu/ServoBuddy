@@ -40,7 +40,7 @@ def parse_address(text):
 
 
 def parse_sample_vars(items):
-    if not isinstance(items, list) or not items or len(items) > 500:
+    if not isinstance(items, list) or len(items) > 500:
         raise ValueError("没有可采样的变量")
     parsed = []
     seen = set()

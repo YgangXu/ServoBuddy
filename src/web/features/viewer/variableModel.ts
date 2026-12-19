@@ -1,7 +1,7 @@
 import {symbolId} from "./symbolUpdate";
-import {sizeType, typeSize} from "./postprocess";
+import {sizeType} from "./postprocess";
 import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
-import type {Project,VariableConfig} from "./project";
+import type {Project} from "./project";
 import {COLORS} from "@/services/api/samples";
 export {formatValue} from "./formatValue";
 
@@ -44,34 +44,4 @@ export function variableRows(sources: SourceRow[], project:Project) {
 }
 export type VariableRow=ReturnType<typeof variableRows>[number];
 
-export function probeSampleVars(rows: readonly VariableRow[]) {
-  const byId = new Map(rows.map(row => [row.id, row]));
-  const chosen = new Map<string, {id:string; name:string; address:string; size:number; type:string}>();
-  const consider = (row: VariableRow) => {
-    const address = foundAddress(row);
-    if (!/^(?:0x[0-9a-fA-F]+|[0-9]+)$/.test(address)) return;
-    const source = byId.get(row.sourceId) ?? row;
-    if (chosen.has(source.id) || source.id.includes(",")) return;
-    chosen.set(source.id, {
-      id: source.id, name: source.name, address, size: typeSize(source.type), type: source.type,
-    });
-  };
-  for (const row of rows) consider(row);
-  for (const row of rows) {
-    const base = row.config.base;
-    if (!base || base === "1") continue;
-    const target = rows.find(item => item.name === base || item.id === base || item.original === base);
-    if (target) consider(target);
-  }
-  return [...chosen.values()];
-}
-
-export function foundAddress(item: {address:string; found?:boolean; config?: VariableConfig}) {
-  if (item.config?.updateFromElf === false) {
-    if (item.config.address) return item.config.address;
-    if (item.address && item.address !== "—" && item.address !== "NOT FOUND!") return item.address;
-    return "0x0";
-  }
-  if (item.found === false || !item.address || item.address === "—" || item.address === "NOT FOUND!") return "NOT FOUND!";
-  return item.address;
-}
+export {foundAddress, probeSampleVars} from "./sampleList";

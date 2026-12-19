@@ -47,8 +47,7 @@ class ProbeValueTests(unittest.TestCase):
         self.assertEqual(validate_probe({"kind": "JLINK", "serial": "FAKE123", "mode": "HSS", "swd_khz": 1000})["mode"], "HSS")
         with self.assertRaises(ValueError):
             validate_probe({"kind": "STLINK", "serial": "FAKE123", "mode": "HSS", "swd_khz": 1000})
-        with self.assertRaises(ValueError):
-            parse_sample_vars([])
+        self.assertEqual(parse_sample_vars([]), [])
 
     def test_moving_average_matches_mcuviewer_window(self):
         from servobuddy.sampling_rate import MovingAverage
@@ -121,6 +120,15 @@ class ProbeMonitorTests(unittest.TestCase):
         stream_id = self.app.stream.id
         self.app.stop_stream(stream_id)
         self.assertEqual(self.app.source.id, simulator)
+        self.app.start_stream({
+            "rate_hz": 50,
+            "max_points": 200,
+            "probe": {"kind": "STLINK", "serial": "FAKE123", "swd_khz": 100, "mode": "NORMAL"},
+            "sample_vars": [],
+        })
+        self.wait_frame()
+        self.assertEqual(self.app.variables(), [])
+        self.app.stop_stream(self.app.stream.id)
         log = Path(self.directory) / "logs" / "logfile.csv"
         lines = log.read_text(encoding="utf-8").splitlines()
         self.assertEqual(lines[0], "time,motor.speed,motor.flags,")

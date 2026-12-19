@@ -187,10 +187,10 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                 const group = project.tree.groups.find(item => item.name === project.tree.activeGroup);
                 const byId = new Map(rows.map(item => [item.id, item]));
                 const probe = Boolean(project.acquisition.probeSerial);
-                const probeIds = probe ? probeSampleVars(rows).map(item => item.id) : followIds;
+                const sampleVars = probe ? probeSampleVars(rows, project.tree, followIds) : [];
                 const logged = (group?.plots ?? []).flatMap(plot => {
                   if (!plot.visible) return [];
-                  return (plot.seriesIds ?? probeIds).flatMap(id => {
+                  return (plot.seriesIds ?? followIds).flatMap(id => {
                     const row = byId.get(id);
                     return row ? [row] : [];
                   });
@@ -216,7 +216,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                       target: project.acquisition.targetName,
                       mode: project.acquisition.probeMode,
                     },
-                    sample_vars: probeSampleVars(rows),
+                    sample_vars: sampleVars,
                   } : {}),
                 });
               }

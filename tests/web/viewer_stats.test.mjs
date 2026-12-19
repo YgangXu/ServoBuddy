@@ -10,6 +10,7 @@ import {removeWatches,watchColumns} from "../../src/web/features/viewer/watchLis
 import {newProject,readProject} from "../../src/web/features/viewer/project.ts";
 import {applySymbols,planSymbols,symbolId} from "../../src/web/features/viewer/symbolUpdate.ts";
 import {transformSample,transformColumns} from "../../src/web/features/viewer/postprocess.ts";
+import {probeSampleVars} from "../../src/web/features/viewer/sampleList.ts";
 import {formatValue} from "../../src/web/features/viewer/formatValue.ts";
 import {readObjects} from "../../src/web/features/firmware/elf.ts";
 import {readFileSync} from "node:fs";
@@ -301,6 +302,24 @@ test("DWARF import keeps MCUViewer types and expands struct members",()=>{
   assert.equal(picked["motor.flags"].type, "uint16_t");
   assert.equal(picked["motor.current"].address, "0x404014");
   assert.equal(picked["motor.flags"].size, 2);
+});
+
+test("probe sampling follows visible MCUViewer plot series",()=>{
+  const project = newProject();
+  const rows = [
+    {id:"speed",sourceId:"speed",name:"speed",original:"speed",address:"0x1000",type:"int32_t",found:true,config:{}},
+    {id:"current",sourceId:"current",name:"current",original:"current",address:"0x1004",type:"float",found:true,config:{}},
+    {id:"base",sourceId:"base",name:"base",original:"base",address:"0x1008",type:"uint16_t",found:true,config:{}},
+    {id:"frac",sourceId:"frac",name:"frac",original:"frac",address:"0x100a",type:"int16_t",found:true,
+      config:{highLevel:"signed fixed point", base:"base"}},
+  ];
+  project.tree.groups[0].plots[0].seriesIds = ["speed","current"];
+  project.tree.groups[0].plots[0].options = {mode:"Curve", grid:true, xRange:[0,5], width:1.5, curves:[{id:"current", hidden:true}]};
+  assert.deepEqual(probeSampleVars(rows, project.tree, []).map(item => item.id), ["speed","base"]);
+  project.tree.groups[0].plots[0].options = {mode:"XY", grid:true, xId:"current", xRange:[-4,4]};
+  assert.deepEqual(probeSampleVars(rows, project.tree, []).map(item => item.id), ["speed","current","base"]);
+  project.tree.groups[0].plots[0].visible = false;
+  assert.deepEqual(probeSampleVars(rows, project.tree, []).map(item => item.id), ["base"]);
 });
 
 test("table values follow MCUViewer dec hex and bin strings",()=>{
