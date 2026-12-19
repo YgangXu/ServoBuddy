@@ -52,6 +52,11 @@ export function fetchFrame(): Promise<LiveFrame | null> {
   return apiRequest("/api/v1/monitor/frame");
 }
 
+export function fetchTimes(first: number, count: number): Promise<{times_ns: Array<number | null>}> {
+  const query = new URLSearchParams({from_sample_index: String(first), sample_count: String(count)});
+  return apiRequest(`/api/v1/monitor/times?${query}`);
+}
+
 export function fetchBuffer(token: string): Promise<EnvelopeChannel[]> {
   return apiRequest(`/api/v1/monitor/buffers/${token}`);
 }

@@ -69,7 +69,7 @@ def display_frame(stream_id, sequence, channel_ids, samples, values_ref, *, acce
     return {
         **shared, "frame_id": sequence, "channel_ids": list(channel_ids),
         "decimation": {"method": "min_max_envelope", "source_samples": len(samples),
-                       "display_points": len(envelopes[0]["points"])},
+                       "display_points": len(envelopes[0]["points"]) if envelopes else 0},
         "quality_summary": quality, "values_ref": values_ref,
     }, envelopes
 

@@ -5,6 +5,7 @@ import type {Project,VariableConfig} from "./project";
 import {SymbolImport,type SymbolImportHandle} from "./SymbolImport";
 import {VariableEditor,type VariableEdit} from "./VariableEditor";
 import {foundAddress,type SourceRow,type VariableRow} from "./variableModel";
+import {copyVariableName, randomVariableColor} from "./variableCopy";
 
 interface Props {
   project:Project;
@@ -30,13 +31,28 @@ export function Variables({project,sources,remove,symbols,rows,draggedChannel,pa
     return prefix + index;
   }
   function addVariable(source:VariableRow | undefined, copy:boolean) {
-    const origin = source ?? rows.find(item => !item.offline) ?? rows[0];
-    if (!origin || rows.length >= 5000) return;
-    const alias = copy ? nextName(origin.name + "_copy_") : nextName("-new");
+    if (rows.length >= 5000) return;
     const id = "watch:" + crypto.randomUUID();
+    if (copy) {
+      if (!source) return;
+      const alias = copyVariableName(source.name, new Set(rows.map(item => item.name)));
+      const address = source.config.address || (source.address !== "—" && source.address !== "NOT FOUND!" ? source.address : undefined);
+      const baseType = source.config.baseType || (source.type !== "—" ? source.type : undefined);
+      patch({
+        variables:{...project.variables,[id]:{
+          alias, sourceId:source.sourceId, hidden:true, color:randomVariableColor(),
+          trackedName:source.config.trackedName || source.original,
+          address, baseType, shift:source.config.shift, highLevel:source.config.highLevel,
+        }},
+        order:[...project.order.filter(item => item !== id), id],
+      });
+      setPicked([id]);
+      return;
+    }
+    const alias = nextName("-new");
     patch({
-      variables:{...project.variables,[id]:{...(copy ? origin.config : {}), alias, sourceId:origin.sourceId,
-        color:copy ? origin.color : undefined, hidden:true, removed:undefined}},
+      variables:{...project.variables,[id]:{alias, sourceId:"manual", address:"0x20000000", baseType:"unknown",
+        trackedName:alias, updateFromElf:false, hidden:true}},
       order:[...project.order.filter(item => item !== id), id],
     });
     setPicked([id]);
@@ -70,9 +86,9 @@ export function Variables({project,sources,remove,symbols,rows,draggedChannel,pa
       }}/>}
     {menu && current && <>
       <div className="var-dismiss" onPointerDown={()=>setMenu(null)} onContextMenu={e=>{e.preventDefault();setMenu(null);}}/>
-      <div className="var-context" role="menu" aria-label="变量操作"
+      <div className="var-context" role="menu" aria-label="variable menu"
         style={{left:menu.x,top:menu.y}} onClick={()=>setMenu(null)}>
-        <button role="menuitem" onClick={()=>addVariable(current,false)}>New</button>
+        <button role="menuitem" onClick={()=>addVariable(undefined,false)}>New</button>
         <button role="menuitem" disabled={pickedRows.length!==1} onClick={()=>addVariable(current,true)}>Copy</button>
         <button role="menuitem" onClick={()=>{
           remove(pickedRows.map(r=>r.id));setPicked([]);anchor.current=undefined;
@@ -86,7 +102,7 @@ export function Variables({project,sources,remove,symbols,rows,draggedChannel,pa
       <span className="var-help" title="Select your *.elf file in the Options->Acqusition Settings to import or update the variables.">?</span>
     </div>
     <div className="var-actions">
-      <button disabled={!sources.length} onClick={()=>addVariable(undefined,false)}>Add variable</button>
+      <button onClick={()=>addVariable(undefined,false)}>Add variable</button>
       <SymbolImport ref={symbols} project={project} refreshOnElf={refreshOnElf} stopOnElf={stopOnElf} onElfChange={onElfChange}
         commit={changes=>{
         patch(changes);setPicked([]);anchor.current=undefined;setPage(0);setQuery("");
@@ -121,7 +137,7 @@ export function Variables({project,sources,remove,symbols,rows,draggedChannel,pa
         <td onDoubleClick={event=>{
           if (!(event.target instanceof HTMLInputElement)) setEditor({kind:"Properties",row:item});
         }}><span className="mcu-name">
-          <input type="color" aria-label={"颜色 "+item.name} value={item.color}
+          <input type="color" aria-label={"color "+item.name} value={item.color}
             onClick={e=>e.stopPropagation()}
             onChange={e=>edit([item.id],{color:e.target.value})}/>
           <button draggable title={item.original+" · "+item.unit} onDragStart={e=>{
@@ -136,8 +152,8 @@ export function Variables({project,sources,remove,symbols,rows,draggedChannel,pa
         <td>{item.type}</td>
       </tr>)}
     </tbody></table></div>
-    {shown.length>50 && <div><button disabled={!start} onClick={()=>setPage(start/50-1)}>上一页</button>
-      {start+1} / {shown.length}<button disabled={start+50>=shown.length} onClick={()=>setPage(start/50+1)}>下一页</button></div>}
+    {shown.length>50 && <div><button disabled={!start} onClick={()=>setPage(start/50-1)}>Previous</button>
+      {start+1} / {shown.length}<button disabled={start+50>=shown.length} onClick={()=>setPage(start/50+1)}>Next</button></div>}
     </fieldset>
   </section>;
 }

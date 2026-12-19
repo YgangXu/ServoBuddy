@@ -33,8 +33,8 @@ export function PlotTile({plot,index,children,free,selected,maximized,select,edi
       handle.onpointermove=null; handle.onlostpointercapture=null; move(next);
     };
   }
-  const image=()=>{ if(ref.current) void exportImage(ref.current,plot.name).catch(()=>setError("导出失败")); };
-  return <div className="plot-canvas" ref={ref} data-selected={selected}
+  const image=()=>{ if(ref.current) void exportImage(ref.current,plot.name).catch(()=>setError("Export failed")); };
+  return <div className="plot-canvas" ref={ref} data-selected={selected} data-mode={plot.options?.mode ?? "Curve"}
     style={{backgroundColor:plot.options?.background||"#ffffff",...(free?{
       position:"absolute",left:box.x,top:box.y,width:box.w,height:box.h,zIndex:selected?2:1
     }:{})}}
@@ -55,7 +55,7 @@ export function PlotTile({plot,index,children,free,selected,maximized,select,edi
     onDragLeave={e=>{if (!e.currentTarget.contains(e.relatedTarget as Node|null)) delete e.currentTarget.dataset.reorder;}}
     onDrop={e=>{delete e.currentTarget.dataset.reorder;drop(e);}}>
     <div className="plot-caption" draggable={!free && !maximized}
-      title={free ? "拖动移动图形" : maximized ? "双击编辑属性" : "拖到图组共享 · 拖到另一张图排序 · 双击编辑属性"}
+      title={free ? "Drag to move the plot" : maximized ? "Double-click to edit properties" : "Drop onto a group to share · drop onto another plot to reorder · double-click to edit"}
       onDragStart={e=>{
         if (free || maximized) {e.preventDefault();return;}
         e.dataTransfer.setData("application/x-servobuddy-plot",plot.name);
@@ -69,6 +69,6 @@ export function PlotTile({plot,index,children,free,selected,maximized,select,edi
       {error}
     </div>
     {children}
-    {free && <span className="tile-resize" title="调整尺寸" onPointerDown={e=>begin(e,true)}/>}
+    {free && <span className="tile-resize" title="Resize" onPointerDown={e=>begin(e,true)}/>}
   </div>;
 }

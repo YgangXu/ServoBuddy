@@ -1,7 +1,9 @@
 import {useEffect, useState} from "react";
 import type {Mode} from "./plotData";
 
-export function indexSeconds(frame: {first_sample_index: number; last_sample_index: number; time_start_ns: number; time_end_ns: number}, index: number): number {
+export function indexSeconds(frame: {first_sample_index: number; last_sample_index: number; time_start_ns: number; time_end_ns: number; sample_times_ns?: Array<number | null>}, index: number): number {
+  const stamp = frame.sample_times_ns?.[index - frame.first_sample_index];
+  if (stamp != null) return stamp / 1e9;
   const span = Math.max(1, frame.last_sample_index - frame.first_sample_index);
   const rate = (frame.time_end_ns - frame.time_start_ns) / span;
   return (frame.time_start_ns + (index - frame.first_sample_index) * rate) / 1e9;

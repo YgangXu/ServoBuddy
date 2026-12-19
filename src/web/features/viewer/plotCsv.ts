@@ -59,13 +59,14 @@ export function samplesToPlotCsv(
   first: number,
   timeBase: {t0_ns: number; period_ns: number},
   sourceIds?: readonly string[],
+  sampleTimes?: Array<number | null>,
 ): string {
   const width = sourceIds?.length ?? channels.length;
   const indexes=channels.map((channel,i)=>sourceIds ? sourceIds.indexOf(channel.sourceId ?? channel.id ?? "") : i);
-  if (indexes.includes(-1)) throw new Error("导出通道与样本不匹配");
+  if (indexes.includes(-1)) throw new Error("Export channels do not match the samples");
   if (width === 0) return plotCsv([], []);
   const stride = SAMPLE_STRIDE * width;
-  if (buffer.byteLength % stride !== 0) throw new Error("样本长度与请求范围不一致");
+  if (buffer.byteLength % stride !== 0) throw new Error("Sample length does not match the requested range");
   const view = new DataView(buffer);
   const time: number[] = [];
   const columns = channels.map(channel => ({name: channel.name, values: [] as number[]}));
@@ -79,7 +80,8 @@ export function samplesToPlotCsv(
       values.push(view.getFloat32(offset, true));
     }
     if (!present) continue;
-    time.push((timeBase.t0_ns + (first + row) * timeBase.period_ns) / 1e9);
+    const stamp = sampleTimes?.[row];
+    time.push(stamp != null ? stamp / 1e9 : (timeBase.t0_ns + (first + row) * timeBase.period_ns) / 1e9);
     indexes.forEach((source, column) => columns[column].values.push(values[source]));
   }
   return plotCsv(time, columns);

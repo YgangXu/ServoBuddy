@@ -63,7 +63,7 @@ export function projectFrame(series, first, last, width, stride) {
   return {traces, min: min === Infinity ? -1 : min, max: max === -Infinity ? 1 : max};
 }
 
-export function drawTraces(g, traces, x, y, width = 1.2) {
+export function drawTraces(g, traces, x, y, width = 1.2, sampleMarkers = false) {
   for (const {color, runs, strokeWidth, dashed} of traces) {
     g.fillStyle = color; g.strokeStyle = color; g.lineWidth = strokeWidth ?? width;
     if (dashed !== undefined) g.setLineDash(dashed ? [6, 4] : []);
@@ -71,6 +71,9 @@ export function drawTraces(g, traces, x, y, width = 1.2) {
       if (part.length === 1) {
         const p = part[0];
         g.beginPath(); g.moveTo(x(p.sample_index), y(p.min)); g.lineTo(x(p.sample_index), y(p.max) - 0.6); g.stroke();
+        if (sampleMarkers && p.min === p.max) {
+          g.beginPath(); g.arc(x(p.sample_index), y(p.min), 2, 0, Math.PI * 2); g.fill();
+        }
         continue;
       }
       const line = key => {
@@ -80,6 +83,13 @@ export function drawTraces(g, traces, x, y, width = 1.2) {
         g.stroke();
       };
       line("max");
+      if (sampleMarkers && part.every(p => p.min === p.max)) {
+        g.setLineDash([]);
+        for (const p of part) {
+          g.beginPath(); g.arc(x(p.sample_index), y(p.min), 2, 0, Math.PI * 2); g.fill();
+        }
+        if (dashed !== undefined) g.setLineDash(dashed ? [6, 4] : []);
+      }
       if (part.every(p => p.min === p.max)) continue;
       for (let i = part.length - 1; i >= 0; i--) g.lineTo(x(part[i].sample_index), y(part[i].min));
       g.closePath();

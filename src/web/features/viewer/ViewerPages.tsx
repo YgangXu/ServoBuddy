@@ -58,7 +58,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     series:[
       ...transformSeries(sampled, sampled.flatMap(r=>{
         const series=byChannel.get(r.sourceId);
-        return series ? [{...series,channelId:r.id,name:r.name+(r.unit && r.unit!=="1"?" ("+r.unit+")":""),color:r.color}] : [];
+        return series ? [{...series,channelId:r.id,name:r.name,color:r.color}] : [];
       })),
       ...rows.filter(r=>r.offline).map(r=>({channelId:r.id,name:r.name,color:r.color,points:[]})),
     ]};
@@ -77,6 +77,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   const statOptions = [...plotVariables].sort((left, right) => (
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0
   ));
+  const [sampledIds, setSampledIds] = useState<readonly string[]>([]);
+  const sampledSources = new Set(sampledIds);
   const mode = selected?.options?.mode ?? "Curve";
   const styles = new Map(selected?.options?.curves?.map(style => [style.id,style] as const));
   function editCurve(id: string, patch: Pick<CurveStyle,"hidden"|"color">) {
@@ -119,7 +121,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     let updated = applied.tree;
     if (editor.kind === "plot" && options.mode === "XY" && options.xId) {
       const plot = updated.groups.flatMap(g=>g.plots).find(p=>p.name===target);
-      if (!catalog.has(options.xId)) return "X 轴变量不可用，请重新选择";
+      if (!catalog.has(options.xId)) return "X-axis variable is unavailable";
       if (plot && !(plot.seriesIds ?? monitor.visibleIds).includes(options.xId)) {
         updated = addChannels(updated,target,[options.xId],monitor.visibleIds);
       }
@@ -167,7 +169,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   return (
     <section ref={viewer} className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
       <ViewerMenu sampling={rate} locked={streaming}
-        acquisition={<AcquisitionSettings acquisition={project.acquisition} elfName={project.elfName} locked={streaming}
+        acquisition={<AcquisitionSettings acquisition={project.acquisition} elfName={project.elfPath || project.elfName} locked={streaming}
           change={acquisition=>patch({acquisition})} chooseElf={() => symbols.current?.choose()}/>}
         files={<ProjectFiles project={project} warning={warning}
         rename={name=>patch({name})} replace={replace}/>}/>
@@ -178,7 +180,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           <button
             type="button"
             className={`mcu-run ${streaming ? "is-running" : monitor.status?.error ? "is-error" : "is-stopped"}`}
-            data-viewer-action="run" aria-keyshortcuts="Space" title="空格键切换采集"
+            data-viewer-action="run" aria-keyshortcuts="Space" title="Space starts or stops acquisition"
             disabled={monitor.busy}
             onClick={() => {
               if (streaming) monitor.stopAcquisition();
@@ -187,10 +189,11 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                 const group = project.tree.groups.find(item => item.name === project.tree.activeGroup);
                 const byId = new Map(rows.map(item => [item.id, item]));
                 const probe = Boolean(project.acquisition.probeSerial);
-                const probeIds = probe ? probeSampleVars(rows).map(item => item.id) : followIds;
+                const sampleVars = probeSampleVars(rows, project.tree, followIds);
+                setSampledIds(sampleVars.map(item => item.id));
                 const logged = (group?.plots ?? []).flatMap(plot => {
                   if (!plot.visible) return [];
-                  return (plot.seriesIds ?? probeIds).flatMap(id => {
+                  return (plot.seriesIds ?? followIds).flatMap(id => {
                     const row = byId.get(id);
                     return row ? [row] : [];
                   });
@@ -216,7 +219,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                       target: project.acquisition.targetName,
                       mode: project.acquisition.probeMode,
                     },
-                    sample_vars: probeSampleVars(rows),
+                    sample_vars: sampleVars,
                   } : {}),
                 });
               }
@@ -264,23 +267,28 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
               </div>
               <StatisticsPanel frame={frame} streaming={live} measurement={measurement}
                 mode={mode} statOptions={statOptions} values={columns.data.get(measurement.statSeries)}
-                statError={measurement.statSeries ? columns.error : ""} />
+                statError={measurement.statSeries ? columns.error : ""}
+                color={rows.find(item => item.id === measurement.statSeries)?.color}
+                onColor={measurement.statSeries ? color => editVariables([measurement.statSeries], {color}) : undefined} />
               <ul
                 className="mcu-series"
                 aria-label="plot series"
                 onDragOver={event => { if (draggedChannel.current) event.preventDefault(); }}
                 onDrop={event => dropSeries(tree.selectedPlot, event)}
               >
-                {selected && !statOptions.length ? <li className="mcu-drop-hint">拖入变量添加曲线</li> : null}
-                {statOptions.map(item => (
+                {selected && !statOptions.length ? <li className="mcu-drop-hint">Drop a variable</li> : null}
+                {statOptions.map(item => {
+                  const sampledNow = sampledSources.has(item.sourceId) || sampledSources.has(item.id);
+                  return (
                   <li key={item.id}>
+                    <fieldset disabled={streaming && !sampledNow}>
                     {(mode !== "XY" || item.id !== (selected?.options?.xId || plotVariables[0]?.id)) && <>
-                      <input type="checkbox" aria-label={(mode === "Curve" ? "曲线可见 " : "序列可见 ") + item.name}
+                      <input type="checkbox" aria-label={"visible " + item.name}
                         checked={!styles.get(item.id)?.hidden}
                         onChange={e=>editCurve(item.id,{hidden:!e.target.checked})}/>
-                      <input type="color" aria-label={"序列颜色 " + item.name}
-                        value={styles.get(item.id)?.color ?? item.color}
-                        onChange={e=>editCurve(item.id,{color:e.target.value})}/>
+                      <input type="color" aria-label={"color " + item.name}
+                        value={item.color}
+                        onChange={e=>editVariables([item.id], {color: e.target.value})}/>
                     </>}
                     <button
                       type="button"
@@ -304,8 +312,10 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                         Delete var
                       </button>
                     ) : null}
+                    </fieldset>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
               <PlotExport name={tree.selectedPlot} frame={frame} channels={statOptions.filter(item => !item.offline)} streaming={live}
                 captured={view ? columns.data : undefined} views={sampled} />
@@ -315,10 +325,11 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
         </aside>
         <ViewerSplitter />
         <PlotCanvas ref={plotCanvas} moving={plotDrag} catalog={catalog} formats={project.variables} layout="stack" linked={false} patch={patch}
-          monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
+          monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds, variables:monitor.variables}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
-          stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement}
-          maxViewPoints={project.acquisition.maxViewPoints} rateHz={(monitor.status?.sampling_hz || monitor.status?.rate_hz) ?? project.acquisition.sampleHz} />
+          stopped={!live} sampledIds={sampledIds} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement}
+          maxViewPoints={project.acquisition.maxViewPoints} rateHz={(monitor.status?.sampling_hz || monitor.status?.rate_hz) ?? project.acquisition.sampleHz}
+          recolor={(id, color) => editVariables([id], {color})} />
       </div>
       </ChannelHighlightProvider>
       {editor && <PlotEditor editor={editor} channels={variables} save={save} close={() => setEditor(null)} />}

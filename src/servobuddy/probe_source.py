@@ -1,4 +1,4 @@
-"""Read-only probe sampling. This module never writes target memory."""
+"""Probe sampling, memory writes, and flash erase/download."""
 
 from __future__ import annotations
 
@@ -9,8 +9,10 @@ import shutil
 import socket
 import struct
 import subprocess
+import tempfile
 import time
 from pathlib import Path
+from threading import RLock
 from uuid import NAMESPACE_URL, uuid5
 
 from .data_engine import Batch
@@ -40,7 +42,7 @@ def parse_address(text):
 
 
 def parse_sample_vars(items):
-    if not isinstance(items, list) or not items or len(items) > 500:
+    if not isinstance(items, list) or len(items) > 500:
         raise ValueError("没有可采样的变量")
     parsed = []
     seen = set()
@@ -118,8 +120,12 @@ class FakeReader:
         self.hss = False
         self.hss_rate = 1
         self.hss_last = 0.0
+        self.hss_stamp = 0
         self.empty = 0
         self.threshold = 1
+        self.lock = RLock()
+        self.flash = b""
+        self.erased = False
 
     def open(self, settings):
         self.error = ""
@@ -134,6 +140,7 @@ class FakeReader:
         self.hss = True
         self.hss_rate = max(1, int(rate_hz))
         self.hss_last = time.monotonic()
+        self.hss_stamp = 0
         self.empty = 0
         override = self.options.get("hss_threshold")
         self.threshold = int(override) if isinstance(override, int) and override > 0 else max(
@@ -158,21 +165,52 @@ class FakeReader:
         due = min(due, 1024)
         self.hss_last += due / self.hss_rate
         self.empty = 0
+        period = self.options.get("hss_period_us")
+        step = int(period) if isinstance(period, int) and period > 0 else max(1, int(1_000_000 / self.hss_rate))
         entries = []
         for _ in range(due):
             entry = {}
             for item in variables:
                 entry[int(item["address"])] = self.read(int(item["address"]), int(item["size"]))
-            entries.append(entry)
+            entries.append((self.hss_stamp, entry))
+            self.hss_stamp = (self.hss_stamp + step) & 0xFFFFFFFF
         return entries
 
     def read(self, address, size):
-        for start, payload in self.memory.items():
-            offset = address - start
-            if 0 <= offset and offset + size <= len(payload):
-                return payload[offset:offset + size]
-        self.error = f"read failed at 0x{address:x}"
-        raise ValueError(self.error)
+        with self.lock:
+            for start, payload in self.memory.items():
+                offset = address - start
+                if 0 <= offset and offset + size <= len(payload):
+                    return payload[offset:offset + size]
+            self.error = f"read failed at 0x{address:x}"
+            raise ValueError(self.error)
+
+    def write(self, address, payload):
+        payload = bytes(payload)
+        with self.lock:
+            for start, existing in list(self.memory.items()):
+                offset = address - start
+                if 0 <= offset and offset + len(payload) <= len(existing):
+                    updated = bytearray(existing)
+                    updated[offset:offset + len(payload)] = payload
+                    self.memory[start] = bytes(updated)
+                    self.error = ""
+                    return
+            self.memory[int(address)] = payload
+            self.error = ""
+
+    def erase(self):
+        with self.lock:
+            self.flash = b""
+            self.erased = True
+            self.error = ""
+
+    def download(self, payload, address):
+        with self.lock:
+            self.flash = bytes(payload)
+            self.flash_address = int(address)
+            self.erased = False
+            self.error = ""
 
 
 def _free_port():
@@ -200,6 +238,7 @@ class OpenOcdReader:
         self.sock = None
         self.error = ""
         self.port = 0
+        self.lock = RLock()
 
     def open(self, settings):
         binary = shutil.which("openocd")
@@ -263,17 +302,35 @@ class OpenOcdReader:
         if not width:
             self.error = "unsupported sample size"
             raise ValueError(self.error)
-        try:
-            reply = self._command(f"{width} 0x{address:x} 1")
-        except OSError as exc:
-            self.error = "memory read failed"
-            raise ValueError(self.error) from exc
-        tokens = reply.replace(":", " ").split()
-        hexes = [token for token in tokens if re.fullmatch(r"[0-9A-Fa-f]+", token)]
-        if not hexes or "error" in reply.lower():
-            self.error = reply.strip() or "memory read failed"
+        with self.lock:
+            try:
+                reply = self._command(f"{width} 0x{address:x} 1")
+            except OSError as exc:
+                self.error = "memory read failed"
+                raise ValueError(self.error) from exc
+            tokens = reply.replace(":", " ").split()
+            hexes = [token for token in tokens if re.fullmatch(r"[0-9A-Fa-f]+", token)]
+            if not hexes or "error" in reply.lower():
+                self.error = reply.strip() or "memory read failed"
+                raise ValueError(self.error)
+            return int(hexes[-1], 16).to_bytes(size, "little")
+
+    def write(self, address, payload):
+        size = len(payload)
+        width = {1: "mwb", 2: "mwh", 4: "mww"}.get(size)
+        if not width:
+            self.error = "unsupported sample size"
             raise ValueError(self.error)
-        return int(hexes[-1], 16).to_bytes(size, "little")
+        value = int.from_bytes(payload, "little")
+        with self.lock:
+            try:
+                reply = self._command(f"{width} 0x{int(address):x} 0x{value:x}")
+            except OSError as exc:
+                self.error = "memory write failed"
+                raise ValueError(self.error) from exc
+            if "error" in reply.lower():
+                self.error = reply.strip() or "memory write failed"
+                raise ValueError(self.error)
 
     def _command(self, command):
         if not self.sock:
@@ -306,6 +363,7 @@ class JLinkReader:
         self.empty = 0
         self.threshold = 1
         self.error = ""
+        self.lock = RLock()
 
     def open(self, settings):
         from .jlink_dll import connect, load_library
@@ -414,38 +472,63 @@ class JLinkReader:
                 size = int(item["size"])
                 entry[int(item["address"])] = payload[cursor:cursor + size]
                 cursor += size
-            entries.append(entry)
+            entries.append((int.from_bytes(payload[offset:offset + 4], "little"), entry))
         if len(entries) > 2000:
             self.error = "HSS FIFO overflow!"
             raise ValueError(self.error)
         return entries
 
     def read(self, address, size):
-        if self.library is not None:
-            import ctypes
-            payload = ctypes.create_string_buffer(size)
-            if self.library.JLINKARM_ReadMemEx(int(address), int(size), payload, 0) < 0:
-                self.error = "J-Link memory read failed"
+        with self.lock:
+            if self.library is not None:
+                import ctypes
+                payload = ctypes.create_string_buffer(size)
+                if self.library.JLINKARM_ReadMemEx(int(address), int(size), payload, 0) < 0:
+                    self.error = "J-Link memory read failed"
+                    raise ValueError(self.error)
+                return payload.raw[:size]
+            if not self.proc or not self.proc.stdin or not self.proc.stdout or self.proc.poll() is not None:
+                self.error = "Could not connect to the target!"
                 raise ValueError(self.error)
-            return payload.raw[:size]
-        if not self.proc or not self.proc.stdin or not self.proc.stdout or self.proc.poll() is not None:
-            self.error = "Could not connect to the target!"
+            width = {1: "mem8", 2: "mem16", 4: "mem32"}[size]
+            self.proc.stdin.write(f"{width} 0x{address:x} 1\n")
+            self.proc.stdin.flush()
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                line = self.proc.stdout.readline()
+                if not line:
+                    break
+                parts = line.replace("=", " ").split()
+                if len(parts) >= 2 and parts[0].lower().startswith("0x"):
+                    token = parts[-1]
+                    if re.fullmatch(r"[0-9A-Fa-f]+", token):
+                        return int(token, 16).to_bytes(size, "little")
+            self.error = "J-Link memory read failed"
             raise ValueError(self.error)
-        width = {1: "mem8", 2: "mem16", 4: "mem32"}[size]
-        self.proc.stdin.write(f"{width} 0x{address:x} 1\n")
-        self.proc.stdin.flush()
-        deadline = time.monotonic() + 2
-        while time.monotonic() < deadline:
-            line = self.proc.stdout.readline()
-            if not line:
-                break
-            parts = line.replace("=", " ").split()
-            if len(parts) >= 2 and parts[0].lower().startswith("0x"):
-                token = parts[-1]
-                if re.fullmatch(r"[0-9A-Fa-f]+", token):
-                    return int(token, 16).to_bytes(size, "little")
-        self.error = "J-Link memory read failed"
-        raise ValueError(self.error)
+
+    def write(self, address, payload):
+        payload = bytes(payload)
+        size = len(payload)
+        if size not in SIZES:
+            self.error = "unsupported sample size"
+            raise ValueError(self.error)
+        with self.lock:
+            if self.library is not None:
+                import ctypes
+                buf = ctypes.create_string_buffer(payload, size)
+                if self.library.JLINKARM_WriteMemEx(int(address), size, buf, 0) < 0:
+                    self.error = "J-Link memory write failed"
+                    raise ValueError(self.error)
+                self.error = ""
+                return
+            if not self.proc or not self.proc.stdin or self.proc.poll() is not None:
+                self.error = "Could not connect to the target!"
+                raise ValueError(self.error)
+            width = {1: "w1", 2: "w2", 4: "w4"}[size]
+            value = int.from_bytes(payload, "little")
+            self.proc.stdin.write(f"{width} 0x{int(address):x}, 0x{value:x}\n")
+            self.proc.stdin.flush()
+            self.error = ""
 
 
 def reader_for(settings):
@@ -459,8 +542,113 @@ def reader_for(settings):
     return OpenOcdReader()
 
 
+FIRMWARE_NAME = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+FLASH_SUFFIXES = {".bin", ".hex", ".ihex", ".elf"}
+
+
+def _run(command, timeout):
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("flash operation timed out") from exc
+    except OSError as exc:
+        raise ValueError(str(exc) or "flash operation failed") from exc
+    if result.returncode != 0:
+        lines = [line.strip() for line in (result.stderr or result.stdout or "").splitlines() if line.strip()]
+        raise ValueError(lines[-1] if lines else "flash operation failed")
+    return result
+
+
+def _firmware_image(path):
+    suffix = path.suffix.lower()
+    if suffix not in FLASH_SUFFIXES:
+        raise ValueError("固件文件无效")
+    if suffix != ".elf":
+        return path, suffix
+    binary = shutil.which("objcopy") or shutil.which("arm-none-eabi-objcopy")
+    if not binary:
+        raise ValueError("objcopy not installed")
+    converted = path.with_name(path.stem + ".flash.ihex")
+    _run([binary, "-O", "ihex", str(path), str(converted)], 30)
+    return converted, ".ihex"
+
+
+def flash_erase(settings):
+    settings = validate_probe(settings)
+    fake = fake_probe()
+    if fake and settings["serial"] == str(fake.get("serial")):
+        if fake.get("kind", "STLINK") != settings["kind"]:
+            raise ValueError("假探针类型不匹配")
+        reader = FakeReader(fake.get("memory") or {}, fake)
+        reader.erase()
+        return {"ok": True, "action": "erase"}
+    if settings["kind"] == "STLINK":
+        binary = shutil.which("st-flash")
+        if not binary:
+            raise ValueError("st-flash not installed")
+        _run([binary, "--freq", str(settings["swd_khz"]), "--serial", settings["serial"], "erase"], 120)
+        return {"ok": True, "action": "erase"}
+    _jlink_flash(settings, ["erase"])
+    return {"ok": True, "action": "erase"}
+
+
+def flash_download(settings, path, address):
+    settings = validate_probe(settings)
+    path = Path(path)
+    fake = fake_probe()
+    if fake and settings["serial"] == str(fake.get("serial")):
+        if fake.get("kind", "STLINK") != settings["kind"]:
+            raise ValueError("假探针类型不匹配")
+        reader = FakeReader(fake.get("memory") or {}, fake)
+        reader.download(path.read_bytes(), address)
+        return {"ok": True, "action": "download", "bytes": path.stat().st_size}
+    image, suffix = _firmware_image(path)
+    if settings["kind"] == "STLINK":
+        binary = shutil.which("st-flash")
+        if not binary:
+            raise ValueError("st-flash not installed")
+        command = [binary, "--freq", str(settings["swd_khz"]), "--serial", settings["serial"]]
+        if suffix in (".hex", ".ihex"):
+            command += ["--format", "ihex", "write", str(image)]
+        else:
+            command += ["write", str(image), f"0x{int(address):x}"]
+        _run(command, 180)
+        return {"ok": True, "action": "download", "bytes": path.stat().st_size}
+    line = f"loadfile {image}" if suffix != ".bin" else f"loadfile {image}, 0x{int(address):x}"
+    _jlink_flash(settings, ["erase", line, "r", "g"])
+    return {"ok": True, "action": "download", "bytes": path.stat().st_size}
+
+
+def _jlink_flash(settings, lines):
+    if not settings.get("target"):
+        raise ValueError("Target name required")
+    binary = shutil.which("JLinkExe") or shutil.which("JLinkExe.exe") or shutil.which("JLink")
+    if not binary:
+        raise ValueError("JLinkExe not installed")
+    script = "\n".join([
+        f"device {settings['target']}",
+        "si SWD",
+        f"speed {int(settings['swd_khz'])}",
+        f"SelectEmuBySN {settings['serial']}",
+        "connect",
+        *lines,
+        "exit",
+        "",
+    ])
+    handle = tempfile.NamedTemporaryFile("w", suffix=".jlink", delete=False, encoding="utf-8")
+    try:
+        handle.write(script)
+        handle.close()
+        _run([
+            binary, "-NoGui", "1", "-ExitOnError", "1",
+            "-SelectEmuBySN", settings["serial"], "-CommanderScript", handle.name,
+        ], 180)
+    finally:
+        Path(handle.name).unlink(missing_ok=True)
+
+
 class ProbeSource:
-    version = "probe-readonly-v0"
+    version = "probe-write-v0"
     clock_domain = "probe"
 
     def __init__(self, reader, variables, kind, mode="NORMAL", rate_hz=1000):
@@ -518,15 +706,17 @@ class ProbeSource:
             raise ValueError(self.reader.error)
         first = self.index
         rows = []
-        for entry in entries:
+        times = []
+        for stamp, entry in entries:
             row = []
             for item in self.variables:
                 payload = entry[int(item["address"])]
                 value = float(decode_sample(payload, item.get("type") or "uint32_t"))
                 row.append((value, 0))
             rows.append(tuple(row))
+            times.append(int(stamp) * 1000)
         self.index += len(rows)
         return Batch(
             stream_id, self.id, self.version, utc_now(), self.clock_domain, period_ns, first,
-            tuple(channel[0] for channel in self.channels), tuple(rows),
+            tuple(channel[0] for channel in self.channels), tuple(rows), tuple(times),
         )

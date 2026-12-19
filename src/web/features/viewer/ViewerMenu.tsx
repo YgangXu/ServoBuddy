@@ -27,6 +27,25 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
   const aboutRef = useRef<HTMLDialogElement>(null);
   const acquisitionRef = useRef<HTMLDialogElement>(null);
   const preferencesRef = useRef<HTMLDialogElement>(null);
+  const [commit, setCommit] = useState("");
+  const [copied, setCopied] = useState(false);
+  function openAbout() {
+    setCopied(false);
+    aboutRef.current?.showModal();
+    fetch("/api/v1/health")
+      .then(response => response.ok ? response.json() : null)
+      .then(info => { if (typeof info?.commit === "string") setCommit(info.commit); })
+      .catch(() => {});
+  }
+  async function copyCommit() {
+    if (!commit) return;
+    try {
+      await navigator.clipboard.writeText(commit);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
 
   return (
     <div className="mcu-menu" ref={bar}>
@@ -50,15 +69,15 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
       <details>
         <summary>Help</summary>
         <div className="mcu-menu-panel">
-          <button type="button" disabled={locked} onClick={() => aboutRef.current?.showModal()}>About</button>
+          <button type="button" disabled={locked} onClick={openAbout}>About</button>
         </div>
       </details>
-      <span className="mcu-sampling">sampling: {sampling}</span>
+      {sampling ? <span className="mcu-sampling">sampling: {sampling}</span> : null}
 
       <dialog className="mcu-dialog" ref={acquisitionRef} aria-label="Acquisition Settings" data-simulator={!!acquisition}>
         <form method="dialog">
           <h2>Acquisition Settings</h2>
-          {acquisition ?? <><p className="mcu-field"><span>elf file</span><input disabled defaultValue="" placeholder="未选择 *.elf" /></p>
+          {acquisition ?? <><p className="mcu-field"><span>elf file</span><input disabled defaultValue="" placeholder="" /></p>
           <p className="mcu-field">
             <span>debug probe</span>
             <select disabled defaultValue="stlink">
@@ -66,7 +85,7 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
               <option value="jlink">JLink</option>
             </select>
           </p>
-          <p>当前采集走仿真器，不连接探针。</p></>}
+          <p>Acquisition uses the simulator and does not connect a probe.</p></>}
           <button type="submit" className="mcu-done">Done</button>
         </form>
       </dialog>
@@ -79,23 +98,33 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
               type="range"
               min="0.8"
               max={files ? 2 : 1.6}
-              step="0.05"
+              step={files ? "0.005" : "0.05"}
               value={fontScale}
               onChange={event => applyScale(event.target.valueAsNumber)}
             />
           </label>
-          {files && <div className="scale-tools"><output>{Math.round(fontScale*100)}%</output>
-            <button type="button" onClick={()=>applyScale(1)}>恢复默认</button></div>}
-          {scaleWarning && <p role="status">浏览器无法保存偏好，本次调整仅在当前页面有效。</p>}
+          {files && <div className="scale-tools"><output>{fontScale.toFixed(2)}</output><output>{Math.round(fontScale*100)}%</output>
+            <button type="button" onClick={()=>applyScale(1)}>Reset</button></div>}
+          {scaleWarning && <p role="status">The browser could not save preferences. This change applies to the current page only.</p>}
           <button type="submit">Done</button>
         </form>
       </dialog>
-      <dialog className="mcu-dialog" ref={aboutRef}>
+      <dialog className="mcu-dialog mcu-about" ref={aboutRef} aria-label="About">
         <form method="dialog">
           <h2>About</h2>
-          {files && <p>Ctrl+O 打开工程 · Ctrl+S 下载工程 · 空格键启停仿真采集</p>}
-          <p>Var Viewer 与 Trace Viewer 按 MCUViewer 1.1.0 的两页布局。分析是 ServoBuddy 自己的页面。</p>
-          <button type="submit">Done</button>
+          <p className="about-name">ServoBuddy</p>
+          <p>version: 0.1.0</p>
+          <p className="about-hash">
+            <span>{commit || "—"}</span>
+            <button type="button" onClick={() => { void copyCommit(); }} disabled={!commit}>copy</button>
+          </p>
+          {copied && <p role="status">Copied</p>}
+          <p className="about-links">
+            <a href="https://github.com/YgangXu/ServoBuddy/releases" target="_blank" rel="noreferrer">Releases</a>
+          </p>
+          {files && <p>Ctrl+O opens a project · Ctrl+S downloads the project · Space starts or stops acquisition</p>}
+          <p>Var Viewer and Trace Viewer follow the MCUViewer 1.1.0 pages. Analysis is a ServoBuddy page.</p>
+          <button type="submit" className="mcu-done">Done</button>
         </form>
       </dialog>
     </div>

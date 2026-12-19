@@ -17,6 +17,7 @@ from uuid import uuid4
 from . import outbox
 from .analysis_job import JobError
 from .display import MAX_MESSAGE_BYTES
+from .gdb_symbols import decode_elf, read_symbols
 from .probes import list_probes, read_target_name
 from .errors import AppError
 from .dataset import default_workspace_path
@@ -363,6 +364,11 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     else:
                         result = app.replay_metadata(dataset_id)
+                elif path == "/api/v1/monitor/times":
+                    first = int(query.get("from_sample_index", ["-1"])[0])
+                    count = int(query.get("sample_count", ["0"])[0])
+                    self.respond(200, {"times_ns": app.live_times(first, count)}, limit=8 * 1024 * 1024)
+                    return
                 elif path == "/api/v1/monitor/samples":
                     first = int(query.get("from_sample_index", ["-1"])[0])
                     count = int(query.get("sample_count", ["0"])[0])
@@ -388,9 +394,15 @@ class Handler(BaseHTTPRequestHandler):
             import_source_path = f"{project}/imports/sources"
             # Import registers raw bytes as base64 JSON; allow up to ~64 MiB decoded
             # (~89 MiB base64) plus a small JSON wrapper.
-            large = path in (import_source_path,)
+            large = path in (import_source_path, "/api/v1/elf/symbols", "/api/v1/probe/download")
             stream_start = path == f"{source}/streams"
             body = self.body(max_bytes=96 * 1024 * 1024 if large else 512 * 1024 if stream_start else 16384)
+            if path == "/api/v1/elf/symbols":
+                names = body.get("names")
+                if names is not None and not isinstance(names, list):
+                    raise ValueError("符号列表无效")
+                self.respond(200, read_symbols(body.get("gdb_command"), decode_elf(body.get("elf_base64")), names))
+                return
             if path == "/api/v1/events/tickets":
                 project_id = body.get("project_id") or app.project_id
                 self.respond(200, server.issue_ticket(session, project_id))
@@ -484,6 +496,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
             elif path == "/api/v1/trace/stop":
                 self.respond(200, server.trace.stop(), limit=8 * 1024 * 1024)
+                return
+            elif path == "/api/v1/probe/write":
+                self.respond(200, app.write_series(body))
+                return
+            elif path == "/api/v1/probe/erase":
+                self.respond(200, app.erase_flash(body))
+                return
+            elif path == "/api/v1/probe/download":
+                self.respond(200, app.download_flash(body))
                 return
             elif path == f"{source}/streams":
                 app.start_stream(body)
@@ -617,8 +638,15 @@ class Handler(BaseHTTPRequestHandler):
         return parse_qs(raw.decode(), keep_blank_values=True).get("password", [""])[0]
 
     def handle_api(self):
-        streaming = urlsplit(self.path).path == "/api/v1/events/stream" and self.command == "GET"
-        if not streaming:
+        path = urlsplit(self.path).path
+        streaming = path == "/api/v1/events/stream" and self.command == "GET"
+        if streaming:
+            pass
+        elif path == "/api/v1/elf/symbols" and self.command == "POST":
+            self.connection.settimeout(120)
+        elif path in ("/api/v1/probe/erase", "/api/v1/probe/download") and self.command == "POST":
+            self.connection.settimeout(180)
+        else:
             self.connection.settimeout(5)
         try:
             self.dispatch()

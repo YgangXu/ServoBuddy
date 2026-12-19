@@ -1,5 +1,5 @@
 export type Mode = "Curve" | "Bar" | "Table" | "XY";
-export interface CurveStyle {id: string; hidden?: boolean; color?: string; width?: number; dash?: boolean}
+export interface CurveStyle {id: string; hidden?: boolean; color?: string; width?: number; dash?: boolean; format?: "dec" | "hex" | "bin"}
 interface Axes {
   grid: boolean;
   width?: number;

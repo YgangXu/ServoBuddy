@@ -9,8 +9,11 @@ import {pairs, switchMode, xyPath} from "../../src/web/features/viewer/plotData.
 import {removeWatches,watchColumns} from "../../src/web/features/viewer/watchList.ts";
 import {newProject,readProject} from "../../src/web/features/viewer/project.ts";
 import {applySymbols,planSymbols,symbolId} from "../../src/web/features/viewer/symbolUpdate.ts";
-import {transformSample,transformColumns} from "../../src/web/features/viewer/postprocess.ts";
+import {clampBits,transformSample,transformColumns} from "../../src/web/features/viewer/postprocess.ts";
+import {probeSampleVars} from "../../src/web/features/viewer/sampleList.ts";
 import {formatValue} from "../../src/web/features/viewer/formatValue.ts";
+import {copyVariableName} from "../../src/web/features/viewer/variableCopy.ts";
+import {traceChannelColor} from "../../src/web/features/viewer/traceColors.ts";
 import {readObjects} from "../../src/web/features/firmware/elf.ts";
 import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
@@ -51,7 +54,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
     await page.goto(`${origin}/workbench/`);
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
-    const elf = page.getByLabel("ELF 文件",{exact:true});
+    const elf = page.getByLabel("ELF file",{exact:true});
     const preview = page.getByRole("dialog",{name:"Import Variables"});
     assert.equal(await page.getByRole("button",{name:"Import variables from *.elf"}).isDisabled(), true);
     assert.equal(await page.getByRole("button",{name:"Update variable addresses"}).isDisabled(), true);
@@ -73,23 +76,41 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     const statistics = page.getByLabel("statistics");
     await statistics.waitFor();
     assert.equal(await statistics.inputValue(), "");
+    const series = page.getByLabel("plot series");
+    await page.locator(".mcu-table").getByRole("button", {name: "speed", exact: true}).dragTo(series);
+    await page.locator(".mcu-table").getByRole("button", {name: "current", exact: true}).dragTo(series);
+    await page.locator(".plot-caption span").filter({hasText:"new plot0"}).dblclick();
+    const beforeStart = page.getByRole("dialog", {name:"Plot Edit"});
+    await beforeStart.getByLabel("type").selectOption("Table");
+    await beforeStart.getByRole("button", {name:"Done"}).click();
+    await page.locator(".value-scroll table tbody td").nth(2).filter({hasText:"-"}).waitFor();
+    await page.locator(".plot-caption span").filter({hasText:"new plot0"}).dblclick();
+    await beforeStart.getByLabel("type").selectOption("Curve");
+    await beforeStart.getByRole("button", {name:"Done"}).click();
     await page.getByRole("button", {name: "STOPPED"}).click();
     await page.getByRole("button", {name: "RUNNING"}).waitFor();
     assert.equal(await statistics.isDisabled(), true);
-    await page.getByLabel("plot series").getByText("current").waitFor();
+    await series.getByText("current").waitFor();
     await page.locator(".mcu-plot-stack[data-last-sample]").waitFor();
     await page.getByRole("button", {name: "RUNNING"}).click();
     await page.getByRole("button", {name: "STOPPED"}).waitFor();
     assert.equal(await statistics.isEnabled(), true);
     const filter = page.locator(".mcu-side input[type='search']");
     const speed = page.locator(".mcu-table tr").filter({hasText:"speed"});
-    const color = () => speed.getByLabel("颜色 speed").inputValue();
+    const color = () => speed.getByLabel("color speed").inputValue();
     const before = await color();
     const variableDialog = page.getByRole("dialog",{name:"Variable Edit"});
     await speed.getByRole("button",{name:"speed",exact:true}).click({button:"right"});
     await page.getByRole("menuitem",{name:"Copy",exact:true}).click();
     const clone = page.locator(".mcu-table").getByRole("button",{name:"speed_copy_0",exact:true});
     await clone.waitFor();
+    await clone.click({button:"right"});
+    await page.getByRole("menuitem",{name:"Copy",exact:true}).click();
+    const again = page.locator(".mcu-table").getByRole("button",{name:"speed_copy_1",exact:true});
+    await again.waitFor();
+    await again.click({button:"right"});
+    await page.getByRole("menuitem",{name:"Delete",exact:true}).click();
+    await again.waitFor({state:"detached"});
     await clone.dblclick();
     await variableDialog.getByLabel("name", {exact:true}).fill("SpeedClone");
     await variableDialog.getByRole("button",{name:"Done"}).click();
@@ -108,32 +129,32 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await panel.getByText("min:", {exact: false}).waitFor();
     await panel.getByText("stddev:", {exact: false}).waitFor();
     await panel.getByText("t1-t0:", {exact: false}).waitFor();
+    await panel.getByText("t0: 0.00000", {exact: true}).waitFor();
     await panel.getByLabel("select range").check();
     assert.equal(await panel.getByLabel("select range").isChecked(), true);
-    const legend = page.getByRole("group", {name:"曲线图例"});
-    const curve = legend.getByRole("button", {name:/^显示曲线 /}).first();
+    const legend = page.getByRole("group", {name:"legend"});
+    const curve = legend.getByRole("button", {name:/^show series /}).first();
     await curve.click();
     assert.equal(await curve.getAttribute("aria-pressed"), "false");
     await panel.getByText("stddev:", {exact:false}).waitFor();
     await curve.click();
     assert.equal(await curve.getAttribute("aria-pressed"), "true");
-    await legend.getByRole("button", {name:/^曲线样式 /}).first().click();
-    const editor = page.getByRole("group", {name:"曲线样式设置"});
-    await editor.getByLabel("曲线线型").selectOption("dash");
-    await editor.getByLabel("曲线颜色").fill("#13579b");
-    await editor.getByRole("button", {name:"完成"}).click();
+    await curve.click({button:"right"});
+    const editor = page.getByRole("group", {name:"Curve style"});
+    await editor.getByLabel("curve line").selectOption("dash");
+    await editor.getByLabel("curve color").fill("#13579b");
+    await editor.getByRole("button", {name:"Done"}).click();
     assert.equal(await curve.locator("i").evaluate(i => i.style.borderTopStyle), "dashed");
     const canvas = page.locator(".curve-body canvas");
     await page.waitForFunction(() => document.querySelector(".curve-body canvas")?.dataset.statsX0);
-    await panel.getByLabel("信号类型").selectOption("D");
-    await panel.getByText(/上升沿/).waitFor();
     await panel.getByLabel("select range").uncheck();
+    await panel.getByText("t0: 0.00000", {exact: true}).waitFor();
     await page.getByLabel("x0 marker").check();
     await page.getByLabel("x1 marker").check();
     await page.locator(".plot-delta").waitFor();
-    await page.getByLabel("游标测量").getByText(/current.*Δ -?[0-9]/).waitFor();
+    await page.getByLabel("cursor values").getByText(/current.*Δ -?[0-9]/).waitFor();
     await canvas.hover();
-    const hoverCard = page.getByLabel("悬停读数");
+    const hoverCard = page.getByLabel("hover readout");
     await hoverCard.getByText(/^#\d+ · /).waitFor();
     await hoverCard.getByText(/current.*-?\d/).waitFor();
     await page.mouse.move(1, 1);
@@ -177,25 +198,29 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
       await dialog.getByRole("button", {name:"Done"}).click();
       await dialog.waitFor({state:"hidden"});
       if (mode === "Bar") {
-        await page.locator(".value-bar b").first().filter({hasText:/[0-9]/}).waitFor();
-        assert.ok(await page.locator(".bar-track i").first().evaluate(el=>el.style.height.endsWith("%")));
+        const bar = page.locator(".bar-chart svg");
+        await bar.waitFor();
+        assert.equal(await bar.getAttribute("data-y-label"), "Value");
+        await page.locator(".bar-chart .bar-value").first().filter({hasText:/^-?\d+\.\d{5}$/}).waitFor();
+        assert.ok(await page.locator(".bar-chart rect").count() > 0);
       }
       if (mode === "Table") {
         const table = page.locator(".value-scroll table");
         await table.getByRole("columnheader",{name:"Read value"}).waitFor();
         await table.locator("tbody td").nth(2).filter({hasText:/[0-9]/}).waitFor();
-        assert.equal(await table.locator("tbody td").nth(1).innerText(),"NOT FOUND!");
-        assert.equal(await table.locator("tbody td").nth(3).getAttribute("aria-disabled"),"true");
-        assert.equal(await table.locator("input,button").count(),0);
+        assert.match(await table.locator("tbody td").nth(1).innerText(), /^0x2000100[04]$/);
+        assert.equal(await table.locator("tbody input[aria-label^='Write value']").count() > 0, true);
+        assert.equal(await table.locator("tbody td").nth(3).locator("input").count(), 1);
       }
       if (mode === "XY") {
         await page.locator(".value-xy [data-pairs]").first().waitFor({state:"attached"});
         const xy = page.locator(".value-xy > svg");
         await xy.hover();
         await page.mouse.wheel(0,-120);
-        await page.getByRole("button",{name:"复位 ×1.25",exact:true}).waitFor();
+        await page.waitForFunction(() => Number(document.querySelector(".value-xy > svg")?.getAttribute("data-zoom")) === 1.25);
+        assert.match(await xy.getAttribute("data-x-label") || "", /^current/);
         await xy.dblclick();
-        await page.getByRole("button",{name:"复位 ×1",exact:true}).waitFor();
+        await page.waitForFunction(() => Number(document.querySelector(".value-xy > svg")?.getAttribute("data-zoom")) === 1);
       }
       if (mode === "Curve") await canvas.waitFor();
     }
@@ -216,7 +241,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.getByText("File",{exact:true}).first().click();
     const [saved] = await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"Save",exact:true}).click()]);
     assert.match(saved.suggestedFilename(),/servo\.json$/);
-    await page.getByLabel("打开工程文件").setInputFiles(await saved.path());
+    await page.getByLabel("Open project file").setInputFiles(await saved.path());
     await page.locator(".mcu-table").getByText("Rotor",{exact:true}).waitFor();
     assert.equal(await page.locator(".mcu-plot-stack").getAttribute("data-layout"), "stack");
     assert.equal(await tiles.count(), 2);
@@ -246,6 +271,13 @@ test("XY retains row alignment when one channel has bad quality", () => {
   assert.throws(() => decodeColumns(bytes,["a"],3));
 });
 
+test("Trace channel colors follow MCUViewer init and cfg load", () => {
+  assert.equal(traceChannelColor(0, false), "#00ffff");
+  assert.equal(traceChannelColor(9, false), "#e61aff");
+  assert.equal(traceChannelColor(0, true), "#ff00ff");
+  assert.equal(traceChannelColor(9, true), "#1ae6ff");
+});
+
 test("curve overrides survive project reload and reject invalid styles", () => {
   const project = newProject();
   const curve = {id:"speed", hidden:true, width:2, color:"#13579b", dash:true};
@@ -256,6 +288,14 @@ test("curve overrides survive project reload and reject invalid styles", () => {
     options.curves = invalid;
     assert.throws(() => readProject(JSON.stringify(project)));
   }
+});
+
+test("older projects without Trace settings load MCUViewer defaults", () => {
+  const project = newProject();
+  const {trace, ...legacy} = project;
+  assert.equal(trace.coreKHz, 160000);
+  assert.deepEqual(readProject(JSON.stringify(legacy)).trace, project.trace);
+  assert.throws(() => readProject(JSON.stringify({...project, trace: {...project.trace, channels: []}})));
 });
 
 test("project version and bad axes fail closed without replacing defaults",()=>{
@@ -301,6 +341,24 @@ test("DWARF import keeps MCUViewer types and expands struct members",()=>{
   assert.equal(picked["motor.flags"].type, "uint16_t");
   assert.equal(picked["motor.current"].address, "0x404014");
   assert.equal(picked["motor.flags"].size, 2);
+});
+
+test("probe sampling follows visible MCUViewer plot series",()=>{
+  const project = newProject();
+  const rows = [
+    {id:"speed",sourceId:"speed",name:"speed",original:"speed",address:"0x1000",type:"int32_t",found:true,config:{}},
+    {id:"current",sourceId:"current",name:"current",original:"current",address:"0x1004",type:"float",found:true,config:{}},
+    {id:"base",sourceId:"base",name:"base",original:"base",address:"0x1008",type:"uint16_t",found:true,config:{}},
+    {id:"frac",sourceId:"frac",name:"frac",original:"frac",address:"0x100a",type:"int16_t",found:true,
+      config:{highLevel:"signed fixed point", base:"base"}},
+  ];
+  project.tree.groups[0].plots[0].seriesIds = ["speed","current"];
+  project.tree.groups[0].plots[0].options = {mode:"Curve", grid:true, xRange:[0,5], width:1.5, curves:[{id:"current", hidden:true}]};
+  assert.deepEqual(probeSampleVars(rows, project.tree, []).map(item => item.id), ["speed","base"]);
+  project.tree.groups[0].plots[0].options = {mode:"XY", grid:true, xId:"current", xRange:[-4,4]};
+  assert.deepEqual(probeSampleVars(rows, project.tree, []).map(item => item.id), ["speed","current","base"]);
+  project.tree.groups[0].plots[0].visible = false;
+  assert.deepEqual(probeSampleVars(rows, project.tree, []).map(item => item.id), ["base"]);
 });
 
 test("table values follow MCUViewer dec hex and bin strings",()=>{
@@ -384,7 +442,7 @@ test("confirmed offline moves retain aliases, watch references and order",()=>{
   assert.equal(next.variables[symbolId(before)],undefined);
   assert.deepEqual(next.order,["speed",symbolId(after),watch]);
   assert.equal(project.symbols[0].address,"0x1000");
-  assert.equal(planSymbols(project,[after],false,false)[0].reason,"新增");
+  assert.equal(planSymbols(project,[after],false,false)[0].reason,"added");
   assert.equal(planSymbols(project,[before],false,false)[0].allowed,false);
 });
 
@@ -395,7 +453,7 @@ test("missing symbols become not found; ambiguous, resized, truncated and confli
   project.symbols=[before];
   const missing=planSymbols(project,[],true,false);
   assert.equal(missing[0].allowed,true);
-  assert.equal(missing[0].reason,"缺失");
+  assert.equal(missing[0].reason,"missing");
   assert.deepEqual(applySymbols(project,missing).symbols,[{...before,found:false}]);
   for (const [incoming,truncated] of [[[after,{...after,address:"0x3000"}],false],
     [[{...after,size:8}],false],[[after],true]]) {
@@ -407,11 +465,21 @@ test("missing symbols become not found; ambiguous, resized, truncated and confli
   assert.equal(planSymbols(project,[after],true,false)[0].allowed,false);
 });
 
+test("copy names follow MCUViewer _copy_N", () => {
+  assert.equal(copyVariableName("speed", new Set(["speed"])), "speed_copy_0");
+  assert.equal(copyVariableName("speed_copy_0", new Set(["speed", "speed_copy_0"])), "speed_copy_1");
+  assert.equal(copyVariableName("speed", new Set(["speed", "speed0"])), "speed_copy_1");
+});
+
 test("MCUViewer postprocessing shifts, masks and interprets fixed-point samples", () => {
   const row = {id:"speed", name:"speed", type:"float", config:{}};
   assert.equal(transformSample(1.5, row), 1.5);
   const shifted = transformSample(16, {id:"n", name:"n", type:"uint32_t", config:{shift:4, mask:"0x0000000F", baseType:"uint32_t"}});
   assert.equal(shifted, 1);
+  assert.equal(transformSample(0x80, {id:"u", name:"u", type:"uint8_t", config:{shift:7, mask:"0xFF", baseType:"uint8_t"}}), 1);
+  assert.equal(clampBits(20, "uint8_t"), 7);
+  assert.equal(clampBits(20, "unknown"), 7);
+  assert.equal(clampBits(20, "uint16_t"), 15);
   const frac = transformSample(0x00018000, {id:"q", name:"q", type:"int32_t",
     config:{baseType:"int32_t", highLevel:"signed fixed point", fractionalBits:15, base:"2"}});
   assert.equal(frac, 6);

@@ -9,16 +9,17 @@ import {duplicatePlot,updatePlot} from "./plotTree";
 import {ValuePlot} from "./ValuePlot";
 import {SampleReadout} from "./SampleReadout";
 import {CurveLegend} from "./CurveLegend";
-import {defaults, numberText} from "./plotData";
+import {changeCurve, defaults, numberText} from "./plotData";
 import {plotInGroup, seriesForPlot, canvasPlots, reorderPlots, resizePlots, type PlotTree} from "./plotTree";
-import type {Measurement} from "./useMeasurement";
+import {indexSeconds, type Measurement} from "./useMeasurement";
 
 interface Props {
   moving: {current:string|null};
   formats: Project["variables"];
   layout:string; linked:boolean; patch:(p:Partial<Project>)=>void;
-  catalog: ReadonlyMap<string,{address:string; type?:string}>;
-  monitor: Pick<LiveMonitor, "frame" | "series" | "visibleIds">;
+  catalog: ReadonlyMap<string,{address:string; type?:string; sourceId?: string; name?: string; color?: string}>;
+  sampledIds?: readonly string[];
+  monitor: Pick<LiveMonitor, "frame" | "series" | "visibleIds" | "variables">;
   tree: PlotTree;
   select: (plot: string) => void;
   edit: (plot: string) => void;
@@ -32,11 +33,12 @@ interface Props {
   rateHz?: number;
   measuring: boolean;
   measurement: Pick<Measurement, "selectRange" | "setStatEdges">;
+  recolor?: (id: string, color: string) => void;
 }
 
 export interface PlotCanvasHandle { fit: () => void }
 
-export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanvas({moving,formats,layout,linked,patch, catalog, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, maxViewPoints, rateHz, measuring, measurement}, ref) {
+export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanvas({moving,formats,layout,linked,patch, catalog, sampledIds, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, maxViewPoints, rateHz, measuring, measurement, recolor}, ref) {
   const {selectRange, setStatEdges} = measurement;
   const hostRef = useRef<WaveformHostHandle>(null);
   const all = canvasPlots(tree);
@@ -97,16 +99,14 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
   useEffect(() => {
     hostRef.current?.setMarker("x1", marks.x1);
   }, [marks.x1, markerTarget, selected?.visible, mode]);
-  const cursorDelta = cursors.x0 != null && cursors.x1 != null
-    && monitor.frame ? Math.abs(cursors.x1 - cursors.x0) *
-      Math.abs(monitor.frame.time_end_ns - monitor.frame.time_start_ns) /
-      Math.max(1, monitor.frame.last_sample_index - firstSample) / 1e9 : 0;
+  const cursorDelta = cursors.x0 != null && cursors.x1 != null && monitor.frame
+    ? Math.abs(indexSeconds(monitor.frame, cursors.x1) - indexSeconds(monitor.frame, cursors.x0)) : 0;
   useImperativeHandle(ref, () => ({fit: () => hostRef.current?.fit()}), []);
   return (
     <section className="mcu-plots" aria-label="Plots">
       {cursors.x0 != null && cursors.x1 != null && measuring &&
         <output className="plot-delta">Δt {numberText(cursorDelta)} s · 1/Δt {numberText(cursorDelta ? 1/cursorDelta : undefined)} Hz</output>}
-      {measuring && <div className="cursor-values" aria-label="游标测量">
+      {measuring && <div className="cursor-values" aria-label="cursor values">
         {columns.error || statOptions.map(item => {
           const column = columns.data.get(item.id);
           const at = (index: number | null) => index == null ? NaN : column?.[index - firstSample] ?? NaN;
@@ -137,14 +137,24 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
             move={box=>patch({tree:updatePlot(tree,plot.name,{box})})}>
             {plot.options && plot.options.mode !== "Curve" ? (
               <ValuePlot catalog={catalog} formats={formats} name={plot.name} options={plot.options} columns={columns}
-                series={seriesForPlot(plot, monitor.series, monitor.visibleIds)}
+                series={(() => {
+                  const ids = plot.seriesIds ?? monitor.visibleIds;
+                  const have = new Map(monitor.series.map(item => [item.channelId, item]));
+                  return ids.flatMap(id => {
+                    const found = have.get(id);
+                    if (found) return [found];
+                    const row = catalog.get(id);
+                    return row ? [{channelId: id, name: row.name ?? id, color: row.color ?? "#385676", unit: "", points: []}] : [];
+                  });
+                })()}
+                running={!stopped} sampledIds={sampledIds}
                 setFormat={(id, format) => {
-                  const variables = {...formats, [id]: {...formats[id], format}};
-                  patch({variables} as Partial<Project>);
+                  patch({tree:updatePlot(tree, plot.name, {options: changeCurve(plot.options ?? defaults, id, {format})})});
                 }} />
             ) : plot ? (
               <CurveLegend series={plotSeries(plot)} options={plot.options ?? defaults}
                 change={options => patch({tree:updatePlot(tree, plot.name, {options})})}
+                recolor={recolor}
                 markerValue={plot.name === tree.selectedPlot && marks.x0 && cursors.x0 != null ? id => {
                   const column = columns.data.get(id);
                   const value = column?.[cursors.x0! - firstSample];
@@ -162,6 +172,8 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
                 ref={plot.name === tree.selectedPlot ? hostRef : undefined}
                 frame={monitor.frame}
                 series={visible}
+                axisUnit="s"
+                sampleMarkers
                 view={follow ? "follow" : "inspect"}
                 markers={plot.name === tree.selectedPlot}
                 stats={plot.name === tree.selectedPlot && selectRange && !follow}

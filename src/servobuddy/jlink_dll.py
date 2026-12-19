@@ -1,4 +1,4 @@
-"""J-Link shared-library calls used by read-only sampling and SWO."""
+"""J-Link shared-library calls used by sampling, memory writes, and SWO."""
 
 from __future__ import annotations
 
@@ -141,6 +141,8 @@ def load_library():
     library.JLINKARM_Close.restype = None
     library.JLINKARM_ReadMemEx.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]
     library.JLINKARM_ReadMemEx.restype = ctypes.c_int32
+    library.JLINKARM_WriteMemEx.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]
+    library.JLINKARM_WriteMemEx.restype = ctypes.c_int32
     library.JLINKARM_EMU_SelectByUSBSN.argtypes = [ctypes.c_uint32]
     library.JLINKARM_EMU_SelectByUSBSN.restype = ctypes.c_int32
     library.JLINKARM_SetSpeed.argtypes = [ctypes.c_uint32]

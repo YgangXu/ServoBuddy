@@ -2,6 +2,7 @@ import {forwardRef,useEffect,useImperativeHandle,useMemo,useRef,useState} from "
 import type {Project,SymbolInfo} from "./project";
 import {applySymbols,planSymbols,symbolId} from "./symbolUpdate";
 import {inspectObjects} from "../firmware/elf";
+import {ApiError, apiRequest} from "@/services/api/client";
 import {HelpMark} from "./HelpMark";
 import {loadElf, saveElf} from "./elfCache";
 
@@ -23,6 +24,8 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
   const stamp=useRef(0);
   const worker=useRef<Worker | null>(null);
   const sequence=useRef(0);
+  const gdbNote=useRef("");
+  const pending=useRef<"import" | "update" | null>(null);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [open,setOpen]=useState(false);
@@ -44,10 +47,17 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     chosen.current = input;
     handle.current = picked ?? null;
     stamp.current = input.lastModified;
-    commit({elfName: input.name});
+    const same = project.elfName === input.name || project.elfPath.endsWith(input.name);
+    commit({elfName: input.name, elfPath: same && project.elfPath ? project.elfPath : input.name});
     try { await saveElf(input.name, await input.arrayBuffer(), picked); }
-    catch { setStatus("无法记住 *.elf，重新打开工程后需要再选一次"); }
-    if (open) void refreshList();
+    catch { setStatus("Could not remember the *.elf. Choose it again after reopening the project."); }
+    const next = pending.current;
+    pending.current = null;
+    if (next === "update") void updateAddresses();
+    else if (next === "import" || open) {
+      setOpen(true);
+      void refreshList();
+    }
   }
   useEffect(() => {
     if (chosen.current || !project.elfName) return;
@@ -77,14 +87,17 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     worker.current=null;
   }
   useEffect(()=>()=>abort(),[]);
-  async function parse(input:File) {
+  async function parse(input:File, names?:string[]) {
     const id=++sequence.current;
-    setStatus(""); setBusy(true);
+    setStatus(""); gdbNote.current=""; setBusy(true);
     try {
-      if (input.size>64*1024*1024) throw new Error("文件超过 64 MiB");
+      if (input.size>64*1024*1024) throw new Error("File exceeds 64 MiB");
       const data=await input.arrayBuffer();
       if (id!==sequence.current) return null;
-      const result=inspectObjects(data);
+      const result=await readSymbols(data, project.acquisition.gdbCommand, note => {
+        gdbNote.current=note;
+        if (id===sequence.current) setStatus(note);
+      }, names);
       abort(); setBusy(false);
       return result;
     } catch (error) {
@@ -97,14 +110,24 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     const result = await parse(chosen.current);
     if (result) setObjects(result.objects);
   }
-  async function updateAddresses() {
-    if (!chosen.current) { setStatus("请先选择 *.elf"); return; }
-    const result = await parse(chosen.current);
+  async function updateAddresses(symbols = project.symbols, note = "") {
+    if (!chosen.current) {
+      pending.current = "update";
+      setStatus("Select the project *.elf");
+      void chooseFile();
+      return;
+    }
+    const names = [...new Set([
+      ...symbols.map(item => item.name),
+      ...Object.values(project.variables).flatMap(item => item.trackedName ? [item.trackedName] : []),
+    ])];
+    const result = await parse(chosen.current, names);
     if (!result) return;
-    const changes = planSymbols(project, result.objects, true, result.truncated).filter(item => item.allowed);
-    commit({...applySymbols(project, changes), elfName: chosen.current.name});
+    const current = {...project, symbols};
+    const changes = planSymbols(current, result.objects, true, result.truncated).filter(item => item.allowed);
+    commit({...applySymbols(current, changes), elfName: chosen.current.name, elfPath: chosen.current.name});
     setStale(false);
-    setStatus("已更新 " + changes.length + " 个地址");
+    setStatus(note || gdbNote.current || ("Updated " + changes.length + " addresses"));
   }
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -137,11 +160,20 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
   const mark = busy ? " " + "|/-\\"[spin & 3] : "";
   const elfReady = Boolean(project.elfName);
   return <>
-    <button disabled={busy || !elfReady} onClick={() => { setOpen(true); void refreshList(); }}>Import variables from *.elf</button>
+    <button disabled={busy || !elfReady} onClick={() => {
+      if (!chosen.current) {
+        pending.current = "import";
+        setStatus("Select the project *.elf");
+        void chooseFile();
+        return;
+      }
+      setOpen(true);
+      void refreshList();
+    }}>Import variables from *.elf</button>
     <button disabled={busy || !elfReady} onClick={() => { void updateAddresses(); }}>
       {stale && !refreshOnElf ? "Click to reload *.elf changes!" : "Update variable addresses" + mark}
     </button>
-    <input ref={file} type="file" hidden accept=".elf,.axf" aria-label="ELF 文件" onChange={e=>{
+    <input ref={file} type="file" hidden accept=".elf,.axf" aria-label="ELF file" onChange={e=>{
       const input=e.target.files?.[0]; e.target.value="";
       if (!input) return;
       void accept(input);
@@ -153,13 +185,37 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
         const existing = new Set(project.symbols.map(item => item.name));
         const skipped = selected.filter(item => existing.has(item.name)).map(item => item.name);
         const additions = selected.filter(item => !existing.has(item.name));
-        if (project.symbols.length + additions.length > 2000) throw new Error("工程最多保存 2000 个符号");
-        commit({symbols: project.symbols.concat(additions), elfName: chosen.current?.name ?? project.elfName});
-        if (skipped.length) setStatus("The following variables were already imported: " + skipped.join(", "));
-        else setStatus("已导入 " + additions.length + " 个离线符号");
+        if (project.symbols.length + additions.length > 2000) throw new Error("A project can store at most 2000 symbols");
+        const symbols = project.symbols.concat(additions);
+        commit({symbols, elfName: chosen.current?.name ?? project.elfName, elfPath: chosen.current?.name ?? project.elfPath});
+        const note = skipped.length ? "The following variables were already imported: " + skipped.join(", ") : "";
+        setStatus(note);
+        void updateAddresses(symbols, note);
       }}/>}
   </>;
 });
+
+function bytesToBase64(buffer: ArrayBuffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function readSymbols(data: ArrayBuffer, gdbCommand: string, note: (text: string) => void, names?: string[]) {
+  try {
+    const remote = await apiRequest<{objects: SymbolInfo[]; truncated: boolean}>("/api/v1/elf/symbols", {
+      method: "POST",
+      body: {gdb_command: gdbCommand, elf_base64: bytesToBase64(data), ...(names ? {names} : {})},
+    });
+    if (remote.objects.length) return remote;
+  } catch (error) {
+    if (error instanceof ApiError && error.message.includes("GDB executable error")) note(error.message);
+  }
+  return inspectObjects(data);
+}
 
 function ImportVariables({objects, project, busy, mark, refresh, dismiss, apply}:{
   objects:SymbolInfo[]; project:Project; busy:boolean; mark:string; refresh:()=>void; dismiss:()=>void;

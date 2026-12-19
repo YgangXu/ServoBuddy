@@ -37,6 +37,7 @@ class ProbeValueTests(unittest.TestCase):
         self.assertAlmostEqual(decode_sample(bytes.fromhex("00002040"), "float"), 2.5)
         shifted = transform_sample(0x1234, {"type": "uint16_t", "config": {"shift": 4, "mask": "0x000F"}})
         self.assertEqual(shifted, 3)
+        self.assertEqual(transform_sample(0x80, {"type": "uint8_t", "config": {"shift": 7, "mask": "0xFF"}}), 1)
         logged = transform_log(
             [{"name": "motor.flags", "type": "uint16_t", "config": {"shift": 0, "mask": "0x000F"}}],
             [0x15],
@@ -47,8 +48,7 @@ class ProbeValueTests(unittest.TestCase):
         self.assertEqual(validate_probe({"kind": "JLINK", "serial": "FAKE123", "mode": "HSS", "swd_khz": 1000})["mode"], "HSS")
         with self.assertRaises(ValueError):
             validate_probe({"kind": "STLINK", "serial": "FAKE123", "mode": "HSS", "swd_khz": 1000})
-        with self.assertRaises(ValueError):
-            parse_sample_vars([])
+        self.assertEqual(parse_sample_vars([]), [])
 
     def test_moving_average_matches_mcuviewer_window(self):
         from servobuddy.sampling_rate import MovingAverage
@@ -121,10 +121,19 @@ class ProbeMonitorTests(unittest.TestCase):
         stream_id = self.app.stream.id
         self.app.stop_stream(stream_id)
         self.assertEqual(self.app.source.id, simulator)
+        self.app.start_stream({
+            "rate_hz": 50,
+            "max_points": 200,
+            "probe": {"kind": "STLINK", "serial": "FAKE123", "swd_khz": 100, "mode": "NORMAL"},
+            "sample_vars": [],
+        })
+        self.wait_frame()
+        self.assertEqual(self.app.variables(), [])
+        self.app.stop_stream(self.app.stream.id)
         log = Path(self.directory) / "logs" / "logfile.csv"
         lines = log.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(lines[0], "time,motor.speed,motor.flags,")
-        self.assertRegex(lines[1], r"^[0-9.]+,42\.000000,5\.000000,$")
+        self.assertEqual(lines[0], "time,motor.speed,motor.flags")
+        self.assertRegex(lines[1], r"^[0-9.]+,42\.000000,5\.000000$")
 
     def test_read_failure_stops_and_keeps_reader_error(self):
         self.app.connect()
@@ -170,10 +179,23 @@ class ProbeMonitorTests(unittest.TestCase):
                 {"id": SPEED, "name": "motor.speed", "address": "0x404010", "size": 4, "type": "int32_t"},
             ],
         })
-        self.wait_frame()
+        frame = self.wait_frame()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and frame["last_sample_index"] < 1:
+            time.sleep(0.02)
+            frame = self.app.live_frame() or frame
         _channels, _time, rows = self.app.live_samples(0, 1, SPEED)
         self.assertEqual(rows[0][0][0], 42)
+        self.assertEqual(frame["sample_clock"], "probe")
+        times = self.app.live_times(0, 2)
+        self.assertEqual(times, [0, 25_000_000])
         self.app.stop_stream(self.app.stream.id)
+        stopped = self.app.live_frame()
+        self.assertEqual(stopped["sample_clock"], "probe")
+        self.assertEqual(self.app.live_times(0, 2), [0, 25_000_000])
+        channels, _time, stopped_rows = self.app.live_samples(0, 2, SPEED)
+        self.assertEqual(channels, [SPEED])
+        self.assertEqual([row[0][0] for row in stopped_rows], [42, 42])
 
     def test_hss_read_failure_stops_with_reader_error(self):
         path = Path(self.directory) / "fake-hss-fail.json"

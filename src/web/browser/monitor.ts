@@ -107,6 +107,9 @@ export function browserMonitor(
   if (method === "GET" && pathname === "/api/v1/probes") {
     return {handled: true, value: {kind: "STLINK", devices: []}};
   }
+  if (method === "POST" && pathname.startsWith("/api/v1/probe/")) {
+    throw new Error("本机探针写入需要本地服务");
+  }
   if (method === "GET" && pathname === "/api/v1/monitor/frame") {
     return {handled: true, value: frame()};
   }

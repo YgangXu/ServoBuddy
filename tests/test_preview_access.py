@@ -5,9 +5,10 @@ import tempfile
 import threading
 import unittest
 from http.client import HTTPConnection
+from pathlib import Path
 from urllib.parse import urlencode
 
-from servobuddy.preview_access import cookie_token, deployment_info, passwords_match
+from servobuddy.preview_access import _ci_branch, cookie_token, deployment_info, passwords_match
 from servobuddy.web_server import Server
 
 
@@ -90,6 +91,43 @@ class PreviewAccessTests(unittest.TestCase):
             self.assertIn(b"cursor/browser-analysis-1307", page)
             health = json.loads(self.request("/api/v1/health")[2])
             self.assertEqual(health["commit"], "a380abfb440f")
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+    def test_health_commit_falls_back_to_the_checkout(self):
+        previous = {name: os.environ.get(name) for name in (
+            "SERVOBUDDY_GIT_COMMIT", "SERVOBUDDY_GIT_BRANCH", "RENDER_GIT_COMMIT", "RENDER_GIT_BRANCH",
+        )}
+        for name in previous:
+            os.environ.pop(name, None)
+        try:
+            head = Path(__file__).resolve().parents[1] / ".git" / "HEAD"
+            if not head.exists():
+                self.skipTest("checkout has no git metadata")
+            info = deployment_info()
+            self.assertRegex(info["commit"], r"^[0-9a-f]{40}$")
+            self.assertTrue(info["branch"])
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+    def test_ci_branch_reads_the_actions_ref(self):
+        previous = {name: os.environ.get(name) for name in ("GITHUB_HEAD_REF", "GITHUB_REF", "GITHUB_REF_NAME")}
+        try:
+            os.environ["GITHUB_HEAD_REF"] = "cursor/remaining-viewer-align-1307"
+            os.environ["GITHUB_REF"] = "refs/pull/55/merge"
+            os.environ["GITHUB_REF_NAME"] = "55/merge"
+            self.assertEqual(_ci_branch(), "cursor/remaining-viewer-align-1307")
+            os.environ.pop("GITHUB_HEAD_REF")
+            os.environ["GITHUB_REF"] = "refs/heads/cursor/remaining-viewer-align-1307"
+            self.assertEqual(_ci_branch(), "cursor/remaining-viewer-align-1307")
         finally:
             for name, value in previous.items():
                 if value is None:

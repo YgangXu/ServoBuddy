@@ -42,12 +42,14 @@ class AmplitudeAxis {
 }
 
 export class Waveform {
-  constructor(canvas, onCursor, axisLabel = null) {
+  constructor(canvas, onCursor, axisLabel = null, axisUnit = null, sampleMarkers = false) {
     this.canvas = canvas;
     this.amplitude = new AmplitudeAxis();
     this.context = canvas.getContext("2d");
     this.onCursor = onCursor;
     this.axisLabel = axisLabel;
+    this.axisUnit = axisUnit;
+    this.sampleMarkers = sampleMarkers;
     this.zoom = 1;
     this.offset = 0;
     this.cursor = null;
@@ -429,12 +431,24 @@ export class Waveform {
     this.draw();
   }
 
-  markerTime(index) {
-    if (!this.frame || index == null) return "";
+  timeNs(index) {
+    if (!this.frame) return 0;
+    const times = this.frame.sample_times_ns;
+    if (times?.length) {
+      const offset = index - this.frame.first_sample_index;
+      const lo = Math.max(0, Math.min(times.length - 1, Math.floor(offset)));
+      const hi = Math.max(0, Math.min(times.length - 1, Math.ceil(offset)));
+      const a = times[lo], b = times[hi];
+      if (a != null && b != null) return a + (b - a) * (offset - lo);
+    }
     const span = Math.max(1, this.frame.last_sample_index - this.frame.first_sample_index);
     const rate = (this.frame.time_end_ns - this.frame.time_start_ns) / span;
-    const seconds = (this.frame.time_start_ns + (index - this.frame.first_sample_index) * rate) / 1e9;
-    return seconds.toFixed(5);
+    return this.frame.time_start_ns + (index - this.frame.first_sample_index) * rate;
+  }
+
+  markerTime(index) {
+    if (!this.frame || index == null) return "";
+    return (this.timeNs(index) / 1e9).toFixed(5);
   }
 
   fit() { this.amplitude.reset(); this.zoomBox = null; this.zoom = 1; this.offset = 0; this.draw(); this.publish(); }
@@ -445,8 +459,19 @@ export class Waveform {
     const span = Math.max(1, this.frame.last_sample_index - this.frame.first_sample_index);
     const axis = this.canvas.parentElement?.dataset;
     if (axis?.xMin && axis?.xMax && this.frame.time_end_ns>this.frame.time_start_ns) {
-      const index = seconds => this.frame.first_sample_index +
-        (Number(seconds)*1e9-this.frame.time_start_ns)*span/(this.frame.time_end_ns-this.frame.time_start_ns);
+      const index = seconds => {
+        const target = Number(seconds) * 1e9;
+        if (!this.frame.sample_times_ns?.length) {
+          return this.frame.first_sample_index +
+            (target - this.frame.time_start_ns) * span / (this.frame.time_end_ns - this.frame.time_start_ns);
+        }
+        let best = this.frame.first_sample_index;
+        for (let sample = this.frame.first_sample_index; sample <= this.frame.last_sample_index; sample++) {
+          if (this.timeNs(sample) <= target) best = sample;
+          else break;
+        }
+        return best;
+      };
       const lo=index(axis.xMin), hi=index(axis.xMax);
       if (Number.isFinite(hi-lo) && hi>lo) {
         const end=hi-(hi-lo)*this.offset;
@@ -484,16 +509,27 @@ export class Waveform {
     if (c.width !== pixelsX || c.height !== pixelsY) { c.width = pixelsX; c.height = pixelsY; }
     g.setTransform(scale, 0, 0, scale, 0, 0);
     g.clearRect(0, 0, width, height);
-    const left = 52, top = 19, w = width - 65, h = height - 50;
+    const left = 52, top = 19, w = width - 65, h = height - (this.axisUnit === "s" ? 62 : 50);
     if (w <= 0 || h <= 0) return;
     const {first, last} = this.frame ? this.bounds() : {first: 0, last: 1};
-    const x = index => left + (index - first) / (last - first) * w;
+    const timed = Boolean(this.frame?.sample_times_ns?.length);
+    const timeFirst = timed ? this.timeNs(first) : 0;
+    const timeLast = timed ? this.timeNs(last) : 1;
+    const x = index => timed && timeLast > timeFirst
+      ? left + (this.timeNs(index) - timeFirst) / (timeLast - timeFirst) * w
+      : left + (index - first) / (last - first) * w;
     const decimation = this.frame?.decimation || {};
     const stride = Math.max(1, Math.ceil((decimation.source_samples || 128) / (decimation.display_points || 128)));
     const projected = projectFrame(this.series, first, last, w * scale, stride);
     let {min: ymin, max: ymax} = projected;
-    const pad = Math.max((ymax - ymin) * .1, Math.abs(ymax) * 1e-6, 1e-12);
-    ymin -= pad; ymax += pad;
+    const emptySeconds = !this.frame && this.axisUnit === "s";
+    if (emptySeconds) {
+      ymin = -0.1;
+      ymax = 0.1;
+    } else {
+      const pad = Math.max((ymax - ymin) * .1, Math.abs(ymax) * 1e-6, 1e-12);
+      ymin -= pad; ymax += pad;
+    }
     const style = c.parentElement?.dataset;
     if (style?.yMin && style?.yMax && Number(style.yMax)>Number(style.yMin)) {
       ymin=Number(style.yMin); ymax=Number(style.yMax);
@@ -516,13 +552,15 @@ export class Waveform {
     for (let i = 0; i <= 8; i++) {
       const px = left + i * w / 8;
       g.beginPath(); g.moveTo(px, top); g.lineTo(px, top + h); g.stroke();
-      if (this.frame && i % 2 === 0) {
+      if ((this.frame || emptySeconds) && i % 2 === 0) {
         const index = first + i * (last - first) / 8;
-        const rate = (this.frame.time_end_ns - this.frame.time_start_ns) /
-          Math.max(1, this.frame.last_sample_index - this.frame.first_sample_index);
-        const ms = (this.frame.time_start_ns + (index - this.frame.first_sample_index) * rate) / 1e6;
+        const ms = this.timeNs(index) / 1e6;
         g.textAlign = i === 8 ? "right" : "center";
-        g.fillText(this.axisLabel ? this.axisLabel(index) : Number(ms.toPrecision(6)) + " ms", px, top + h + 20);
+        const label = emptySeconds ? (-1 + 11 * i / 8).toFixed(3)
+          : this.axisLabel ? this.axisLabel(index)
+          : this.axisUnit === "s" ? (this.timeNs(index) / 1e9).toFixed(3)
+          : Number(ms.toPrecision(6)) + " ms";
+        g.fillText(label, px, top + h + 20);
       }
     }
     const step = (ymax - ymin) / 6;
@@ -533,6 +571,11 @@ export class Waveform {
       g.textAlign = "right";
       const value = ymax - i * step;
       g.fillText(step < 1e-5 || Math.abs(value) >= 1e6 ? value.toExponential(1) : value.toFixed(decimals), left - 8, py + 4);
+    }
+    if (this.axisUnit === "s") {
+      g.fillStyle = "#52667a";
+      g.textAlign = "center";
+      g.fillText("time[s]", left + w / 2, top + h + 36);
     }
     g.save(); g.beginPath(); g.rect(left, top, w, h); g.clip();
     if (this.highlight && this.frame) {
@@ -545,7 +588,7 @@ export class Waveform {
     }
     g.save();
     if (style?.dash==="true") g.setLineDash([6,4]);
-    drawTraces(g, projected.traces, x, y, Number(style?.width)||1.2);
+    drawTraces(g, projected.traces, x, y, Number(style?.width)||1.2, this.sampleMarkers);
     g.restore();
     if (this.statsX0 != null && this.statsX1 != null && this.frame) {
       const leftEdge = x(Math.min(this.statsX0, this.statsX1));

@@ -16,11 +16,62 @@ export interface Acquisition {
   logToFile: boolean; logDirectory: string; gdbCommand: string;
 }
 export interface SymbolInfo {name:string; address:string; size:number; type?:string; found?:boolean}
+export interface TraceChannel {
+  alias: string; domain: "analog" | "digital"; type: string; visible: boolean;
+}
+export interface TraceSettings {
+  coreKHz: number; prescaler: number; triggerChannel: number; triggerLevel: number; shouldReset: boolean;
+  maxPoints: number; viewportPercent: number; timeout: number;
+  probe: "STLINK" | "JLINK"; probeSerial: string; swdKHz: number; targetName: string;
+  logToFile: boolean; logDirectory: string; channels: TraceChannel[];
+}
 export interface Project {
   version:1; name:string; tree:PlotTree; layout:string; linked:boolean; refreshMs:number;
   trigger:{channel:string; edge:"rising"|"falling"; level:string; post:number};
-  variables:Record<string,VariableConfig>; order:string[]; symbols:SymbolInfo[]; elfName:string;
-  acquisition: Acquisition;
+  variables:Record<string,VariableConfig>; order:string[]; symbols:SymbolInfo[]; elfName:string; elfPath:string;
+  fileKind:"json" | "cfg";
+  acquisition: Acquisition; trace: TraceSettings;
+}
+const TRACE_TYPES = ["uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "float"];
+export function defaultTrace(): TraceSettings {
+  return {
+    coreKHz: 160000, prescaler: 10, triggerChannel: -1, triggerLevel: 0.9, shouldReset: false,
+    maxPoints: 10000, viewportPercent: 10, timeout: 2,
+    probe: "STLINK", probeSerial: "", swdKHz: 10000, targetName: "",
+    logToFile: false, logDirectory: "logs",
+    channels: Array.from({length: 10}, (_, index) => ({
+      alias: "CH" + index, domain: "digital", type: "float", visible: true,
+    })),
+  };
+}
+export function clampTrace(value: TraceSettings): TraceSettings {
+  const channels = defaultTrace().channels.map((fallback, index) => {
+    const channel = value.channels?.[index] ?? fallback;
+    return {
+      alias: String(channel.alias || fallback.alias).slice(0, 64),
+      domain: channel.domain === "analog" ? "analog" as const : "digital" as const,
+      type: TRACE_TYPES.includes(channel.type) ? channel.type : "float",
+      visible: Boolean(channel.visible),
+    };
+  });
+  const triggerChannel = Number.isInteger(value.triggerChannel) ? value.triggerChannel : -1;
+  return {
+    coreKHz: Math.max(1, Math.round(value.coreKHz) || 1),
+    prescaler: Math.max(1, Math.round(value.prescaler) || 1),
+    triggerChannel: triggerChannel >= -1 && triggerChannel <= 9 ? triggerChannel : -1,
+    triggerLevel: Number.isFinite(value.triggerLevel) ? value.triggerLevel : 0.9,
+    shouldReset: Boolean(value.shouldReset),
+    maxPoints: Math.min(20000, Math.max(100, Math.round(value.maxPoints) || 100)),
+    viewportPercent: Math.min(100, Math.max(1, Math.round(value.viewportPercent) || 1)),
+    timeout: Math.min(999999, Math.max(1, Math.round(value.timeout) || 1)),
+    probe: value.probe === "JLINK" ? "JLINK" : "STLINK",
+    probeSerial: String(value.probeSerial || "").slice(0, 128),
+    swdKHz: Math.max(1, Math.round(value.swdKHz) || 1),
+    targetName: String(value.targetName || "").slice(0, 128),
+    logToFile: Boolean(value.logToFile),
+    logDirectory: String(value.logDirectory || "logs").slice(0, 512),
+    channels,
+  };
 }
 export function defaultAcquisition(): Acquisition {
   return {sampleHz:1000, maxPoints:2048, maxViewPoints:2048, refreshOnElf:false, stopOnElf:false,
@@ -33,19 +84,19 @@ export function clampAcquisition(value: Acquisition): Acquisition {
   const maxViewPoints = Math.min(maxPoints, Math.max(100, Math.round(value.maxViewPoints) || 100));
   const swdKHz = Math.max(1, Math.round(value.swdKHz) || 1);
   return {...value, sampleHz, maxPoints, maxViewPoints, swdKHz,
-    gdbCommand: value.gdbCommand.slice(0, 128) || "gdb",
+    gdbCommand: value.gdbCommand.slice(0, 512) || "gdb",
     logDirectory: value.logDirectory.slice(0, 512),
     targetName: value.targetName.slice(0, 128),
     probeSerial: value.probeSerial.slice(0, 128)};
 }
 export function newProject(name = "Servo_Demo"): Project {
   return {version:1,name,tree:initialPlotTree(),layout:"stack",linked:false,refreshMs:100,
-    trigger:{channel:"",edge:"rising",level:"0",post:256},variables:{},order:[],symbols:[],elfName:"",
-    acquisition:defaultAcquisition()};
+    trigger:{channel:"",edge:"rising",level:"0",post:256},variables:{},order:[],symbols:[],elfName:"",elfPath:"",fileKind:"json",
+    acquisition:defaultAcquisition(), trace:defaultTrace()};
 }
 
 function requireValid(test: unknown): asserts test {
-  if (!test) throw new Error("工程内容无效，保留当前工作区");
+  if (!test) throw new Error("Project content is invalid; the current workspace is kept");
 }
 const str = (v:unknown) => typeof v === "string" && v.length <= 512;
 const color = (s?:string) => s === undefined || (str(s) && /^#[a-f0-9]{6}$/i.test(s));
@@ -58,7 +109,7 @@ const range = (v?:number[]) => v === undefined || (Array.isArray(v) && v.length=
 export function readProject(text:string): Project {
   requireValid(text.length <= 8000000);
   const p:Project = JSON.parse(text);
-  if (p?.version !== 1) throw new Error("工程版本不受支持，请打开 v1 配置");
+  if (p?.version !== 1) throw new Error("Unsupported project version; open a v1 config");
   requireValid(str(p.name) && p.name.trim() && ["stack","row","grid","free"].includes(p.layout));
   requireValid(typeof p.linked==="boolean" && [50,100,200,500].includes(p.refreshMs));
   const t = p.trigger;
@@ -84,6 +135,20 @@ export function readProject(text:string): Project {
     requireValid(v.base===undefined || str(v.base));
   }
   const acquisition = p.acquisition ?? defaultAcquisition();
+  const trace = p.trace ?? defaultTrace();
+  requireValid(trace && typeof trace === "object" && Array.isArray(trace.channels) && trace.channels.length === 10);
+  requireValid(Number.isInteger(trace.coreKHz) && trace.coreKHz >= 1);
+  requireValid(Number.isInteger(trace.prescaler) && trace.prescaler >= 1);
+  requireValid(Number.isInteger(trace.triggerChannel) && trace.triggerChannel >= -1 && trace.triggerChannel <= 9);
+  requireValid(Number.isFinite(trace.triggerLevel) && typeof trace.shouldReset === "boolean");
+  requireValid(Number.isInteger(trace.maxPoints) && trace.maxPoints >= 100 && trace.maxPoints <= 20000);
+  requireValid(Number.isInteger(trace.viewportPercent) && trace.viewportPercent >= 1 && trace.viewportPercent <= 100);
+  requireValid(Number.isInteger(trace.timeout) && trace.timeout >= 1 && trace.timeout <= 999999);
+  requireValid(["STLINK", "JLINK"].includes(trace.probe) && str(trace.probeSerial));
+  requireValid(Number.isInteger(trace.swdKHz) && trace.swdKHz >= 1 && str(trace.targetName));
+  requireValid(typeof trace.logToFile === "boolean" && str(trace.logDirectory));
+  requireValid(trace.channels.every(channel => channel && str(channel.alias) && ["analog", "digital"].includes(channel.domain)
+    && TRACE_TYPES.includes(channel.type) && typeof channel.visible === "boolean"));
   requireValid(acquisition && Number.isInteger(acquisition.sampleHz) && acquisition.sampleHz>=1 && acquisition.sampleHz<=1_000_000);
   requireValid(Number.isInteger(acquisition.maxPoints) && acquisition.maxPoints>=100 && acquisition.maxPoints<=20_000);
   requireValid(Number.isInteger(acquisition.maxViewPoints) && acquisition.maxViewPoints>=100 && acquisition.maxViewPoints<=acquisition.maxPoints);
@@ -97,6 +162,8 @@ export function readProject(text:string): Project {
     (s.type===undefined || ["unknown","uint8_t","int8_t","uint16_t","int16_t","uint32_t","int32_t","float"].includes(s.type)) &&
     flag(s.found)));
   requireValid(p.elfName === undefined || str(p.elfName));
+  requireValid(p.elfPath === undefined || str(p.elfPath));
+  requireValid(p.fileKind === undefined || p.fileKind === "json" || p.fileKind === "cfg");
   const {groups,activeGroup,selectedPlot} = p.tree;
   requireValid(Array.isArray(groups) && groups.length <= 100 && ids(groups.map(g=>g.name)));
   const names = new Set<string>();
@@ -139,7 +206,8 @@ export function readProject(text:string): Project {
         const curves = o.curves;
         requireValid(Array.isArray(curves) && curves.length <= 5000 &&
           curves.every(c => c && str(c.id) && flag(c.hidden) && color(c.color) && flag(c.dash) &&
-            (c.width === undefined || (Number.isFinite(c.width) && c.width >= .5 && c.width <= 8))) &&
+            (c.width === undefined || (Number.isFinite(c.width) && c.width >= .5 && c.width <= 8)) &&
+            (c.format === undefined || ["bin","hex","dec"].includes(c.format))) &&
           ids(curves.map(c => c.id)));
       }
       if (o!==undefined) requireValid(o && ["Curve","Bar","Table","XY"].includes(o.mode) && str(o.xId) &&
@@ -151,6 +219,7 @@ export function readProject(text:string): Project {
   const active = groups.find(g=>g.name===activeGroup);
   requireValid(active && str(selectedPlot) && (!selectedPlot || names.has(selectedPlot)));
   return {version:1,name:p.name,tree:selectGroup(p.tree, activeGroup),layout:p.layout,linked:p.linked,refreshMs:p.refreshMs,
-    trigger:t,variables:p.variables,order:p.order,symbols:p.symbols,elfName:p.elfName ?? "",
-    acquisition:{...defaultAcquisition(), ...acquisition}};
+    trigger:t,variables:p.variables,order:p.order,symbols:p.symbols,elfName:p.elfName ?? "",elfPath:p.elfPath ?? p.elfName ?? "",
+    fileKind:p.fileKind === "cfg" ? "cfg" : "json",
+    acquisition:{...defaultAcquisition(), ...acquisition}, trace:clampTrace({...defaultTrace(), ...trace, channels: trace.channels})};
 }

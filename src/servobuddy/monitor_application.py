@@ -1,5 +1,6 @@
 """Application use cases for a single local Monitor workspace."""
 
+import base64
 import time
 from pathlib import Path
 from queue import Empty
@@ -11,9 +12,13 @@ from .analysis_workbench import AnalysisWorkbench
 from .data_engine import Simulator, Stream
 from .dataset import DatasetStore, _dataset_label
 from .display import DisplayHistory, FrameBuffers, WINDOW
-from .probe_source import ProbeSource, parse_sample_vars, reader_for, validate_probe
+from .probe_source import (
+    FIRMWARE_NAME, ProbeSource, flash_download, flash_erase, parse_address, parse_sample_vars,
+    reader_for, validate_probe,
+)
+from .csv_log import csv_line, csv_number
 from .sampling_rate import MovingAverage
-from .var_value import transform_log
+from .var_value import raw_from_double, transform_log
 
 MIN_RATE_HZ = 1
 MAX_RATE_HZ = 1_000_000
@@ -32,6 +37,7 @@ class MonitorApplication:
         self.source = Simulator()
         self.connected = False
         self.stream = None
+        self.probe_clock = False
         self.rate_hz = 1000
         self.sampling_hz = 0.0
         self.period_filter = MovingAverage(1000)
@@ -42,6 +48,7 @@ class MonitorApplication:
         self.log_columns = []
         self.log_views = []
         self.history = DisplayHistory()
+        self.history_channels = ()
         self.frames = FrameBuffers()
         self.commands = Lock()
         self.producer_lock = Lock()
@@ -61,8 +68,10 @@ class MonitorApplication:
                 "id": item["id"], "name": item["name"], "unit": item.get("unit") or "",
                 "source": self.source.probe_kind, "address": item["address_text"], "type": item["type"],
             } for item in self.source.variables]
-        return [{"id": id_, "name": name, "unit": unit, "source": "Simulator"}
-                for id_, name, unit in self.source.channels]
+        return [{
+            "id": id_, "name": name, "unit": unit, "source": "Simulator",
+            "address": "0x" + format(0x20001000 + index * 4, "x"), "type": "float",
+        } for index, (id_, name, unit) in enumerate(self.source.channels)]
 
     def status(self):
         stream = self.stream
@@ -133,6 +142,8 @@ class MonitorApplication:
                 self._restore_simulator()
                 raise
             self.stream = stream
+            self.history_channels = tuple(channel[0] for channel in self.source.channels)
+            self.probe_clock = isinstance(self.source, ProbeSource) and self.source.mode == "HSS"
             self.rate_hz = rate
             self.max_points = points
             self.sample_log = log
@@ -209,7 +220,7 @@ class MonitorApplication:
                     "config": item.get("config") if isinstance(item.get("config"), dict) else {},
                 })
             self.log_views = parsed_views
-        handle.write("time," + "".join(name + "," for name, _position in self.log_columns) + "\n")
+        handle.write(csv_line(["time", *[name for name, _position in self.log_columns]]))
         return handle
 
     def _stop_stream(self):
@@ -237,6 +248,73 @@ class MonitorApplication:
             if not self.stream or self.stream.id != stream_id:
                 raise LookupError("Stream unavailable")
             self._stop_stream()
+
+    def write_series(self, body):
+        with self.commands, self.producer_lock:
+            source = self.source
+            stream = self.stream
+            if stream is None or stream.state != "streaming":
+                raise ValueError("Write requires RUNNING")
+            address_text = body.get("address") if isinstance(body.get("address"), str) else ""
+            address = parse_address(address_text)
+            config = body.get("config") if isinstance(body.get("config"), dict) else {}
+            if isinstance(source, Simulator) and source.running:
+                match = next((item for item in self.variables() if parse_address(item["address"]) == address), None)
+                if match is None:
+                    raise ValueError("Write address is not being sampled")
+                source.write(match["id"], body.get("value"))
+                return {"written": True, "address": match["address"], "size": 4}
+            if not isinstance(source, ProbeSource) or not source.running:
+                raise ValueError("Write requires RUNNING")
+            match = next((item for item in source.variables if int(item["address"]) == address), None)
+            if match is None:
+                raise ValueError("Write address is not being sampled")
+            payload = raw_from_double(
+                body.get("value"), match.get("type") or "uint32_t", int(match["size"]),
+                config, body.get("base", 1),
+            )
+            writer = getattr(source.reader, "write", None)
+            if writer is None:
+                raise ValueError("Probe cannot write memory")
+            writer(address, payload)
+            return {"written": True, "address": match["address_text"], "size": int(match["size"])}
+
+    def erase_flash(self, body):
+        with self.commands:
+            if self.stream and self.stream.state == "streaming":
+                raise ValueError("Stop acquisition before erase or download")
+            return flash_erase(body.get("probe"))
+
+    def download_flash(self, body):
+        with self.commands:
+            if self.stream and self.stream.state == "streaming":
+                raise ValueError("Stop acquisition before erase or download")
+            name = body.get("name")
+            encoded = body.get("content_base64")
+            if not isinstance(name, str) or not FIRMWARE_NAME.fullmatch(name):
+                raise ValueError("固件文件名无效")
+            if Path(name).suffix.lower() not in {".bin", ".hex", ".ihex", ".elf"}:
+                raise ValueError("固件文件无效")
+            if not isinstance(encoded, str) or not encoded:
+                raise ValueError("固件内容无效")
+            try:
+                payload = base64.b64decode(encoded, validate=True)
+            except (ValueError, TypeError) as exc:
+                raise ValueError("固件内容无效") from exc
+            if not payload or len(payload) > 16 * 1024 * 1024:
+                raise ValueError("固件大小无效")
+            address_text = body.get("address") or "0x08000000"
+            address = parse_address(address_text if isinstance(address_text, str) else "")
+            root = self.store.workspace.resolve()
+            folder = (root / "firmware").resolve()
+            if folder != root and root not in folder.parents:
+                raise ValueError("固件目录必须位于工作区内")
+            folder.mkdir(parents=True, exist_ok=True)
+            target = (folder / name).resolve()
+            if target.parent != folder:
+                raise ValueError("固件路径无效")
+            target.write_bytes(payload)
+            return flash_download(body.get("probe"), target, address)
 
     def start_recording(self):
         with self.commands, self.producer_lock:
@@ -272,8 +350,10 @@ class MonitorApplication:
                         if batch:
                             from dataclasses import replace
                             for start in range(0, len(batch.rows), 1024):
+                                times = None if batch.times_ns is None else batch.times_ns[start:start + 1024]
                                 stream.submit(replace(
                                     batch, first=batch.first + start, rows=batch.rows[start:start + 1024],
+                                    times_ns=times,
                                 ))
                             self._note_samples(len(batch.rows))
                             self.display_ready.set()
@@ -336,10 +416,14 @@ class MonitorApplication:
                     batch = subscription.frames.get_nowait()
                 except Empty:
                     break
-                samples = [
-                    (index, stream.t0_ns + index * stream.period_ns, row)
-                    for index, row in enumerate(batch.rows, batch.first)
-                ]
+                samples = []
+                for offset, row in enumerate(batch.rows):
+                    index = batch.first + offset
+                    stamp = (
+                        batch.times_ns[offset] if batch.times_ns is not None
+                        else stream.t0_ns + index * stream.period_ns
+                    )
+                    samples.append((index, stamp, row))
                 history.append(samples)
                 log = self.sample_log
                 if log:
@@ -349,11 +433,8 @@ class MonitorApplication:
                             for _name, position in self.log_columns
                         ]
                         shown = transform_log(self.log_views, raw) if self.log_views else raw
-                        values = "".join(
-                            (f"{float(value):.6f}," if value is not None else ",")
-                            for value in shown
-                        )
-                        log.write(f"{stamp / 1e9:.6f},{values}\n")
+                        values = [csv_number(value) if value is not None else csv_number(0) for value in shown]
+                        log.write(csv_line([csv_number(stamp / 1e9), *values]))
             if not subscription.frames.empty():
                 self.display_ready.set()
 
@@ -361,8 +442,11 @@ class MonitorApplication:
         with self.producer_lock:
             stream, history = self.stream, self.history
         sequence, samples = history.snapshot()
-        channels = tuple(channel[0] for channel in self.source.channels)
-        return self.frames.frame(stream.id, sequence, channels, samples) if stream else None
+        channels = self.history_channels or tuple(channel[0] for channel in self.source.channels)
+        frame = self.frames.frame(stream.id, sequence, channels, samples) if stream else None
+        if frame and self.probe_clock:
+            frame = {**frame, "sample_clock": "probe"}
+        return frame
 
     def exact_live(self, index):
         return self.history.exact(index)
@@ -371,7 +455,7 @@ class MonitorApplication:
         """Raw values still held in the display history. Bounded by the ring."""
         if not 1 <= count <= self.history.capacity:
             raise ValueError("统计窗口超出支持范围")
-        available = [channel[0] for channel in self.source.channels]
+        available = list(self.history_channels) or [channel[0] for channel in self.source.channels]
         channels = channel_ids.split(",") if channel_ids else available
         if len(set(channels)) != len(channels) or any(channel not in available for channel in channels):
             raise ValueError("未知或重复的通道")
@@ -387,7 +471,11 @@ class MonitorApplication:
                 rows.append(tuple(row[position] for position in positions))
         with self.producer_lock:
             stream = self.stream
-        if stream is not None:
+        if stream is not None and self.probe_clock and samples:
+            span = max(1, samples[-1][0] - samples[0][0])
+            period = max(1, round((samples[-1][1] - samples[0][1]) / span)) if len(samples) > 1 else stream.period_ns
+            time_base = {"t0_ns": samples[0][1] - samples[0][0] * period, "period_ns": period}
+        elif stream is not None:
             time_base = {"t0_ns": stream.t0_ns, "period_ns": stream.period_ns}
         elif len(samples) >= 2 and samples[1][0] != samples[0][0]:
             period = (samples[1][1] - samples[0][1]) / (samples[1][0] - samples[0][0])
@@ -395,6 +483,13 @@ class MonitorApplication:
         else:
             time_base = {"t0_ns": 0, "period_ns": 1_000_000}
         return channels, time_base, rows
+
+    def live_times(self, first, count):
+        if not 1 <= count <= self.history.capacity:
+            raise ValueError("统计窗口超出支持范围")
+        _sequence, samples = self.history.snapshot()
+        by_index = {index: stamp for index, stamp, _row in samples}
+        return [by_index.get(index) for index in range(first, first + count)]
 
     def datasets(self):
         return self.store.list_datasets()

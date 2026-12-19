@@ -248,8 +248,9 @@ class LocalHTTPMonitorTests(unittest.TestCase):
         datasets = f"/api/v1/projects/{status['project_id']}/datasets"
         variables = self.json(source + "/variables")
         self.assertEqual(
-            [(item["name"], item["unit"], item["source"]) for item in variables],
-            [("speed", "rad/s", "Simulator"), ("current", "A", "Simulator")],
+            [(item["name"], item["unit"], item["source"], item["address"], item["type"]) for item in variables],
+            [("speed", "rad/s", "Simulator", "0x20001000", "float"),
+             ("current", "A", "Simulator", "0x20001004", "float")],
         )
         self.assertNotIn("elf", json.dumps(variables).lower())
         rejected = self.json(datasets, "POST", {"channel_ids": ["speed"]}, expected=422)
@@ -293,7 +294,7 @@ class LocalHTTPMonitorTests(unittest.TestCase):
         self.json(f"/api/v1/streams/{started['stream_id']}/stop", "POST")
         log = self.server.app.store.workspace / "logs" / "logfile.csv"
         self.assertTrue(log.is_file())
-        self.assertTrue(log.read_text(encoding="utf-8").startswith("time,speed,current,"))
+        self.assertEqual(log.read_text(encoding="utf-8").splitlines()[0], "time,speed,current")
         self.json(source + "/streams", "POST", {"log": True, "log_directory": "../outside"}, expected=422)
         started = self.json(source + "/streams", "POST", {
             "log": True, "log_directory": "logs",
@@ -302,8 +303,8 @@ class LocalHTTPMonitorTests(unittest.TestCase):
         frame = self.wait_for(lambda: self.json("/api/v1/monitor/frame"), bool)
         self.json(f"/api/v1/streams/{started['stream_id']}/stop", "POST")
         text = log.read_text(encoding="utf-8")
-        self.assertTrue(text.startswith("time,current,motor.speed,"))
-        self.assertRegex(text.splitlines()[1], r"^[0-9.]+,-?[0-9.]+,,$")
+        self.assertEqual(text.splitlines()[0], "time,current,motor.speed")
+        self.assertRegex(text.splitlines()[1], r"^[0-9.]+,-?[0-9.]+,0\.000000$")
 
     def test_sb_m0_sec_001_and_002_local_session_and_origin(self):
         self.json("/api/v1/monitor/status", expected=401)

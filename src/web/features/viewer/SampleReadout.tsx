@@ -40,9 +40,9 @@ export function SampleReadout({frame, columns, series, linked}: {
   return <div ref={root} className="sample-readout">
     {hit && <i style={{left:hit.x}}/>}
     {(hit || linked) && series.length > 0 && <div className="sample-card"
-      style={hit?.right ? {left:56} : {right:16}} aria-label={hit ? "悬停读数" : "联动游标读数"}>
+      style={hit?.right ? {left:56} : {right:16}} aria-label={hit ? "hover readout" : "linked cursor readout"}>
       {hit && <strong>#{hit.index} · {numberText(indexSeconds(frame, hit.index))} s</strong>}
-      {columns.error ? <span>样本不可用</span> : series.map(item => {
+      {columns.error ? <span>samples unavailable</span> : series.map(item => {
         const id = item.channelId;
         if (!id) return null;
         const a = value(id, linked?.x0 ?? null), b = value(id, linked?.x1 ?? null);

@@ -93,9 +93,12 @@ test("stopped Var Viewer exports the plot csv without writing a Dataset", {timeo
     const button = page.getByRole("button", {name: "Export plot to *.csv"});
     await button.waitFor();
     assert.equal(await button.isEnabled(), false);
+    const series = page.getByLabel("plot series");
+    await page.locator(".mcu-table").getByRole("button", {name: "speed", exact: true}).dragTo(series);
+    await page.locator(".mcu-table").getByRole("button", {name: "current", exact: true}).dragTo(series);
     await page.getByRole("button", {name: "STOPPED"}).click();
     await page.getByRole("button", {name: "RUNNING"}).waitFor();
-    await page.getByLabel("plot series").getByText("speed").waitFor();
+    await series.getByText("speed").waitFor();
     // The variable catalog can arrive before the first display frame.
     await page.locator(".mcu-plot-stack[data-last-sample]").waitFor();
     await page.waitForFunction(() => {

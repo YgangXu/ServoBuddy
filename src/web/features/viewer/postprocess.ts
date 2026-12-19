@@ -11,9 +11,16 @@ export interface SampleView {
 const bits = new DataView(new ArrayBuffer(4));
 
 export function typeSize(type: string): number {
-  if (type === "uint8_t" || type === "int8_t") return 1;
+  if (type === "uint8_t" || type === "int8_t" || type === "unknown") return 1;
   if (type === "uint16_t" || type === "int16_t") return 2;
   return 4;
+}
+
+/** MCUViewer clamps shift and fractional bits to the variable width minus one. */
+export function clampBits(value: number, type: string): number {
+  const limit = Math.max(0, typeSize(type) * 8 - 1);
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(limit, Math.trunc(value)));
 }
 
 export function sizeType(size: number): string {
@@ -86,10 +93,10 @@ function baseNumber(config: VariableConfig, bases: ReadonlyMap<string, number>):
 export function transformSample(value: number, row: SampleView, bases: ReadonlyMap<string, number> = new Map()): number {
   if (!Number.isFinite(value) || passthrough(row)) return value;
   const type = row.config.baseType || row.type;
-  const shift = Math.max(0, Math.min(63, row.config.shift ?? 0));
-  const raw = (toRaw(value, row.type) >>> shift) & maskOf(row.config);
+  const shift = Math.max(0, Math.trunc(row.config.shift ?? 0));
+  const raw = (shift >= 32 ? 0 : toRaw(value, row.type) >>> shift) & maskOf(row.config);
   if (row.config.highLevel === "signed fixed point" || row.config.highLevel === "unsigned fixed point") {
-    const width = Math.max(0, Math.min(typeSize(type) * 8 - 1, row.config.fractionalBits ?? 15));
+    const width = clampBits(row.config.fractionalBits ?? 15, type);
     const integer = row.config.highLevel === "signed fixed point" ? signedRaw(raw, type) : raw >>> 0;
     return (integer / (1 << width)) * baseNumber(row.config, bases);
   }

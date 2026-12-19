@@ -38,7 +38,7 @@ export function AxisVariablePicker({rows,selected,choose,dismiss}: Props) {
             <td>{foundAddress(row)}</td>
           </tr>)}</tbody>
         </table>
-        {!shown.length && <p>没有匹配的可用通道</p>}
+        {!shown.length && <p>No matching variables</p>}
       </div>
       <footer><button disabled={!match} type="submit">Done</button></footer>
     </form>
