@@ -11,6 +11,7 @@ import {fileURLToPath} from "node:url";
 import test from "node:test";
 import {chromium} from "playwright";
 import {
+  canvasPlots, reorderPlots, resizePlots,
   addGroup,
   addPlot,
   addSeries,
@@ -28,6 +29,20 @@ import {
 import {stopServer} from "./stop_server.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
+
+test("canvas order keeps hidden slots and independent layout weights", () => {
+  const base = addPlot(addPlot(initialPlotTree()));
+  const hidden = setPlotVisible(base, "new plot1", false);
+  const moved = reorderPlots(hidden, "new plot2", "new plot0");
+  assert.equal(reorderPlots(hidden, "new plot1", "new plot0"), hidden);
+  const restored = setPlotVisible(moved, "new plot1", true);
+  assert.deepEqual(canvasPlots(restored).map(p => p.name), ["new plot2","new plot1","new plot0"]);
+  assert.deepEqual(visiblePlots(restored).map(p => p.name), ["new plot0","new plot1","new plot2"]);
+  const row = resizePlots(restored, "rowWeight", new Map([["new plot2", 1.3]]));
+  const both = resizePlots(row, "stackWeight", new Map([["new plot2", .8]]));
+  assert.equal(canvasPlots(both)[0].rowWeight, 1.3);
+  assert.equal(canvasPlots(both)[0].stackWeight, .8);
+});
 
 test("plot assignments and checkbox visibility filter one shared frame independently", () => {
   const frame = [{channelId: "speed"}, {channelId: "current"}];

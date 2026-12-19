@@ -422,3 +422,10 @@
   border-radius:4px; font:12px ui-monospace,monospace;
 }
 .sample-card span {overflow:hidden; text-overflow:ellipsis}
+
+.plot-caption[draggable="true"] {cursor:grab}
+.plot-canvas[data-reorder="true"] {outline:2px solid #337fca; outline-offset:-2px}
+.plot-divider {touch-action:none; user-select:none; background:#edf2f8}
+.plot-divider[aria-orientation="vertical"] {cursor:col-resize}
+.plot-divider[aria-orientation="horizontal"] {cursor:row-resize}
+.plot-divider:is(:hover,:active,:focus-visible) {background:#6b9ed4}

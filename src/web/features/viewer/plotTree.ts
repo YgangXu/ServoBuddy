@@ -4,6 +4,9 @@ import type {Options} from "./plotData";
 
 export interface ViewerPlot {
   options?: Options;
+  position?: number;
+  stackWeight?: number;
+  rowWeight?: number;
   box?: {x:number; y:number; w:number; h:number};
   name: string;
   visible: boolean;
@@ -221,6 +224,34 @@ export function duplicatePlot(tree: PlotTree, name: string): PlotTree {
   const target = addPlot(selectPlot(tree, name));
   const box = source.box;
   return {...target, groups:target.groups.map(g => ({...g, plots:g.plots.map(p =>
-    p.name !== target.selectedPlot ? p : {...source, name:p.name, visible:true,
+    p.name !== target.selectedPlot ? p : {...source, position:undefined, name:p.name, visible:true,
       box:box && {...box,x:box.x+24,y:box.y+24}})}))};
+}
+
+
+/** Canvas order is independent of the alphabetic navigator. */
+export function canvasPlots(tree: PlotTree): ViewerPlot[] {
+  return visiblePlots(tree).sort((a,b) => (a.position ?? Infinity) - (b.position ?? Infinity));
+}
+
+export function reorderPlots(tree: PlotTree, from: string, to: string): PlotTree {
+  const plots = canvasPlots(tree);
+  const source = plots.findIndex(p => p.name === from);
+  const target = plots.findIndex(p => p.name === to);
+  if (source < 0 || target < 0 || source === target) return tree;
+  // Keep hidden plots in their slots when visible tiles change places.
+  const order = activePlots(tree).sort((a,b) => (a.position ?? Infinity) - (b.position ?? Infinity));
+  plots.splice(target, 0, ...plots.splice(source, 1));
+  let next = 0;
+  const positions = new Map(order.map((p,i) => [p.visible ? plots[next++].name : p.name, i]));
+  return {...tree, selectedPlot:from, groups:tree.groups.map(group =>
+    group.name !== tree.activeGroup ? group : {...group, plots:group.plots.map(p =>
+      ({...p, position:positions.get(p.name)}))})};
+}
+
+export type SplitKey = "stackWeight" | "rowWeight";
+
+export function resizePlots(tree: PlotTree, key: SplitKey, sizes: ReadonlyMap<string,number>): PlotTree {
+  return {...tree, groups:tree.groups.map(group => group.name !== tree.activeGroup ? group :
+    {...group, plots:group.plots.map(p => sizes.has(p.name) ? {...p,[key]:sizes.get(p.name)} : p)})};
 }

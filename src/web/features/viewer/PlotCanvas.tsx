@@ -1,7 +1,8 @@
-import {useState, useEffect, useRef, type ReactNode, type DragEvent} from "react";
+import {Fragment, useState, useEffect, useRef, type ReactNode, type DragEvent} from "react";
 import {WaveformHost, type WaveformHostHandle} from "@/core/visualization/WaveformHost";
 import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
 import type {Columns} from "@/features/monitor/useColumns";
+import {PlotDivider, tracks} from "./PlotDivider";
 import {PlotTile} from "./PlotTile";
 import type {Project} from "./project";
 import {duplicatePlot,updatePlot} from "./plotTree";
@@ -9,7 +10,7 @@ import {ValuePlot} from "./ValuePlot";
 import {SampleReadout} from "./SampleReadout";
 import {CurveLegend} from "./CurveLegend";
 import {defaults, numberText} from "./plotData";
-import {seriesForPlot, visiblePlots, type PlotTree} from "./plotTree";
+import {seriesForPlot, canvasPlots, reorderPlots, resizePlots, type PlotTree} from "./plotTree";
 import type {Measurement} from "./useMeasurement";
 
 interface Props {
@@ -33,10 +34,15 @@ interface Props {
 export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
   const {selectRange, setStatEdges} = measurement;
   const hostRef = useRef<WaveformHostHandle>(null);
-  const all = visiblePlots(tree);
+  const all = canvasPlots(tree);
+  const moving = useRef<string | null>(null);
   const [max,setMax]=useState<string|null>(null);
   const expanded=all.find(p=>p.name===max && p.name===tree.selectedPlot);
   const drawn=expanded?[expanded]:all;
+  useEffect(() => { if (max && !expanded) setMax(null); }, [max, expanded]);
+  const axis = expanded || drawn.length < 2 ? null :
+    layout === "stack" ? "stackWeight" : layout === "row" ? "rowWeight" : null;
+  const template = axis ? tracks(axis, drawn.map(plot => plot[axis] ?? 1)) : undefined;
   const stack=useRef<HTMLDivElement>(null);
   const lastLinked=useRef<unknown>(null);
   useEffect(()=>{
@@ -116,12 +122,24 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
             {marks.x0 && marks.x1 && "　Δ " + numberText(b - a)}</span>;
         })}
       </div>}
-      <div className="mcu-plot-stack" ref={stack} data-layout={expanded?"stack":layout} data-last-sample={monitor.frame?.last_sample_index}>
+      <div className="mcu-plot-stack" ref={stack}
+        style={axis ? {gap:0, gridTemplateColumns:axis==="rowWeight" ? template : undefined,
+          gridTemplateRows:axis==="stackWeight" ? template : undefined} : undefined}
+        data-layout={expanded?"stack":layout} data-last-sample={monitor.frame?.last_sample_index}>
         {drawn.map((plot,index) => (
-          <PlotTile key={plot.name} plot={plot} index={index} free={layout==="free" && !expanded}
+          <Fragment key={plot.name}>
+          <PlotTile plot={plot} index={index} free={layout==="free" && !expanded}
             selected={plot.name===tree.selectedPlot} maximized={!!expanded}
             maximize={()=>setMax(expanded?null:plot.name)} select={()=>select(plot.name)}
-            edit={()=>edit(plot.name)} drop={event=>dropSeries(plot.name,event)}
+            edit={()=>edit(plot.name)}
+            dragging={name => {moving.current = name;}}
+            drop={event => {
+              const source = moving.current;
+              if (!source) return dropSeries(plot.name,event);
+              event.preventDefault();
+              moving.current = null;
+              if (source !== plot.name) patch({tree:reorderPlots(tree,source,plot.name)});
+            }}
             duplicate={()=>patch({tree:duplicatePlot(tree,plot.name)})}
             move={box=>patch({tree:updatePlot(tree,plot.name,{box})})}>
             {plot.options && plot.options.mode !== "Curve" ? (
@@ -153,6 +171,9 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
               </CurveLegend>
             ) : null}
           </PlotTile>
+          {axis && index < drawn.length - 1 && <PlotDivider axis={axis} plots={drawn} index={index}
+            save={sizes => patch({tree:resizePlots(tree,axis,sizes)})}/>}
+          </Fragment>
         ))}
       </div>
     </section>

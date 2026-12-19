@@ -7,10 +7,11 @@ interface Props {
   plot:ViewerPlot; index:number; children:ReactNode;
   free:boolean; selected:boolean; maximized:boolean;
   select:()=>void; edit:()=>void; duplicate:()=>void; maximize:()=>void;
+  dragging:(name:string|null)=>void;
   move:(box:Box)=>void; drop:(e:DragEvent)=>void;
 }
 
-export function PlotTile({plot,index,children,free,selected,maximized,select,edit,duplicate,maximize,move,drop}:Props) {
+export function PlotTile({plot,index,children,free,selected,maximized,select,edit,duplicate,maximize,move,drop,dragging}:Props) {
   const ref=useRef<HTMLDivElement>(null);
   const [menu,setMenu]=useState(false);
   const [error,setError]=useState("");
@@ -38,8 +39,25 @@ export function PlotTile({plot,index,children,free,selected,maximized,select,edi
     }:{})}}
     onPointerDownCapture={e=>{if(!selected) select();if(menu && !(e.target as HTMLElement).closest(".tile-menu"))setMenu(false);}}
     onContextMenu={e=>{e.preventDefault();select();setMenu(true);}}
-    onDragOver={e=>e.preventDefault()} onDrop={drop}>
-    <div className="plot-caption" onPointerDown={e=>begin(e,false)} onDoubleClick={edit}>
+    onDragOver={e=>{
+      e.preventDefault();
+      if (e.dataTransfer.types.includes("application/x-servobuddy-plot")) {
+        e.dataTransfer.dropEffect = "move";
+        e.currentTarget.dataset.reorder = "true";
+      }
+    }}
+    onDragLeave={e=>{if (!e.currentTarget.contains(e.relatedTarget as Node|null)) delete e.currentTarget.dataset.reorder;}}
+    onDrop={e=>{delete e.currentTarget.dataset.reorder;drop(e);}}>
+    <div className="plot-caption" draggable={!free && !maximized}
+      title={free ? "拖动移动图形" : maximized ? "双击编辑属性" : "拖到另一张图上调整顺序 · 双击编辑属性"}
+      onDragStart={e=>{
+        if (free || maximized) {e.preventDefault();return;}
+        e.dataTransfer.setData("application/x-servobuddy-plot",plot.name);
+        e.dataTransfer.effectAllowed="move";
+        dragging(plot.name);
+      }}
+      onDragEnd={()=>dragging(null)}
+      onPointerDown={e=>begin(e,false)} onDoubleClick={edit}>
       <span>{plot.name} · {plot.options?.mode??"Curve"}</span>
       {error}
       <button onClick={maximize}>{maximized?"还原":"最大化"}</button>

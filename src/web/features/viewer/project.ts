@@ -54,6 +54,10 @@ export function readProject(text:string): Project {
       requireValid(str(plot.name) && plot.name.trim() && !names.has(plot.name) && names.size<128);
       names.add(plot.name);
       requireValid(typeof plot.visible==="boolean" && (plot.seriesIds===null || ids(plot.seriesIds)));
+      if (plot.position !== undefined) requireValid(Number.isInteger(plot.position) && plot.position >= 0 && plot.position < 128);
+      for (const weight of [plot.stackWeight, plot.rowWeight]) {
+        if (weight !== undefined) requireValid(Number.isFinite(weight) && weight > 0 && weight <= 128);
+      }
       const b = plot.box;
       if (b!==undefined) requireValid(b && [b.x,b.y,b.w,b.h].every(n=>Number.isFinite(n)&&n>=0&&n<=100000) && b.w>=220 && b.h>=150);
       const o = plot.options;
