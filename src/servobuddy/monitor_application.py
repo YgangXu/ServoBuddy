@@ -16,6 +16,7 @@ from .probe_source import (
     FIRMWARE_NAME, ProbeSource, flash_download, flash_erase, parse_address, parse_sample_vars,
     reader_for, validate_probe,
 )
+from .csv_log import csv_line, csv_number
 from .sampling_rate import MovingAverage
 from .var_value import raw_from_double, transform_log
 
@@ -219,7 +220,7 @@ class MonitorApplication:
                     "config": item.get("config") if isinstance(item.get("config"), dict) else {},
                 })
             self.log_views = parsed_views
-        handle.write("time," + "".join(name + "," for name, _position in self.log_columns) + "\n")
+        handle.write(csv_line(["time", *[name for name, _position in self.log_columns]]))
         return handle
 
     def _stop_stream(self):
@@ -432,11 +433,8 @@ class MonitorApplication:
                             for _name, position in self.log_columns
                         ]
                         shown = transform_log(self.log_views, raw) if self.log_views else raw
-                        values = "".join(
-                            (f"{float(value):.6f}," if value is not None else ",")
-                            for value in shown
-                        )
-                        log.write(f"{stamp / 1e9:.6f},{values}\n")
+                        values = [csv_number(value) if value is not None else csv_number(0) for value in shown]
+                        log.write(csv_line([csv_number(stamp / 1e9), *values]))
             if not subscription.frames.empty():
                 self.display_ready.set()
 

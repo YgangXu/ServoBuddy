@@ -577,12 +577,12 @@ function TraceWorkspace({initial, warning, replace}: {initial: Project; warning:
             <div className="trace-channel-edit">
               <label className="trace-field">
                 <span>alias</span>
-                <input aria-label="alias" disabled={locked} value={view.alias}
+                <input aria-label="alias" value={view.alias}
                   onChange={event => patch(selectedIndex, {alias: event.target.value})} />
               </label>
               <label className="trace-field">
                 <span>domain</span>
-                <select aria-label="domain" disabled={locked} value={view.domain}
+                <select aria-label="domain" value={view.domain}
                   onChange={event => patch(selectedIndex, {domain: event.target.value as ChannelView["domain"]})}>
                   <option>analog</option>
                   <option>digital</option>
@@ -590,7 +590,7 @@ function TraceWorkspace({initial, warning, replace}: {initial: Project; warning:
               </label>
               {view.domain === "analog" && <label className="trace-field">
                 <span>type</span>
-                <select aria-label="type" disabled={locked} value={view.type}
+                <select aria-label="type" value={view.type}
                   onChange={event => patch(selectedIndex, {type: event.target.value})}>
                   {TRACE_TYPES.map(type => <option key={type}>{type}</option>)}
                 </select>

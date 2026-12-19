@@ -110,7 +110,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     const result = await parse(chosen.current);
     if (result) setObjects(result.objects);
   }
-  async function updateAddresses() {
+  async function updateAddresses(symbols = project.symbols, note = "") {
     if (!chosen.current) {
       pending.current = "update";
       setStatus("Select the project *.elf");
@@ -118,15 +118,16 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
       return;
     }
     const names = [...new Set([
-      ...project.symbols.map(item => item.name),
+      ...symbols.map(item => item.name),
       ...Object.values(project.variables).flatMap(item => item.trackedName ? [item.trackedName] : []),
     ])];
     const result = await parse(chosen.current, names);
     if (!result) return;
-    const changes = planSymbols(project, result.objects, true, result.truncated).filter(item => item.allowed);
-    commit({...applySymbols(project, changes), elfName: chosen.current.name, elfPath: chosen.current.name});
+    const current = {...project, symbols};
+    const changes = planSymbols(current, result.objects, true, result.truncated).filter(item => item.allowed);
+    commit({...applySymbols(current, changes), elfName: chosen.current.name, elfPath: chosen.current.name});
     setStale(false);
-    setStatus(gdbNote.current || ("Updated " + changes.length + " addresses"));
+    setStatus(note || gdbNote.current || ("Updated " + changes.length + " addresses"));
   }
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -185,9 +186,11 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
         const skipped = selected.filter(item => existing.has(item.name)).map(item => item.name);
         const additions = selected.filter(item => !existing.has(item.name));
         if (project.symbols.length + additions.length > 2000) throw new Error("A project can store at most 2000 symbols");
-        commit({symbols: project.symbols.concat(additions), elfName: chosen.current?.name ?? project.elfName, elfPath: chosen.current?.name ?? project.elfPath});
-        if (skipped.length) setStatus("The following variables were already imported: " + skipped.join(", "));
-        else setStatus("");
+        const symbols = project.symbols.concat(additions);
+        commit({symbols, elfName: chosen.current?.name ?? project.elfName, elfPath: chosen.current?.name ?? project.elfPath});
+        const note = skipped.length ? "The following variables were already imported: " + skipped.join(", ") : "";
+        setStatus(note);
+        void updateAddresses(symbols, note);
       }}/>}
   </>;
 });

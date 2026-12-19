@@ -40,7 +40,7 @@ export function defaultTrace(): TraceSettings {
     probe: "STLINK", probeSerial: "", swdKHz: 10000, targetName: "",
     logToFile: false, logDirectory: "logs",
     channels: Array.from({length: 10}, (_, index) => ({
-      alias: "CH" + index, domain: "digital", type: "uint32_t", visible: true,
+      alias: "CH" + index, domain: "digital", type: "float", visible: true,
     })),
   };
 }
@@ -50,7 +50,7 @@ export function clampTrace(value: TraceSettings): TraceSettings {
     return {
       alias: String(channel.alias || fallback.alias).slice(0, 64),
       domain: channel.domain === "analog" ? "analog" as const : "digital" as const,
-      type: TRACE_TYPES.includes(channel.type) ? channel.type : "uint32_t",
+      type: TRACE_TYPES.includes(channel.type) ? channel.type : "float",
       visible: Boolean(channel.visible),
     };
   });

@@ -5,6 +5,7 @@ import type {Project,VariableConfig} from "./project";
 import {SymbolImport,type SymbolImportHandle} from "./SymbolImport";
 import {VariableEditor,type VariableEdit} from "./VariableEditor";
 import {foundAddress,type SourceRow,type VariableRow} from "./variableModel";
+import {copyVariableName, randomVariableColor} from "./variableCopy";
 
 interface Props {
   project:Project;
@@ -34,10 +35,15 @@ export function Variables({project,sources,remove,symbols,rows,draggedChannel,pa
     const id = "watch:" + crypto.randomUUID();
     if (copy) {
       if (!source) return;
-      const alias = nextName(source.name + "_copy_");
+      const alias = copyVariableName(source.name, new Set(rows.map(item => item.name)));
+      const address = source.config.address || (source.address !== "—" && source.address !== "NOT FOUND!" ? source.address : undefined);
+      const baseType = source.config.baseType || (source.type !== "—" ? source.type : undefined);
       patch({
-        variables:{...project.variables,[id]:{...source.config, alias, sourceId:source.sourceId,
-          color:source.color, hidden:true, removed:undefined}},
+        variables:{...project.variables,[id]:{
+          alias, sourceId:source.sourceId, hidden:true, color:randomVariableColor(),
+          trackedName:source.config.trackedName || source.original,
+          address, baseType, shift:source.config.shift, highLevel:source.config.highLevel,
+        }},
         order:[...project.order.filter(item => item !== id), id],
       });
       setPicked([id]);

@@ -132,8 +132,8 @@ class ProbeMonitorTests(unittest.TestCase):
         self.app.stop_stream(self.app.stream.id)
         log = Path(self.directory) / "logs" / "logfile.csv"
         lines = log.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(lines[0], "time,motor.speed,motor.flags,")
-        self.assertRegex(lines[1], r"^[0-9.]+,42\.000000,5\.000000,$")
+        self.assertEqual(lines[0], "time,motor.speed,motor.flags")
+        self.assertRegex(lines[1], r"^[0-9.]+,42\.000000,5\.000000$")
 
     def test_read_failure_stops_and_keeps_reader_error(self):
         self.app.connect()

@@ -30,10 +30,15 @@ interface Props {
 }
 export function ProjectFiles({project, warning, replace, rename}:Props) {
   const menu = useRef<HTMLDetailsElement>(null);
+  const askBox = useRef<HTMLDialogElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const saved = useRef(false);
   const saveRef = useRef<(as:boolean)=>boolean>(() => false);
   const [status,setStatus] = useState(warning);
+  const [ask,setAsk] = useState<null | ((choice: "yes" | "no" | "cancel") => void)>(null);
+  useEffect(() => {
+    if (ask) askBox.current?.showModal();
+  }, [ask]);
   useEffect(() => {
     const onAction = (event: Event) => {
       const action = (event as CustomEvent).detail;
@@ -107,17 +112,22 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
   }
   saveRef.current = save;
   function askSave() {
-    if (!dirty()) return "skip";
-    if (window.confirm("Do you want to save the current config?")) return save(false) ? "saved" : "cancel";
-    return "skip";
+    if (!dirty()) return Promise.resolve("skip" as const);
+    return new Promise<"saved" | "skip" | "cancel">(resolve => {
+      setAsk(() => (choice: "yes" | "no" | "cancel") => {
+        setAsk(null);
+        if (choice === "cancel") resolve("cancel");
+        else if (choice === "no") resolve("skip");
+        else resolve(save(false) ? "saved" : "cancel");
+      });
+    });
   }
   return <>
     <details ref={menu}>
       <summary>File</summary>
       <div className="mcu-menu-panel">
         <button onClick={()=>{
-          if (askSave() === "cancel") return;
-          open(newProject("Untitled"));
+          void askSave().then(answer => { if (answer !== "cancel") open(newProject("Untitled")); });
         }}>New</button>
         <button data-viewer-action="open" aria-keyshortcuts="Control+O Meta+O" onClick={()=>file.current?.click()}>
           Open <kbd aria-hidden="true">Ctrl+O</kbd>
@@ -127,11 +137,17 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
         </button>
         <button onClick={()=>save(true)}>Save As..</button>
         <button onClick={()=>{
-          if (askSave() === "cancel") return;
-          window.close();
+          void askSave().then(answer => { if (answer !== "cancel") window.close(); });
         }}>Quit</button>
       </div>
     </details>
+    {ask && <dialog className="mcu-dialog" ref={askBox} aria-label="Save?"
+      onCancel={event => { event.preventDefault(); ask("cancel"); }}>
+      <p>Do you want to save the current config?</p>
+      <button type="button" onClick={() => ask("yes")}>Yes</button>
+      <button type="button" onClick={() => ask("no")}>No</button>
+      <button type="button" onClick={() => ask("cancel")}>Cancel</button>
+    </dialog>}
     <input type="file" hidden aria-label="Open project file" accept=".json,.cfg,.servo.json" ref={file} onChange={async e=>{
       const chosen=e.target.files?.[0]; e.target.value="";
       if (!chosen) return;

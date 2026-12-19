@@ -169,6 +169,7 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     assert.equal(await page.locator(".trace-plot").count(), 10);
     await page.getByLabel("alias").fill("motor");
     await page.getByLabel("domain").selectOption("analog");
+    assert.equal(await page.getByLabel("type").inputValue(), "float");
     await page.getByLabel("type").selectOption("uint16_t");
     await page.getByLabel("core frequency").fill("168000");
     await pages.getByRole("tab", {name: "Var Viewer"}).click();
@@ -197,6 +198,14 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     assert.deepEqual(await page.locator(".mcu-menu details[open] button").allTextContents(),
       ["New","Open Ctrl+O","Save Ctrl+S","Save As..","Quit"]);
     await page.getByRole("button",{name:"New",exact:true}).click();
+    const saveAsk = page.getByRole("dialog", {name: "Save?"});
+    await saveAsk.waitFor();
+    await saveAsk.getByRole("button", {name: "Cancel"}).click();
+    await saveAsk.waitFor({state: "detached"});
+    assert.equal(await page.locator(".project-title").innerText(), "Servo_Demo");
+    await page.locator(".mcu-menu summary").filter({hasText:"File"}).click();
+    await page.getByRole("button",{name:"New",exact:true}).click();
+    await page.getByRole("dialog", {name: "Save?"}).getByRole("button", {name: "No"}).click();
     await page.locator(".project-title").filter({hasText:"Untitled"}).waitFor();
     await pages.getByRole("tab", {name: "分析", exact: true}).click();
     await page.getByLabel("分析工具库").waitFor();

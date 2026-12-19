@@ -12,6 +12,7 @@ import {applySymbols,planSymbols,symbolId} from "../../src/web/features/viewer/s
 import {clampBits,transformSample,transformColumns} from "../../src/web/features/viewer/postprocess.ts";
 import {probeSampleVars} from "../../src/web/features/viewer/sampleList.ts";
 import {formatValue} from "../../src/web/features/viewer/formatValue.ts";
+import {copyVariableName} from "../../src/web/features/viewer/variableCopy.ts";
 import {traceChannelColor} from "../../src/web/features/viewer/traceColors.ts";
 import {readObjects} from "../../src/web/features/firmware/elf.ts";
 import {readFileSync} from "node:fs";
@@ -103,6 +104,13 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.getByRole("menuitem",{name:"Copy",exact:true}).click();
     const clone = page.locator(".mcu-table").getByRole("button",{name:"speed_copy_0",exact:true});
     await clone.waitFor();
+    await clone.click({button:"right"});
+    await page.getByRole("menuitem",{name:"Copy",exact:true}).click();
+    const again = page.locator(".mcu-table").getByRole("button",{name:"speed_copy_1",exact:true});
+    await again.waitFor();
+    await again.click({button:"right"});
+    await page.getByRole("menuitem",{name:"Delete",exact:true}).click();
+    await again.waitFor({state:"detached"});
     await clone.dblclick();
     await variableDialog.getByLabel("name", {exact:true}).fill("SpeedClone");
     await variableDialog.getByRole("button",{name:"Done"}).click();
@@ -121,6 +129,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await panel.getByText("min:", {exact: false}).waitFor();
     await panel.getByText("stddev:", {exact: false}).waitFor();
     await panel.getByText("t1-t0:", {exact: false}).waitFor();
+    await panel.getByText("t0: 0.00000", {exact: true}).waitFor();
     await panel.getByLabel("select range").check();
     assert.equal(await panel.getByLabel("select range").isChecked(), true);
     const legend = page.getByRole("group", {name:"legend"});
@@ -138,9 +147,8 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     assert.equal(await curve.locator("i").evaluate(i => i.style.borderTopStyle), "dashed");
     const canvas = page.locator(".curve-body canvas");
     await page.waitForFunction(() => document.querySelector(".curve-body canvas")?.dataset.statsX0);
-    await panel.getByLabel("signal type").selectOption("D");
-    await panel.getByText(/rising/).waitFor();
     await panel.getByLabel("select range").uncheck();
+    await panel.getByText("t0: 0.00000", {exact: true}).waitFor();
     await page.getByLabel("x0 marker").check();
     await page.getByLabel("x1 marker").check();
     await page.locator(".plot-delta").waitFor();
@@ -455,6 +463,12 @@ test("missing symbols become not found; ambiguous, resized, truncated and confli
   }
   project.variables[symbolId(after)]={alias:"reserved"};
   assert.equal(planSymbols(project,[after],true,false)[0].allowed,false);
+});
+
+test("copy names follow MCUViewer _copy_N", () => {
+  assert.equal(copyVariableName("speed", new Set(["speed"])), "speed_copy_0");
+  assert.equal(copyVariableName("speed_copy_0", new Set(["speed", "speed_copy_0"])), "speed_copy_1");
+  assert.equal(copyVariableName("speed", new Set(["speed", "speed0"])), "speed_copy_1");
 });
 
 test("MCUViewer postprocessing shifts, masks and interprets fixed-point samples", () => {

@@ -7,6 +7,7 @@ from collections import deque
 from pathlib import Path
 from threading import Event, Lock, Thread
 
+from .csv_log import csv_line, csv_number
 from .probe_source import validate_probe
 from .swo_decode import SwoDecoder
 from .trace_source import reader_for_trace
@@ -277,7 +278,7 @@ class TraceApplication:
                         self.times = self.times[-self.max_points:]
                     if self.log:
                         self.log.write(
-                            f"{self.time:.6f}," + "".join(f"{value:.6f}," for value in row) + "\n"
+                            csv_line([csv_number(self.time), *[csv_number(value) for value in row]])
                         )
                     stop_reason = ""
                     if self.triggered and self.trigger_channel >= 0:
@@ -314,7 +315,7 @@ class TraceApplication:
             if not isinstance(item, dict):
                 raise ValueError("通道无效")
             domain = item.get("domain") or "digital"
-            kind = item.get("type") or "uint32_t"
+            kind = item.get("type") or "float"
             if domain not in ("analog", "digital") or kind not in TYPES:
                 raise ValueError("通道无效")
             views.append({"domain": domain, "type": kind})
@@ -331,5 +332,5 @@ class TraceApplication:
         target.mkdir(parents=True, exist_ok=True)
         handle = (target / "trace.csv").open("w", encoding="utf-8", newline="")
         names = [f"CH{index}" for index, flag in enumerate(flags) if flag]
-        handle.write("time," + "".join(name + "," for name in names) + "\n")
+        handle.write(csv_line(["time", *names]))
         return handle
