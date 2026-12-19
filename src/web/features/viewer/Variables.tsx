@@ -78,13 +78,15 @@ export function Variables({project,sources,remove,addToPlot,rows,data,draggedCha
       <SymbolImport project={project} commit={changes=>{
         patch(changes);setPicked([]);anchor.current=undefined;setPage(0);setGroup("");setQuery("");setStar(false);
       }}/>
+    </div>
+    <div className="var-filter">
+      <input type="search" placeholder="搜索变量、别名、地址" aria-label="search" value={query}
+      onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
       <button aria-pressed={star} title="仅收藏" onClick={()=>setStar(!star)}>★</button>
       <select aria-label="筛选变量组" value={group} onChange={e=>setGroup(e.target.value)}>
         <option value="">全部分组</option>{groups.map(g=><option key={g}>{g}</option>)}
       </select>
     </div>
-    <input type="search" placeholder="搜索变量、别名、地址" aria-label="search" value={query}
-      onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
     <div className="var-order">
       <select aria-label="变量排序" value={sort} onChange={e=>{setSort(e.target.value as typeof sort);setPage(0);}}>
         <option value="manual">手动排序</option><option value="asc">名称升序</option><option value="desc">名称降序</option>

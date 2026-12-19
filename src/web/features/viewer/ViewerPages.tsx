@@ -184,32 +184,34 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
             addToPlot={selected ? ids => assignChannels(selected.name,ids) : undefined} rows={rows} data={columns.data} edit={editVariables} patch={patch} focus={(id,multi)=>{const row=catalog.get(id); if(row) source.selectChannel(row.sourceId,multi);}} draggedChannel={draggedChannel} />
           <PlotNavigator plotDrag={plotDrag} tree={tree} setTree={setTree} edit={openEditor} dropSeries={dropSeries}>
             <div className="stack">
-              <label>
-                x0 marker
-                <input
-                  type="checkbox"
-                  aria-label="x0 marker"
-                  disabled={follow || mode !== "Curve"}
-                  checked={marks.x0 && !follow}
-                  onChange={event => {
-                    const enabled = event.target.checked;
-                    setMarkerOn(current => ({...current, [markerKey]: {...marks, x0: enabled}}));
-                  }}
-                />
-              </label>
-              <label>
-                x1 marker
-                <input
-                  type="checkbox"
-                  aria-label="x1 marker"
-                  disabled={follow || mode !== "Curve"}
-                  checked={marks.x1 && !follow}
-                  onChange={event => {
-                    const enabled = event.target.checked;
-                    setMarkerOn(current => ({...current, [markerKey]: {...marks, x1: enabled}}));
-                  }}
-                />
-              </label>
+              <div className="plot-markers">
+                <label>
+                  x0 marker
+                  <input
+                    type="checkbox"
+                    aria-label="x0 marker"
+                    disabled={follow || mode !== "Curve"}
+                    checked={marks.x0 && !follow}
+                    onChange={event => {
+                      const enabled = event.target.checked;
+                      setMarkerOn(current => ({...current, [markerKey]: {...marks, x0: enabled}}));
+                    }}
+                  />
+                </label>
+                <label>
+                  x1 marker
+                  <input
+                    type="checkbox"
+                    aria-label="x1 marker"
+                    disabled={follow || mode !== "Curve"}
+                    checked={marks.x1 && !follow}
+                    onChange={event => {
+                      const enabled = event.target.checked;
+                      setMarkerOn(current => ({...current, [markerKey]: {...marks, x1: enabled}}));
+                    }}
+                  />
+                </label>
+              </div>
               <StatisticsPanel frame={frame} streaming={live} measurement={measurement}
                 mode={mode} statOptions={statOptions} values={columns.data.get(measurement.statSeries)}
                 statError={measurement.statSeries ? columns.error : ""} />

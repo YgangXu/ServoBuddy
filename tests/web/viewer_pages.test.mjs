@@ -44,6 +44,18 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     const pages = page.getByRole("navigation", {name: "页面"});
     await pages.getByRole("tab", {name: "Var Viewer", selected: true}).waitFor();
     await page.getByRole("button", {name: "STOPPED"}).waitFor();
+    for (const [width, height] of [[1024, 720], [1280, 800], [1440, 900]]) {
+      await page.setViewportSize({width, height});
+      const menuRows = await page.locator(".mcu-menu > details > summary").evaluateAll(items =>
+        items.map(item => Math.round(item.getBoundingClientRect().top)));
+      assert.ok(menuRows.length >= 3);
+      assert.equal(new Set(menuRows).size, 1, "Viewer menus must share one row");
+      const sidebar = await page.locator(".var-layout .mcu-side").boundingBox();
+      const plots = await page.locator(".var-layout .mcu-plots").boundingBox();
+      assert.equal(sidebar.y, plots.y);
+      assert.ok(plots.width >= width / 2 && plots.height >= height / 2);
+      assert.ok(plots.x + plots.width <= width + 1 && plots.y + plots.height <= height + 1);
+    }
     await page.getByRole("columnheader", {name: "Name"}).waitFor();
     await page.getByRole("columnheader", {name: "Address"}).waitFor();
     await page.getByRole("columnheader", {name: "Type"}).waitFor();

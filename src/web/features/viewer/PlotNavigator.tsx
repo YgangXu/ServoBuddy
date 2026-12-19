@@ -33,8 +33,8 @@ export function PlotNavigator({plotDrag,tree, setTree, dropSeries, edit, childre
     edit(kind, name);
   }
   return <>
-    <h2>Plots</h2>
-    <div className="stack">
+    <div className="plot-tree-head">
+      <h2>Plots</h2>
       <button type="button" onClick={() => { setTree(addPlot); setMenu(null); }}>
         Add plot
       </button>

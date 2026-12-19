@@ -110,7 +110,7 @@ export function PlotCanvas({moving,formats,layout,linked,patch,controls, catalog
         {selected && <button onClick={() => edit(selected.name)}>图形属性</button>}
         {mode === "Curve" && <>
           <button disabled={follow} onClick={() => hostRef.current?.fit()}>适应窗口</button>
-          <span title="刻度上滚轮缩放、拖动平移、双击复位该轴 · Shift + 左键框选时间段 · Esc 取消">滚轮缩放 · 拖动平移{stopped && " · 悬停读数"}</span>
+          <span className="plot-gesture-hint" title="刻度上滚轮缩放、拖动平移、双击复位该轴 · Shift + 左键框选时间段 · Esc 取消">滚轮缩放 · 拖动平移{stopped && " · 悬停读数"}</span>
           {cursors.x0 != null && cursors.x1 != null && measuring &&
             <output>Δt {numberText(cursorDelta)} s · 1/Δt {numberText(cursorDelta ? 1/cursorDelta : undefined)} Hz</output>}
         </>}
