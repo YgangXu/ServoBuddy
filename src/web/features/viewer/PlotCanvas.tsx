@@ -17,7 +17,8 @@ interface Props {
   moving: {current:string|null};
   formats: Project["variables"];
   layout:string; linked:boolean; patch:(p:Partial<Project>)=>void;
-  catalog: ReadonlyMap<string,{address:string; type?:string}>;
+  catalog: ReadonlyMap<string,{address:string; type?:string; sourceId?: string; name?: string; color?: string}>;
+  sampledIds?: readonly string[];
   monitor: Pick<LiveMonitor, "frame" | "series" | "visibleIds" | "variables">;
   tree: PlotTree;
   select: (plot: string) => void;
@@ -37,7 +38,7 @@ interface Props {
 
 export interface PlotCanvasHandle { fit: () => void }
 
-export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanvas({moving,formats,layout,linked,patch, catalog, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, maxViewPoints, rateHz, measuring, measurement, recolor}, ref) {
+export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanvas({moving,formats,layout,linked,patch, catalog, sampledIds, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, maxViewPoints, rateHz, measuring, measurement, recolor}, ref) {
   const {selectRange, setStatEdges} = measurement;
   const hostRef = useRef<WaveformHostHandle>(null);
   const all = canvasPlots(tree);
@@ -136,8 +137,17 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
             move={box=>patch({tree:updatePlot(tree,plot.name,{box})})}>
             {plot.options && plot.options.mode !== "Curve" ? (
               <ValuePlot catalog={catalog} formats={formats} name={plot.name} options={plot.options} columns={columns}
-                series={seriesForPlot(plot, monitor.series, monitor.visibleIds)}
-                running={!stopped} sampledIds={monitor.variables.map(item => item.id)}
+                series={(() => {
+                  const ids = plot.seriesIds ?? monitor.visibleIds;
+                  const have = new Map(monitor.series.map(item => [item.channelId, item]));
+                  return ids.flatMap(id => {
+                    const found = have.get(id);
+                    if (found) return [found];
+                    const row = catalog.get(id);
+                    return row ? [{channelId: id, name: row.name ?? id, color: row.color ?? "#385676", unit: "", points: []}] : [];
+                  });
+                })()}
+                running={!stopped} sampledIds={sampledIds}
                 setFormat={(id, format) => {
                   patch({tree:updatePlot(tree, plot.name, {options: changeCurve(plot.options ?? defaults, id, {format})})});
                 }} />

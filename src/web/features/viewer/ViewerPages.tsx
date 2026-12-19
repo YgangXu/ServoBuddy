@@ -77,7 +77,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   const statOptions = [...plotVariables].sort((left, right) => (
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0
   ));
-  const sampledSources = new Set(probeSampleVars(rows, tree, monitor.visibleIds).map(item => item.id));
+  const [sampledIds, setSampledIds] = useState<readonly string[]>([]);
+  const sampledSources = new Set(sampledIds);
   const mode = selected?.options?.mode ?? "Curve";
   const styles = new Map(selected?.options?.curves?.map(style => [style.id,style] as const));
   function editCurve(id: string, patch: Pick<CurveStyle,"hidden"|"color">) {
@@ -188,7 +189,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                 const group = project.tree.groups.find(item => item.name === project.tree.activeGroup);
                 const byId = new Map(rows.map(item => [item.id, item]));
                 const probe = Boolean(project.acquisition.probeSerial);
-                const sampleVars = probe ? probeSampleVars(rows, project.tree, followIds) : [];
+                const sampleVars = probeSampleVars(rows, project.tree, followIds);
+                setSampledIds(sampleVars.map(item => item.id));
                 const logged = (group?.plots ?? []).flatMap(plot => {
                   if (!plot.visible) return [];
                   return (plot.seriesIds ?? followIds).flatMap(id => {
@@ -325,7 +327,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
         <PlotCanvas ref={plotCanvas} moving={plotDrag} catalog={catalog} formats={project.variables} layout="stack" linked={false} patch={patch}
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds, variables:monitor.variables}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
-          stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement}
+          stopped={!live} sampledIds={sampledIds} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement}
           maxViewPoints={project.acquisition.maxViewPoints} rateHz={(monitor.status?.sampling_hz || monitor.status?.rate_hz) ?? project.acquisition.sampleHz}
           recolor={(id, color) => editVariables([id], {color})} />
       </div>

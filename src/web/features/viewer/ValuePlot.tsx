@@ -21,7 +21,7 @@ function writeBase(config: VariableConfig | undefined, catalog: ReadonlyMap<stri
 }
 
 export function ValuePlot({options, series, columns, name, formats, catalog, setFormat, running, sampledIds}: {
-  catalog: ReadonlyMap<string,{address:string; type?:string; name?: string; config?: Project["variables"][string]}>;
+  catalog: ReadonlyMap<string,{address:string; type?:string; name?: string; sourceId?: string; config?: Project["variables"][string]}>;
   formats: Project["variables"];
   options: Options; series: WaveformSeries[]; columns: Columns; name: string;
   setFormat?: (id: string, format: "dec" | "hex" | "bin") => void;
@@ -52,7 +52,9 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
     <thead><tr>{["Name", "Address", "Read value", "Write value"].map(t => <th key={t}>{t}</th>)}</tr></thead>
     <tbody>{rows.map(r => {
       const id = r.channelId ?? "";
-      const locked = Boolean(running && sampled.size && !sampled.has(id));
+      const sourceId = catalog.get(id)?.sourceId;
+      const held = sampled.has(id) || Boolean(sourceId && sampled.has(sourceId));
+      const locked = Boolean(running && !held);
       return <tr key={r.channelId}><td><i className="mcu-swatch" style={{background:r.color}} aria-hidden="true"/>{r.name}</td>
       <td>{r.address}</td><td onContextMenu={event => {
         const row = catalog.get(r.channelId ?? "");
@@ -61,7 +63,7 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
         if (!r.channelId || kind === "float" || kind === "f32" || high === "signed fixed point" || high === "unsigned fixed point") return;
         event.preventDefault();
         setMenu({id: r.channelId, x: event.clientX, y: event.clientY});
-      }}>{format(r.channelId,r.value)}</td>
+      }}>{held ? format(r.channelId,r.value) : "-"}</td>
       <td><input aria-label={"Write value " + r.name} inputMode="decimal" disabled={locked}
         value={drafts[id] ?? ""}
         onChange={event => {
