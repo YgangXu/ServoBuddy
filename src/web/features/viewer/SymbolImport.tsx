@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState} from "react";
+import {forwardRef,useEffect,useImperativeHandle,useMemo,useRef,useState} from "react";
 import type {Project,SymbolInfo} from "./project";
 import {applySymbols,planSymbols,type SymbolChange} from "./symbolUpdate";
 
@@ -7,15 +7,19 @@ interface Props {
   commit:(changes:Partial<Project>)=>void;
 }
 type Preview = {file:string; update:boolean; truncated:boolean; changes:SymbolChange[]};
+export interface SymbolImportHandle {choose:()=>void}
 
-export function SymbolImport({project,commit}:Props) {
+export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function SymbolImport({project,commit}, ref) {
   const file=useRef<HTMLInputElement>(null);
+  const chosen=useRef<File | null>(null);
   const updating=useRef(false);
+  const pending=useRef(false);
   const worker=useRef<Worker | null>(null);
   const sequence=useRef(0);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [preview,setPreview]=useState<Preview>();
+  useImperativeHandle(ref, () => ({choose: () => { pending.current = false; file.current?.click(); }}));
   function abort() {
     sequence.current++;
     worker.current?.terminate();
@@ -48,21 +52,30 @@ export function SymbolImport({project,commit}:Props) {
       task.postMessage(data,[data]);
     } catch(error) {fail(String(error));}
   }
+  function start(update:boolean) {
+    updating.current = update;
+    if (chosen.current) void inspect(chosen.current);
+    else { pending.current = true; file.current?.click(); }
+  }
+  const elfReady = Boolean(project.elfName);
   return <>
-    <button disabled={busy} onClick={()=>{updating.current=false;file.current?.click();}}>Import variables from *.elf</button>
-    <button disabled={busy || !project.symbols.length} onClick={()=>{updating.current=true;file.current?.click();}}>Update variable addresses</button>
+    <button disabled={busy || !elfReady} onClick={()=>start(false)}>Import variables from *.elf</button>
+    <button disabled={busy || !elfReady} onClick={()=>start(true)}>Update variable addresses</button>
     <input ref={file} type="file" hidden accept=".elf,.axf" aria-label="ELF 文件" onChange={e=>{
       const input=e.target.files?.[0]; e.target.value="";
-      if (input) void inspect(input);
+      if (!input) return;
+      chosen.current = input;
+      commit({elfName: input.name});
+      if (pending.current) { pending.current = false; void inspect(input); }
     }}/>
     {busy && <button onClick={()=>{abort();setBusy(false);}}>取消解析</button>}
     {status && <small role="status">{status}</small>}
     {preview && <SymbolPreview preview={preview} dismiss={()=>setPreview(undefined)} apply={items=>{
-      commit(applySymbols(project,items));
+      commit({...applySymbols(project,items), elfName: preview.file});
       setStatus((preview.update?"已更新 ":"已导入 ")+items.length+" 个离线符号");
     }}/>}
   </>;
-}
+});
 
 function SymbolPreview({preview,dismiss,apply}:{
   preview:Preview; dismiss:()=>void; apply:(items:SymbolChange[])=>void;

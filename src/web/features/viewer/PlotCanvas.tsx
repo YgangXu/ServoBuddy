@@ -140,6 +140,7 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
               <CurveLegend series={plotSeries(plot)} options={plot.options ?? defaults}
                 change={options => patch({tree:updatePlot(tree, plot.name, {options})})}>
               {visible => <div className="curve-body" data-time-zoom={follow ? undefined : "enabled"}
+                onDoubleClick={() => { if (plot.name === tree.selectedPlot && !follow) hostRef.current?.fit(); }}
                 data-sample-hover={stopped ? "on" : undefined} data-x-min={plot.options?.xRange?.[0]} data-x-max={plot.options?.xRange?.[1]}
                 data-y-min={plot.options?.yRange?.[0]} data-y-max={plot.options?.yRange?.[1]}
                 data-width={plot.options?.width} data-dash={plot.options?.dash} data-grid={plot.options?.grid ?? true}>

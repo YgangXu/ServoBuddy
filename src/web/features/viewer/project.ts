@@ -9,11 +9,11 @@ export interface SymbolInfo {name:string; address:string; size:number}
 export interface Project {
   version:1; name:string; tree:PlotTree; layout:string; linked:boolean; refreshMs:number;
   trigger:{channel:string; edge:"rising"|"falling"; level:string; post:number};
-  variables:Record<string,VariableConfig>; order:string[]; symbols:SymbolInfo[];
+  variables:Record<string,VariableConfig>; order:string[]; symbols:SymbolInfo[]; elfName:string;
 }
 export function newProject(name = "Servo_Demo"): Project {
   return {version:1,name,tree:initialPlotTree(),layout:"stack",linked:false,refreshMs:100,
-    trigger:{channel:"",edge:"rising",level:"0",post:256},variables:{},order:[],symbols:[]};
+    trigger:{channel:"",edge:"rising",level:"0",post:256},variables:{},order:[],symbols:[],elfName:""};
 }
 
 function requireValid(test: unknown): asserts test {
@@ -48,6 +48,7 @@ export function readProject(text:string): Project {
   }
   requireValid(Array.isArray(p.symbols) && p.symbols.length <= 2000 && p.symbols.every(s =>
     s && str(s.name) && str(s.address) && /^0x[0-9a-f]{1,16}$/i.test(s.address) && Number.isSafeInteger(s.size) && s.size>=0));
+  requireValid(p.elfName === undefined || str(p.elfName));
   const {groups,activeGroup,selectedPlot} = p.tree;
   requireValid(Array.isArray(groups) && groups.length <= 100 && ids(groups.map(g=>g.name)));
   const names = new Set<string>();
@@ -102,5 +103,5 @@ export function readProject(text:string): Project {
   const active = groups.find(g=>g.name===activeGroup);
   requireValid(active && str(selectedPlot) && (!selectedPlot || names.has(selectedPlot)));
   return {version:1,name:p.name,tree:selectGroup(p.tree, activeGroup),layout:p.layout,linked:p.linked,refreshMs:p.refreshMs,
-    trigger:t,variables:p.variables,order:p.order,symbols:p.symbols};
+    trigger:t,variables:p.variables,order:p.order,symbols:p.symbols,elfName:p.elfName ?? ""};
 }

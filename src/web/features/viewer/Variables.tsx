@@ -1,8 +1,8 @@
 import {ChannelHighlight} from "./ChannelHighlight";
 import {moveVariables,selectVariables,type ChannelDrag} from "./variableSelection";
-import {useContext,useRef,useState} from "react";
+import {useContext,useRef,useState,type Ref} from "react";
 import type {Project,VariableConfig} from "./project";
-import {SymbolImport} from "./SymbolImport";
+import {SymbolImport,type SymbolImportHandle} from "./SymbolImport";
 import {VariableEditor,type VariableEdit} from "./VariableEditor";
 import type {SourceRow,VariableRow} from "./variableModel";
 
@@ -12,14 +12,14 @@ interface Props {
   sources:SourceRow[];
   remove:(ids:string[])=>void;
   draggedChannel:{current:ChannelDrag|null};
-  addToPlot?: (ids:string[])=>void;
+  symbols?: Ref<SymbolImportHandle>;
   patch:(change:Partial<Project>)=>void;
   edit:(ids:string[],change:VariableConfig)=>void;
   focus:(id:string,multi:boolean)=>void;
   locked?:boolean;
 }
 
-export function Variables({project,sources,remove,addToPlot,rows,draggedChannel,patch,edit,focus,locked=false}:Props) {
+export function Variables({project,sources,remove,symbols,rows,draggedChannel,patch,edit,focus,locked=false}:Props) {
   const [editor,setEditor] = useState<VariableEdit | null>(null);
   const highlight = useContext(ChannelHighlight);
   const anchor = useRef<string | undefined>(undefined);
@@ -63,11 +63,6 @@ export function Variables({project,sources,remove,addToPlot,rows,draggedChannel,
         }}>Delete</button>
         <button role="menuitem" disabled={pickedRows.length!==1}
           onClick={()=>setEditor({kind:"Properties",row:current})}>Properties</button>
-        <button role="menuitem" autoFocus disabled={!addToPlot || !activeIds.length}
-          onClick={()=>addToPlot?.(activeIds)}>添加到当前图 ({activeIds.length})</button>
-        <button role="menuitem" onClick={()=>edit(pickedRows.map(item=>item.id),{hidden:false})}>显示所选</button>
-        <button role="menuitem" onClick={()=>edit(pickedRows.map(item=>item.id),{hidden:true})}>隐藏所选</button>
-        <button role="menuitem" onClick={()=>setPicked([])}>清空选择</button>
       </div>
     </>}
     <div className="var-head"><strong>Variables</strong>
@@ -75,7 +70,7 @@ export function Variables({project,sources,remove,addToPlot,rows,draggedChannel,
     </div>
     <div className="var-actions">
       <button disabled={!sources.length} onClick={()=>setEditor({kind:"New"})}>Add variable</button>
-      <SymbolImport project={project} commit={changes=>{
+      <SymbolImport ref={symbols} project={project} commit={changes=>{
         patch(changes);setPicked([]);anchor.current=undefined;setPage(0);setQuery("");
       }}/>
     </div>
@@ -95,7 +90,7 @@ export function Variables({project,sources,remove,addToPlot,rows,draggedChannel,
           e.preventDefault();
           if (!selected.has(item.id)) {setPicked([item.id]);anchor.current=item.id;}
           setMenu({x:Math.max(0,Math.min(e.clientX,window.innerWidth-190)),
-            y:Math.max(0,Math.min(e.clientY,window.innerHeight-338))});
+            y:Math.max(0,Math.min(e.clientY,window.innerHeight-160))});
         }}
         onDragOver={e=>{if(draggedChannel.current) {e.preventDefault();e.dataTransfer.dropEffect="move";}}}
         onDrop={e=>{

@@ -282,7 +282,13 @@ test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, as
     await currentEntry.waitFor({timeout:5000});
     assert.equal(await entry.count(),1);
     await current.click({button:"right"});
-    await page.getByRole("menuitem",{name:"添加到当前图 (2)"}).click();
+    const variableMenu = page.getByRole("menu", {name: "变量操作"});
+    await page.getByRole("menuitem",{name:"Properties",exact:true}).waitFor();
+    assert.deepEqual(await variableMenu.getByRole("menuitem").allTextContents(), ["New","Copy","Delete","Properties"]);
+    assert.equal(await variableMenu.evaluate(node => getComputedStyle(node).position), "fixed");
+    assert.equal(await page.getByRole("menuitem",{name:/添加到当前图/}).count(), 0);
+    assert.equal(await page.getByRole("menuitem",{name:"显示所选"}).count(), 0);
+    await page.keyboard.press("Escape");
     assert.equal(await currentEntry.count(),1);
     await speed.click();
     await speed.dragTo(page.getByLabel("new plot1", {exact: true}));

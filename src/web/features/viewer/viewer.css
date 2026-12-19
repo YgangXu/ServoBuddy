@@ -571,7 +571,11 @@ ul.mcu-groups {
 .variable-editor :is(input:not([type=color]),select) {box-sizing:border-box; width:100%}
 .variable-editor footer {display:flex; justify-content:flex-end; gap:6px}
 .variable-editor [role=alert] {color:#ab351c}
-.var-context {max-height:min(330px,95vh); overflow:auto}
+.var-dismiss {position:fixed; inset:0; z-index:1000}
+.var-context {position:fixed; z-index:1001; display:grid; gap:2px; width:180px; padding:4px;
+  background:#fff; border:1px solid #b7cadd; border-radius:5px; box-shadow:0 5px 16px #16305224;
+  max-height:min(330px,95vh); overflow:auto}
+.vars .var-context button {text-align:left; padding:6px; border:0}
 
 .mcu-groups button[draggable=true] {cursor:grab}
 .mcu-groups button[data-accept-plot=true] {background:#d7edff; outline:2px solid #337fca}
@@ -586,7 +590,23 @@ ul.mcu-groups {
   container-type: inline-size;
   padding: 8px;
   color: #294663;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
+.var-layout .plots-block {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.var-layout .plots-block .mcu-plot-tree {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.acq-elf {display: flex; gap: 4px; align-items: center}
+.acq-elf input {flex: 1; min-width: 0}
+.acq-elf button {flex: none; width: 35px}
 .var-layout .mcu-run {height: 50px; border-radius: 4px}
 .plot-tree-head, .var-layout .var-head {
   display: grid;
@@ -634,9 +654,15 @@ ul.mcu-groups {
 .plot-tree-head {margin-top: 10px; border-top: 1px solid var(--sb-line)}
 .var-layout .mcu-plot-tree {
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  align-items: start;
+  align-items: stretch;
   gap: 8px;
   font-size: .94em;
+  min-height: 0;
+}
+.var-layout .mcu-plot-tree > .mcu-groups,
+.var-layout .mcu-plot-tree > .stack {
+  min-height: 0;
+  height: 100%;
 }
 .var-layout .mcu-groups {min-width: 0; padding: 4px; background: #f7f9fc}
 .var-layout .mcu-groups ul {list-style: none; padding-left: 14px}
@@ -692,10 +718,13 @@ ul.mcu-groups {padding: 4px}
 .mcu-stats-window strong {display: block; text-align: center; margin-bottom: 4px}
 .mcu-stats-window label {display: flex; justify-content: space-between; align-items: center; gap: 8px}
 .plot-delta {display: block; padding: 4px 10px; color: #075fb9; font-variant-numeric: tabular-nums}
+.var-layout .plots-block .stack {flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column}
+.var-layout .mcu-series {flex: 1 1 auto; min-height: 80px}
 .var-layout .mcu-series {
   border: 1px solid #e1e8f0;
   min-height: 110px;
-  max-height: 180px;
+  max-height: none;
+  flex: 1 1 auto;
   overflow: auto;
   padding: 2px 4px;
   background: #fff;

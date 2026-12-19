@@ -67,15 +67,7 @@ export function PlotTile({plot,index,children,free,selected,maximized,select,edi
       onPointerDown={e=>begin(e,false)} onDoubleClick={edit}>
       <span>{plot.name}</span>
       {error}
-      <button onClick={maximize}>{maximized?"还原":"最大化"}</button>
-      <button aria-label="图形菜单" onClick={()=>setMenu(true)}>•••</button>
     </div>
-    {menu && <div onPointerDownCapture={e=>e.stopPropagation()} className="tile-menu" role="menu">
-      <button onClick={()=>{edit();setMenu(false);}}>属性</button>
-      <button onClick={()=>{duplicate();setMenu(false);}}>复制图形</button>
-      <button onClick={()=>{image();setMenu(false);}}>导出 PNG</button>
-      <button onClick={()=>setMenu(false)}>关闭</button>
-    </div>}
     {children}
     {free && <span className="tile-resize" title="调整尺寸" onPointerDown={e=>begin(e,true)}/>}
   </div>;
