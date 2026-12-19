@@ -41,9 +41,9 @@ export function PlotDivider({axis, plots, index, save}: Props) {
     if (!cancel && state.result) commit(state.result);
   }
   return <div role="separator" tabIndex={0} className="plot-divider"
-    aria-label={plots[index].name + " 与 " + plots[index+1].name}
+    aria-label={plots[index].name + " and " + plots[index+1].name}
     aria-orientation={row ? "vertical" : "horizontal"}
-    title="拖动调整相邻图形 · 双击全部等分"
+    title="Drag to resize neighboring plots · double-click to equalize"
     onPointerDown={e => {
       if (e.button !== 0 || drag.current) return;
       e.currentTarget.setPointerCapture(e.pointerId);

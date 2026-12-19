@@ -82,24 +82,24 @@ export function StatisticsPanel({frame, streaming, statOptions, values, statErro
           />
         </label>
         <p>
-          {color && onColor ? <input type="color" aria-label={"统计颜色 " + statName} value={color}
+          {color && onColor ? <input type="color" aria-label={"statistics color " + statName} value={color}
             onChange={event => onColor(event.target.value)} /> : null}
           {statName}
         </p>
-        <label>信号类型<select aria-label="信号类型" value={isDigital ? "D" : "A"}
+        <label>signal type<select aria-label="signal type" value={isDigital ? "D" : "A"}
           onChange={e => setDigital(e.target.value === "D")}>
-          <option value="A">模拟量</option><option value="D">数字量</option>
+          <option value="A">analog</option><option value="D">digital</option>
         </select></label>
         <p>t0: {statReadout.t0.toFixed(5)}</p>
         <p>t1: {statReadout.t1.toFixed(5)}</p>
         <p>t1-t0: {statReadout.dt.toFixed(5)}</p>
         {logic ? <>
-          <label>高电平阈值<input type="number" step="any" value={threshold}
+          <label>high threshold<input type="number" step="any" value={threshold}
             onChange={e => setThreshold(e.target.value)} /></label>
-          <p>上升沿 {logic.rising} · 下降沿 {logic.falling}</p>
-          <p>高电平 (s) {logic.high.map(numberText).join(" – ") || "—"}</p>
-          <p>低电平 (s) {logic.low.map(numberText).join(" – ") || "—"}</p>
-          <p>频率 (Hz) {logic.hz.map(numberText).join(" – ") || "—"}</p>
+          <p>rising {logic.rising} · falling {logic.falling}</p>
+          <p>high (s) {logic.high.map(numberText).join(" – ") || "—"}</p>
+          <p>low (s) {logic.low.map(numberText).join(" – ") || "—"}</p>
+          <p>frequency (Hz) {logic.hz.map(numberText).join(" – ") || "—"}</p>
         </> : <>
         <p>min: {statReadout.min.toPrecision(6)}</p>
         <p>max: {statReadout.max.toPrecision(6)}</p>
@@ -109,6 +109,6 @@ export function StatisticsPanel({frame, streaming, statOptions, values, statErro
       </div>
     ) : null}
     {statError ? <p className="mcu-missing">{statError}</p> : null}
-    {statSamples?.length === 0 && <p>当前窗口无有效样本</p>}
+    {statSamples?.length === 0 && <p>No valid samples in the current window</p>}
   </>;
 }

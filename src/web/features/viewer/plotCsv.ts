@@ -63,10 +63,10 @@ export function samplesToPlotCsv(
 ): string {
   const width = sourceIds?.length ?? channels.length;
   const indexes=channels.map((channel,i)=>sourceIds ? sourceIds.indexOf(channel.sourceId ?? channel.id ?? "") : i);
-  if (indexes.includes(-1)) throw new Error("导出通道与样本不匹配");
+  if (indexes.includes(-1)) throw new Error("Export channels do not match the samples");
   if (width === 0) return plotCsv([], []);
   const stride = SAMPLE_STRIDE * width;
-  if (buffer.byteLength % stride !== 0) throw new Error("样本长度与请求范围不一致");
+  if (buffer.byteLength % stride !== 0) throw new Error("Sample length does not match the requested range");
   const view = new DataView(buffer);
   const time: number[] = [];
   const columns = channels.map(channel => ({name: channel.name, values: [] as number[]}));

@@ -62,8 +62,8 @@ export function PlotNavigator({plotDrag,tree, setTree, dropSeries, edit, childre
     <div className="mcu-plot-tree">
       <div className="mcu-groups" aria-label="plot groups">
         {groups.map((group, index) => (
-          <div key={group.name} role="group" aria-label={"图组 "+group.name}>
-            <button type="button" aria-label={`折叠或展开第 ${index + 1} 个图组`}
+          <div key={group.name} role="group" aria-label={"group "+group.name}>
+            <button type="button" aria-label={`collapse or expand group ${index + 1}`}
               aria-expanded={!collapsed.has(group.name)} onClick={() => toggle(group.name)}>
               {collapsed.has(group.name) ? "▸" : "▾"}
             </button>
@@ -109,7 +109,7 @@ export function PlotNavigator({plotDrag,tree, setTree, dropSeries, edit, childre
                     <button
                       type="button"
                       draggable
-                      title={plot.shared ? "共享图形 · 拖到其他图组继续共享" : "拖到其他图组共享"}
+                      title={plot.shared ? "Shared plot · drop onto another group to share it" : "Drop onto another group to share"}
                       onDragStart={event=>{
                         event.dataTransfer.setData("application/x-servobuddy-plot",plot.name);
                         event.dataTransfer.effectAllowed="copyMove";

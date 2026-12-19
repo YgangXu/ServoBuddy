@@ -79,9 +79,9 @@ export function looksLikeMcuConfig(name: string, text: string) {
 }
 
 export function readMcuConfig(text: string, fileName = "MCUViewer"): Project {
-  if (text.length > 8000000) throw new Error("工程文件过大");
+  if (text.length > 8000000) throw new Error("Project file is too large");
   const ini = parseIni(text);
-  if (!ini.has("settings") && !ini.has("var0") && !ini.has("plot0")) throw new Error("不是 MCUViewer 工程");
+  if (!ini.has("settings") && !ini.has("var0") && !ini.has("plot0")) throw new Error("Not an MCUViewer project");
   const project = newProject(fileName.replace(/\.cfg$/i, "") || "MCUViewer");
   const symbols: Project["symbols"] = [];
   const variables: Project["variables"] = {};
@@ -97,7 +97,7 @@ export function readMcuConfig(text: string, fileName = "MCUViewer"): Project {
     const address = hexAddress(field(ini, "var" + index, "address"));
     const symbol = {name: tracked, address, size: typeSize(type), type, found: true};
     const id = symbolId(symbol);
-    if (byName.has(name) || symbols.some(item => symbolId(item) === id)) throw new Error("MCUViewer 变量名或地址重复");
+    if (byName.has(name) || symbols.some(item => symbolId(item) === id)) throw new Error("MCUViewer variable name or address is duplicated");
     symbols.push(symbol);
     byName.set(name, id);
     order.push(id);

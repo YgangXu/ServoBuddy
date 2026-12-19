@@ -100,7 +100,7 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     await settings.getByRole("button",{name:"Done"}).click();
     await page.keyboard.press("Escape");
     await page.getByText("Options",{exact:true}).click();
-    assert.equal(await page.getByRole("button",{name:"冻结窗口"}).count(), 0);
+    assert.equal(await page.getByRole("button",{name:"Freeze window"}).count(), 0);
     await page.getByRole("button",{name:"Acquisition settings..."}).click();
     await settings.getByLabel("Max view points").waitFor();
     await settings.getByRole("button",{name:"Done"}).click();
@@ -118,8 +118,8 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     await about.getByRole("button", {name: "Done"}).click();
     await about.waitFor({state: "detached"});
     assert.equal(await page.getByLabel("曲线刷新周期").count(), 0);
-    assert.equal(await page.getByRole("button",{name:"冻结窗口"}).count(), 0);
-    assert.equal(await page.getByRole("button",{name:"开始录制"}).count(), 0);
+    assert.equal(await page.getByRole("button",{name:"Freeze window"}).count(), 0);
+    assert.equal(await page.getByRole("button",{name:"Start recording"}).count(), 0);
     await page.locator(".curve-body canvas").first().focus();
     const [download] = await Promise.all([page.waitForEvent("download"),page.keyboard.press("Control+s")]);
     assert.match(download.suggestedFilename(),/\.servo\.json$/);
@@ -190,7 +190,7 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     assert.equal(await page.getByRole("region", {name: "Trace Plots"}).count(), 0);
     await showPreferences();
     assert.equal(await preferences.getByRole("slider").inputValue(),"2");
-    await preferences.getByRole("button",{name:"恢复默认"}).click();
+    await preferences.getByRole("button",{name:"Reset"}).click();
     await preferences.getByRole("button",{name:"Done"}).click();
     await fileMenu.click();
     assert.deepEqual(await page.locator(".mcu-menu details[open] button").allTextContents(),

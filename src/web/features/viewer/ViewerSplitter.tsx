@@ -10,8 +10,8 @@ export function ViewerSplitter() {
   }
 
   return <div className="viewer-splitter" role="separator" tabIndex={0}
-    aria-label="变量栏宽度" aria-orientation="vertical"
-    title="拖动调整变量栏宽度 · 双击复位"
+    aria-label="variable pane width" aria-orientation="vertical"
+    title="Drag to resize the variable pane · double-click to reset"
     onPointerDown={event => {
       if (event.button !== 0 || pointer.current !== null) return;
       event.currentTarget.setPointerCapture(event.pointerId);

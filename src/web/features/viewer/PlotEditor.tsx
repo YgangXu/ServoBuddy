@@ -31,10 +31,10 @@ export function PlotEditor({editor, channels, save, close}: Props) {
         onSubmit={event => {
           event.preventDefault();
           if (options.barExtent != null && (!Number.isFinite(options.barExtent) || options.barExtent <= 0)) {
-            setNameError("柱状图量程必须大于零"); return;
+            setNameError("Bar extent must be greater than zero"); return;
           }
           if ([options.xRange,options.yRange,options.alternateAxes?.xRange,options.alternateAxes?.yRange].some(r=>r && (!(r[0]<r[1]) || !Number.isFinite(r[1]-r[0])))) {
-            setNameError("坐标轴上限必须大于下限"); return;
+            setNameError("Axis maximum must be greater than the minimum"); return;
           }
           const error = save(draft.trim() || editor.from, options);
           if (error) setNameError(error);

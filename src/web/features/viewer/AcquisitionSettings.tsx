@@ -24,9 +24,9 @@ async function fileBase64(file: File): Promise<string> {
 export function RefreshSelect({refreshMs,setRefreshMs,label}:{
   refreshMs:number; setRefreshMs:(ms:number)=>void; label:string;
 }) {
-  return <select aria-label={label} title="仅调整显示刷新，不改变采样率" value={refreshMs}
+  return <select aria-label={label} title="Changes display refresh only" value={refreshMs}
     onChange={e=>setRefreshMs(Number(e.target.value))}>
-    {[50,100,200,500].map(ms => <option key={ms} value={ms}>刷新 {ms} ms</option>)}
+    {[50,100,200,500].map(ms => <option key={ms} value={ms}>refresh {ms} ms</option>)}
   </select>;
 }
 
@@ -71,7 +71,7 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
     <label className="trace-field"><span>*.elf file:</span>
       <span className="acq-elf">
         <input aria-label="*.elf file" readOnly value={elfName} placeholder="" />
-        <button type="button" aria-label="选择 *.elf" disabled={locked} onClick={chooseElf}>...</button>
+        <button type="button" aria-label="choose *.elf" disabled={locked} onClick={chooseElf}>...</button>
       </span>
     </label>
     <label className="trace-field"><span>Refresh vars on *.elf change:</span>
@@ -120,7 +120,7 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
           <option value="">{devices.length ? "" : "No debug probes found!"}</option>
           {devices.map(serial => <option key={serial}>{serial}</option>)}
         </select>
-        <button type="button" aria-label="刷新探针" disabled={locked} onClick={() => { void refreshDevices(); }}>@</button>
+        <button type="button" aria-label="refresh probes" disabled={locked} onClick={() => { void refreshDevices(); }}>@</button>
       </span>
     </label>
     {field("SWD speed [kHz]:", String(draft.swdKHz), "swdKHz", true)}
@@ -130,7 +130,7 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
           <input aria-label="Target name" disabled={locked} value={draft.targetName}
             onChange={event => setDraft({...draft, targetName: event.target.value})}
             onBlur={() => commit(draft)} />
-          <button type="button" aria-label="读取目标名" disabled={locked}
+          <button type="button" aria-label="read target name" disabled={locked}
             onClick={() => {
               if (!draft.probeSerial) {
                 setTargetNote("No debug probes found!");
@@ -168,7 +168,7 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
         <input aria-label="Logfile directory" disabled={locked || !draft.logToFile} value={draft.logDirectory}
           onChange={event => setDraft({...draft, logDirectory: event.target.value})}
           onBlur={() => commit(draft)} />
-        <button type="button" aria-label="选择日志目录" disabled={locked || !draft.logToFile}
+        <button type="button" aria-label="choose log directory" disabled={locked || !draft.logToFile}
           onClick={() => {
             const next = window.prompt("Logfile directory", draft.logDirectory || "logs");
             if (next != null) commit({...draft, logDirectory: next.trim()});
@@ -226,6 +226,6 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
         <button type="submit">Done</button>
       </form>
     </dialog>}
-    <p className="acq-note">未选探针时 STOPPED 仍启动仿真采集。选定序列号后，START 采样已有地址的变量。RUNNING 时表格 Write value 按回车写入该变量。擦除和下载要先停止采集，并在确认后执行。读取或写入失败会停止或提示错误。日志写到工作区内的 CSV。</p>
+    <p className="acq-note">Without a probe serial, STOPPED still starts simulator acquisition. A selected serial samples variables that have addresses. While RUNNING, Enter in Write value writes that variable. Erase and download require stopped acquisition and confirmation. A read or write failure stops or reports the error. Logs write a CSV inside the workspace.</p>
   </div>;
 }

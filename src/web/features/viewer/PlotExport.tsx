@@ -32,14 +32,14 @@ export function PlotExport({name, frame, channels, streaming, captured, views}: 
     setExportError("");
     try {
       const meta = frame;
-      if (!meta) throw new Error("图里还没有样本");
+      if (!meta) throw new Error("The plot has no samples yet");
       const count = meta.last_sample_index - meta.first_sample_index + 1;
-      if (count < 1) throw new Error("图里还没有样本");
-      if (channels.length === 0) throw new Error("图上没有序列");
+      if (count < 1) throw new Error("The plot has no samples yet");
+      if (channels.length === 0) throw new Error("The plot has no series");
       if (captured) {
         const time = Array.from({length:count}, (_,i) => indexSeconds(meta, meta.first_sample_index + i));
         const series = channels.map(c => ({name:c.name, values:captured.get(c.id) || []}));
-        if (series.some(s => s.values.length !== count)) throw new Error("捕获窗口不含当前通道");
+        if (series.some(s => s.values.length !== count)) throw new Error("The captured window does not contain the current channels");
         downloadText(name + ".csv", plotCsv(time, series));
         return;
       }
@@ -77,7 +77,7 @@ export function PlotExport({name, frame, channels, streaming, captured, views}: 
     <button
       type="button"
       disabled={exporting || frame == null}
-      title="导出当前图的样本，不改 Dataset"
+      title="Export the current plot samples without changing the Dataset"
       onClick={() => { void exportStoppedPlot(); }}
     >
       Export plot to *.csv

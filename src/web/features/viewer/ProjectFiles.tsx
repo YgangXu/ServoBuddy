@@ -17,8 +17,8 @@ export function restoreDraft() {
     if (text) return {project:readProject(text), warning:""};
   } catch {
     const previous=previousProject();
-    if(previous) return {project:previous,warning:"自动草稿损坏，已从备份恢复"};
-    return {project:newProject(), warning:"自动恢复失败，可从 File 打开工程"};
+    if(previous) return {project:previous,warning:"The draft was damaged and restored from the backup"};
+    return {project:newProject(), warning:"Automatic restore failed. Open a project from File."};
   }
   return {project:newProject(), warning:""};
 }
@@ -45,7 +45,7 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
   }, []);
   useEffect(() => {
     try { localStorage.setItem(draft, JSON.stringify(project)); }
-    catch { setStatus("无法自动保存，请下载工程文件"); }
+    catch { setStatus("Could not autosave. Download the project file."); }
     saved.current = false;
   },[project]);
   useEffect(() => {
@@ -65,7 +65,7 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
       localStorage.setItem(backupKey,snapshot);
       return true;
     } catch {
-      return window.confirm("无法备份当前工程。继续切换将丢失未导出的修改，是否继续？");
+      return window.confirm("Could not back up the current project. Continue and lose unsaved changes?");
     }
   }
   function open(p:Project) {
@@ -132,16 +132,16 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
         }}>Quit</button>
       </div>
     </details>
-    <input type="file" hidden aria-label="打开工程文件" accept=".json,.cfg,.servo.json" ref={file} onChange={async e=>{
+    <input type="file" hidden aria-label="Open project file" accept=".json,.cfg,.servo.json" ref={file} onChange={async e=>{
       const chosen=e.target.files?.[0]; e.target.value="";
       if (!chosen) return;
       try {
-        if (chosen.size>8000000) throw new Error("工程文件过大");
+        if (chosen.size>8000000) throw new Error("Project file is too large");
         open(readProjectFile(chosen.name, await chosen.text()));
         saved.current = true;
-      } catch (err) { setStatus("打开失败 · "+String(err)); }
+      } catch (err) { setStatus("Open failed · "+String(err)); }
     }}/>
     <strong className="project-title" title={project.name}>{project.name}</strong>
-    {status && <button title="关闭提示" onClick={()=>setStatus("")}>{status}</button>}
+    {status && <button title="Dismiss" onClick={()=>setStatus("")}>{status}</button>}
   </>;
 }

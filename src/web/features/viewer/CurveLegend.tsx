@@ -30,8 +30,8 @@ export function CurveLegend({series, options, change, markerValue, recolor, chil
       strokeWidth: (style?.width ?? options.width ?? 1.2) + (emphasized ? 1.5 : 0),
       dashed: style?.dash ?? options.dash ?? false}];
   });
-  return <>
-    {series.length > 0 && <div className="curve-legend" role="group" aria-label="曲线图例">
+  return <div className="curve-frame">
+    {series.length > 0 && <div className="curve-legend" role="group" aria-label="legend">
       {series.map(item => {
         const id = item.channelId;
         if (!id) return null;
@@ -39,7 +39,7 @@ export function CurveLegend({series, options, change, markerValue, recolor, chil
         const marked = markerValue?.(id);
         const name = (item.name || id) + (marked != null && Number.isFinite(marked) ? " = " + marked : "");
         return <span key={id} data-highlight={focus===id} onMouseEnter={() => setFocus(id)} onMouseLeave={() => setFocus(undefined)}>
-          <button type="button" aria-label={"显示曲线 " + name} aria-pressed={!style?.hidden}
+          <button type="button" aria-label={"show series " + name} aria-pressed={!style?.hidden}
             onFocus={() => setFocus(id)} onBlur={() => setFocus(undefined)}
             title={name}
             onContextMenu={e => {e.preventDefault(); e.stopPropagation(); setEditing(id);}}
@@ -51,20 +51,20 @@ export function CurveLegend({series, options, change, markerValue, recolor, chil
         </span>;
       })}
     </div>}
-    {editing && active && <div className="curve-style" role="group" aria-label="曲线样式设置"
+    {editing && active && <div className="curve-style" role="group" aria-label="Curve style"
       onKeyDown={e => {if (e.key === "Escape") setEditing(undefined);}}>
       <strong>{active.name || editing}</strong>
-      <input type="color" aria-label="曲线颜色" value={active.color}
+      <input type="color" aria-label="curve color" value={active.color}
         onChange={e => recolor ? recolor(editing, e.target.value) : update(editing, {color:e.target.value})}/>
-      <label>线宽 <input type="range" min=".5" max="8" step=".1" value={current?.width ?? options.width ?? 1.2}
+      <label>width <input type="range" min=".5" max="8" step=".1" value={current?.width ?? options.width ?? 1.2}
         onChange={e => update(editing, {width:e.target.valueAsNumber})}/></label>
-      <select aria-label="曲线线型" value={(current?.dash ?? options.dash) ? "dash" : "solid"}
+      <select aria-label="curve line" value={(current?.dash ?? options.dash) ? "dash" : "solid"}
         onChange={e => update(editing, {dash:e.target.value === "dash"})}>
-        <option value="solid">实线</option><option value="dash">虚线</option>
+        <option value="solid">solid</option><option value="dash">dash</option>
       </select>
-      <button onClick={() => update(editing, current?.hidden ? {color:undefined,width:undefined,dash:undefined} : undefined)}>恢复默认</button>
-      <button onClick={() => setEditing(undefined)}>完成</button>
+      <button onClick={() => update(editing, current?.hidden ? {color:undefined,width:undefined,dash:undefined} : undefined)}>Reset</button>
+      <button onClick={() => setEditing(undefined)}>Done</button>
     </div>}
     {children(visible)}
-  </>;
+  </div>;
 }

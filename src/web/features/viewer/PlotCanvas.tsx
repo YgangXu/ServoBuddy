@@ -105,7 +105,7 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
     <section className="mcu-plots" aria-label="Plots">
       {cursors.x0 != null && cursors.x1 != null && measuring &&
         <output className="plot-delta">Δt {numberText(cursorDelta)} s · 1/Δt {numberText(cursorDelta ? 1/cursorDelta : undefined)} Hz</output>}
-      {measuring && <div className="cursor-values" aria-label="游标测量">
+      {measuring && <div className="cursor-values" aria-label="cursor values">
         {columns.error || statOptions.map(item => {
           const column = columns.data.get(item.id);
           const at = (index: number | null) => index == null ? NaN : column?.[index - firstSample] ?? NaN;

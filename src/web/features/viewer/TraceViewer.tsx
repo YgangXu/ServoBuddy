@@ -442,7 +442,7 @@ function TraceWorkspace({initial, warning, replace}: {initial: Project; warning:
             <option value="">{devices.length ? "" : "No debug probes found!"}</option>
             {devices.map(item => <option key={item}>{item}</option>)}
           </select>
-          <button type="button" aria-label="刷新 Trace 探针" disabled={locked} onClick={() => { void refreshDevices(); }}>@</button>
+          <button type="button" aria-label="refresh Trace probes" disabled={locked} onClick={() => { void refreshDevices(); }}>@</button>
         </span>
       </label>
       <label className="trace-field"><span>SWD speed [kHz]:</span>
@@ -453,7 +453,7 @@ function TraceWorkspace({initial, warning, replace}: {initial: Project; warning:
         <span className="acq-elf">
           <input aria-label="Trace target name" disabled={locked} value={target}
             onChange={event => setTarget(event.target.value)} />
-          <button type="button" aria-label="读取 Trace 目标名" disabled={locked || !serial}
+          <button type="button" aria-label="read Trace target name" disabled={locked || !serial}
             onClick={() => {
               void fetchTargetName(serial).then(result => {
                 const names = result.devices?.length ? result.devices : (result.target ? [result.target] : []);
@@ -473,7 +473,7 @@ function TraceWorkspace({initial, warning, replace}: {initial: Project; warning:
         <span className="acq-elf">
           <input aria-label="Trace logfile directory" disabled={locked || !logToFile} value={logDirectory}
             onChange={event => setLogDirectory(event.target.value)} />
-          <button type="button" aria-label="选择 Trace 日志目录" disabled={locked || !logToFile}
+          <button type="button" aria-label="choose Trace log directory" disabled={locked || !logToFile}
             onClick={() => {
               const next = window.prompt("Logfile directory", logDirectory || "logs");
               if (next != null) setLogDirectory(next.trim());
@@ -612,7 +612,7 @@ function TraceWorkspace({initial, warning, replace}: {initial: Project; warning:
                     }} />
                 </label>
                 <p>
-                  <input type="color" aria-label={"统计颜色 " + view.alias} value={channelColors[selectedIndex] ?? "#00ffff"}
+                  <input type="color" aria-label={"statistics color " + view.alias} value={channelColors[selectedIndex] ?? "#00ffff"}
                     onChange={event => setChannelColors(current => current.map((item, index) => index === selectedIndex ? event.target.value : item))} />
                   {view.alias}
                 </p>

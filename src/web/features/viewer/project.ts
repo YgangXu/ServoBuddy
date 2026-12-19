@@ -96,7 +96,7 @@ export function newProject(name = "Servo_Demo"): Project {
 }
 
 function requireValid(test: unknown): asserts test {
-  if (!test) throw new Error("工程内容无效，保留当前工作区");
+  if (!test) throw new Error("Project content is invalid; the current workspace is kept");
 }
 const str = (v:unknown) => typeof v === "string" && v.length <= 512;
 const color = (s?:string) => s === undefined || (str(s) && /^#[a-f0-9]{6}$/i.test(s));
@@ -109,7 +109,7 @@ const range = (v?:number[]) => v === undefined || (Array.isArray(v) && v.length=
 export function readProject(text:string): Project {
   requireValid(text.length <= 8000000);
   const p:Project = JSON.parse(text);
-  if (p?.version !== 1) throw new Error("工程版本不受支持，请打开 v1 配置");
+  if (p?.version !== 1) throw new Error("Unsupported project version; open a v1 config");
   requireValid(str(p.name) && p.name.trim() && ["stack","row","grid","free"].includes(p.layout));
   requireValid(typeof p.linked==="boolean" && [50,100,200,500].includes(p.refreshMs));
   const t = p.trigger;

@@ -80,7 +80,7 @@ export function Variables({project,sources,remove,symbols,rows,draggedChannel,pa
       }}/>}
     {menu && current && <>
       <div className="var-dismiss" onPointerDown={()=>setMenu(null)} onContextMenu={e=>{e.preventDefault();setMenu(null);}}/>
-      <div className="var-context" role="menu" aria-label="变量操作"
+      <div className="var-context" role="menu" aria-label="variable menu"
         style={{left:menu.x,top:menu.y}} onClick={()=>setMenu(null)}>
         <button role="menuitem" onClick={()=>addVariable(undefined,false)}>New</button>
         <button role="menuitem" disabled={pickedRows.length!==1} onClick={()=>addVariable(current,true)}>Copy</button>
@@ -131,7 +131,7 @@ export function Variables({project,sources,remove,symbols,rows,draggedChannel,pa
         <td onDoubleClick={event=>{
           if (!(event.target instanceof HTMLInputElement)) setEditor({kind:"Properties",row:item});
         }}><span className="mcu-name">
-          <input type="color" aria-label={"颜色 "+item.name} value={item.color}
+          <input type="color" aria-label={"color "+item.name} value={item.color}
             onClick={e=>e.stopPropagation()}
             onChange={e=>edit([item.id],{color:e.target.value})}/>
           <button draggable title={item.original+" · "+item.unit} onDragStart={e=>{

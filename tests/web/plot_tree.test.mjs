@@ -219,13 +219,13 @@ test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, as
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
     await page.goto(`${origin}/workbench/`);
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
-    const split = page.getByRole("separator", {name: "变量栏宽度"});
+    const split = page.getByRole("separator", {name: "variable pane width"});
     const before = (await split.boundingBox()).x;
     await split.press("ArrowRight");
     assert.ok((await split.boundingBox()).x > before);
     await split.dblclick();
     assert.equal((await split.boundingBox()).x, before);
-    const fold = page.getByRole("button", {name: "折叠或展开第 1 个图组"});
+    const fold = page.getByRole("button", {name: "collapse or expand group 1"});
     await fold.click();
     assert.equal(await page.getByRole("button", {name: "new plot0"}).count(), 0);
     await page.getByLabel("new plot0", {exact: true}).waitFor();
@@ -250,8 +250,8 @@ test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, as
     assert.equal(await page.getByRole("button", {name: "new plot1"}).count(), 0);
     await page.getByRole("button", {name: "new group0"}).click();
     await page.getByLabel("new plot0", {exact: true}).waitFor();
-    const originalGroup=page.getByRole("group",{name:"图组 new group0",exact:true});
-    const otherGroup=page.getByRole("group",{name:"图组 new group1",exact:true});
+    const originalGroup=page.getByRole("group",{name:"group new group0",exact:true});
+    const otherGroup=page.getByRole("group",{name:"group new group1",exact:true});
     const targetGroup=otherGroup.getByRole("button",{name:"new group1",exact:true});
     await originalGroup.getByRole("button",{name:"new plot0",exact:true}).dragTo(targetGroup);
     const linkedPlot=otherGroup.getByRole("button",{name:"new plot0",exact:true,pressed:true});
@@ -273,13 +273,13 @@ test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, as
     const entry = list.getByRole("button", {name: "speed", exact: true});
     await speed.dragTo(list);
     await entry.waitFor({timeout: 5000});
-    const visible = list.getByLabel("曲线可见 speed",{exact:true});
+    const visible = list.getByLabel("visible speed",{exact:true});
     await visible.uncheck();
-    await list.getByLabel("序列颜色 speed",{exact:true}).fill("#008877");
+    await list.getByLabel("color speed",{exact:true}).fill("#008877");
     assert.equal(await visible.isChecked(),false);
     await visible.check();
-    assert.equal(await list.getByLabel("序列颜色 speed",{exact:true}).inputValue(),"#008877");
-    assert.equal(await page.locator(".mcu-table").getByLabel("颜色 speed").inputValue(),"#008877");
+    assert.equal(await list.getByLabel("color speed",{exact:true}).inputValue(),"#008877");
+    assert.equal(await page.locator(".mcu-table").getByLabel("color speed").inputValue(),"#008877");
     const current = page.locator(".mcu-table").getByRole("button",{name:"current",exact:true});
     const currentEntry = list.getByRole("button",{name:"current",exact:true});
     await list.evaluate(el => {
@@ -294,7 +294,7 @@ test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, as
     await currentEntry.waitFor({timeout:5000});
     assert.equal(await entry.count(),1);
     await current.click({button:"right"});
-    const variableMenu = page.getByRole("menu", {name: "变量操作"});
+    const variableMenu = page.getByRole("menu", {name: "variable menu"});
     await page.getByRole("menuitem",{name:"Properties",exact:true}).waitFor();
     assert.deepEqual(await variableMenu.getByRole("menuitem").allTextContents(), ["New","Copy","Delete","Properties"]);
     assert.equal(await variableMenu.evaluate(node => getComputedStyle(node).position), "fixed");

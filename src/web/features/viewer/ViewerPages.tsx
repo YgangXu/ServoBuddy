@@ -120,7 +120,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     let updated = applied.tree;
     if (editor.kind === "plot" && options.mode === "XY" && options.xId) {
       const plot = updated.groups.flatMap(g=>g.plots).find(p=>p.name===target);
-      if (!catalog.has(options.xId)) return "X 轴变量不可用，请重新选择";
+      if (!catalog.has(options.xId)) return "X-axis variable is unavailable";
       if (plot && !(plot.seriesIds ?? monitor.visibleIds).includes(options.xId)) {
         updated = addChannels(updated,target,[options.xId],monitor.visibleIds);
       }
@@ -179,7 +179,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           <button
             type="button"
             className={`mcu-run ${streaming ? "is-running" : monitor.status?.error ? "is-error" : "is-stopped"}`}
-            data-viewer-action="run" aria-keyshortcuts="Space" title="空格键切换采集"
+            data-viewer-action="run" aria-keyshortcuts="Space" title="Space starts or stops acquisition"
             disabled={monitor.busy}
             onClick={() => {
               if (streaming) monitor.stopAcquisition();
@@ -281,10 +281,10 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                   <li key={item.id}>
                     <fieldset disabled={streaming && !sampledNow}>
                     {(mode !== "XY" || item.id !== (selected?.options?.xId || plotVariables[0]?.id)) && <>
-                      <input type="checkbox" aria-label={(mode === "Curve" ? "曲线可见 " : "序列可见 ") + item.name}
+                      <input type="checkbox" aria-label={"visible " + item.name}
                         checked={!styles.get(item.id)?.hidden}
                         onChange={e=>editCurve(item.id,{hidden:!e.target.checked})}/>
-                      <input type="color" aria-label={"序列颜色 " + item.name}
+                      <input type="color" aria-label={"color " + item.name}
                         value={item.color}
                         onChange={e=>editVariables([item.id], {color: e.target.value})}/>
                     </>}

@@ -53,7 +53,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
     await page.goto(`${origin}/workbench/`);
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
-    const elf = page.getByLabel("ELF 文件",{exact:true});
+    const elf = page.getByLabel("ELF file",{exact:true});
     const preview = page.getByRole("dialog",{name:"Import Variables"});
     assert.equal(await page.getByRole("button",{name:"Import variables from *.elf"}).isDisabled(), true);
     assert.equal(await page.getByRole("button",{name:"Update variable addresses"}).isDisabled(), true);
@@ -88,7 +88,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     assert.equal(await statistics.isEnabled(), true);
     const filter = page.locator(".mcu-side input[type='search']");
     const speed = page.locator(".mcu-table tr").filter({hasText:"speed"});
-    const color = () => speed.getByLabel("颜色 speed").inputValue();
+    const color = () => speed.getByLabel("color speed").inputValue();
     const before = await color();
     const variableDialog = page.getByRole("dialog",{name:"Variable Edit"});
     await speed.getByRole("button",{name:"speed",exact:true}).click({button:"right"});
@@ -115,30 +115,30 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await panel.getByText("t1-t0:", {exact: false}).waitFor();
     await panel.getByLabel("select range").check();
     assert.equal(await panel.getByLabel("select range").isChecked(), true);
-    const legend = page.getByRole("group", {name:"曲线图例"});
-    const curve = legend.getByRole("button", {name:/^显示曲线 /}).first();
+    const legend = page.getByRole("group", {name:"legend"});
+    const curve = legend.getByRole("button", {name:/^show series /}).first();
     await curve.click();
     assert.equal(await curve.getAttribute("aria-pressed"), "false");
     await panel.getByText("stddev:", {exact:false}).waitFor();
     await curve.click();
     assert.equal(await curve.getAttribute("aria-pressed"), "true");
     await curve.click({button:"right"});
-    const editor = page.getByRole("group", {name:"曲线样式设置"});
-    await editor.getByLabel("曲线线型").selectOption("dash");
-    await editor.getByLabel("曲线颜色").fill("#13579b");
-    await editor.getByRole("button", {name:"完成"}).click();
+    const editor = page.getByRole("group", {name:"Curve style"});
+    await editor.getByLabel("curve line").selectOption("dash");
+    await editor.getByLabel("curve color").fill("#13579b");
+    await editor.getByRole("button", {name:"Done"}).click();
     assert.equal(await curve.locator("i").evaluate(i => i.style.borderTopStyle), "dashed");
     const canvas = page.locator(".curve-body canvas");
     await page.waitForFunction(() => document.querySelector(".curve-body canvas")?.dataset.statsX0);
-    await panel.getByLabel("信号类型").selectOption("D");
-    await panel.getByText(/上升沿/).waitFor();
+    await panel.getByLabel("signal type").selectOption("D");
+    await panel.getByText(/rising/).waitFor();
     await panel.getByLabel("select range").uncheck();
     await page.getByLabel("x0 marker").check();
     await page.getByLabel("x1 marker").check();
     await page.locator(".plot-delta").waitFor();
-    await page.getByLabel("游标测量").getByText(/current.*Δ -?[0-9]/).waitFor();
+    await page.getByLabel("cursor values").getByText(/current.*Δ -?[0-9]/).waitFor();
     await canvas.hover();
-    const hoverCard = page.getByLabel("悬停读数");
+    const hoverCard = page.getByLabel("hover readout");
     await hoverCard.getByText(/^#\d+ · /).waitFor();
     await hoverCard.getByText(/current.*-?\d/).waitFor();
     await page.mouse.move(1, 1);
@@ -222,7 +222,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.getByText("File",{exact:true}).first().click();
     const [saved] = await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"Save",exact:true}).click()]);
     assert.match(saved.suggestedFilename(),/servo\.json$/);
-    await page.getByLabel("打开工程文件").setInputFiles(await saved.path());
+    await page.getByLabel("Open project file").setInputFiles(await saved.path());
     await page.locator(".mcu-table").getByText("Rotor",{exact:true}).waitFor();
     assert.equal(await page.locator(".mcu-plot-stack").getAttribute("data-layout"), "stack");
     assert.equal(await tiles.count(), 2);
@@ -423,7 +423,7 @@ test("confirmed offline moves retain aliases, watch references and order",()=>{
   assert.equal(next.variables[symbolId(before)],undefined);
   assert.deepEqual(next.order,["speed",symbolId(after),watch]);
   assert.equal(project.symbols[0].address,"0x1000");
-  assert.equal(planSymbols(project,[after],false,false)[0].reason,"新增");
+  assert.equal(planSymbols(project,[after],false,false)[0].reason,"added");
   assert.equal(planSymbols(project,[before],false,false)[0].allowed,false);
 });
 
@@ -434,7 +434,7 @@ test("missing symbols become not found; ambiguous, resized, truncated and confli
   project.symbols=[before];
   const missing=planSymbols(project,[],true,false);
   assert.equal(missing[0].allowed,true);
-  assert.equal(missing[0].reason,"缺失");
+  assert.equal(missing[0].reason,"missing");
   assert.deepEqual(applySymbols(project,missing).symbols,[{...before,found:false}]);
   for (const [incoming,truncated] of [[[after,{...after,address:"0x3000"}],false],
     [[{...after,size:8}],false],[[after],true]]) {

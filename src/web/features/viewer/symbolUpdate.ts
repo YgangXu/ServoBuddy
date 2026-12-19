@@ -17,24 +17,24 @@ export function planSymbols(project:Project, incoming:SymbolInfo[], update:boole
   const previous = new Map(project.symbols.map(s=>[symbolId(s),s]));
   if (!update) return incoming.map(after=>{
     const exists = previous.has(symbolId(after));
-    return {after,allowed:!exists,reason:exists?"已导入":"新增"};
+    return {after,allowed:!exists,reason:exists?"already imported":"added"};
   });
   const old = groupNames(project.symbols), next = groupNames(incoming);
   return project.symbols.map(before=>{
     const matches = next.get(before.name) ?? [];
     let after = matches.find(s=>s.address===before.address) ?? (matches.length===1 ? matches[0] : undefined);
-    let reason = "地址变化";
-    if (truncated) reason="符号表不完整";
+    let reason = "address changed";
+    if (truncated) reason="symbol table incomplete";
     else if (!matches.length) {
-      reason="缺失";
+      reason="missing";
       after={...before,found:false};
     }
-    else if (matches.length!==1 || old.get(before.name)?.length!==1) reason="重名";
-    else if (!after || after.size!==before.size) reason="大小变化";
-    else if (after.address===before.address && (after.type||"")===(before.type||"") && after.size===before.size && before.found!==false) reason="未变化";
-    else if (after.address===before.address) reason="类型变化";
-    else if (Object.hasOwn(project.variables,symbolId(after))) reason="目标已有配置";
-    return {before,after,reason,allowed:reason==="地址变化" || reason==="类型变化" || reason==="缺失"};
+    else if (matches.length!==1 || old.get(before.name)?.length!==1) reason="duplicate name";
+    else if (!after || after.size!==before.size) reason="size changed";
+    else if (after.address===before.address && (after.type||"")===(before.type||"") && after.size===before.size && before.found!==false) reason="unchanged";
+    else if (after.address===before.address) reason="type changed";
+    else if (Object.hasOwn(project.variables,symbolId(after))) reason="target already configured";
+    return {before,after,reason,allowed:reason==="address changed" || reason==="type changed" || reason==="missing"};
   });
 }
 
@@ -53,8 +53,8 @@ export function applySymbols(project:Project, changes:SymbolChange[]): Partial<P
     if (next && frozen(symbolId(s))) return symbolId(next)===symbolId(s) ? [s] : [s, next];
     return [next ?? s];
   }).concat(additions);
-  if (symbols.length>2000) throw new Error("工程最多保存 2000 个符号，请减少选择。");
-  if (new Set(symbols.map(symbolId)).size!==symbols.length) throw new Error("重复符号，未应用更新。");
+  if (symbols.length>2000) throw new Error("A project can store at most 2000 symbols. Reduce the selection.");
+  if (new Set(symbols.map(symbolId)).size!==symbols.length) throw new Error("Duplicate symbols; the update was not applied.");
   function mapped(id:string) {
     if (frozen(id)) return id;
     const replacement=moved.get(id);

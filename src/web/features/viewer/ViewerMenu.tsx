@@ -77,7 +77,7 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
       <dialog className="mcu-dialog" ref={acquisitionRef} aria-label="Acquisition Settings" data-simulator={!!acquisition}>
         <form method="dialog">
           <h2>Acquisition Settings</h2>
-          {acquisition ?? <><p className="mcu-field"><span>elf file</span><input disabled defaultValue="" placeholder="未选择 *.elf" /></p>
+          {acquisition ?? <><p className="mcu-field"><span>elf file</span><input disabled defaultValue="" placeholder="" /></p>
           <p className="mcu-field">
             <span>debug probe</span>
             <select disabled defaultValue="stlink">
@@ -85,7 +85,7 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
               <option value="jlink">JLink</option>
             </select>
           </p>
-          <p>当前采集走仿真器，不连接探针。</p></>}
+          <p>Acquisition uses the simulator and does not connect a probe.</p></>}
           <button type="submit" className="mcu-done">Done</button>
         </form>
       </dialog>
@@ -104,8 +104,8 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
             />
           </label>
           {files && <div className="scale-tools"><output>{fontScale.toFixed(2)}</output><output>{Math.round(fontScale*100)}%</output>
-            <button type="button" onClick={()=>applyScale(1)}>恢复默认</button></div>}
-          {scaleWarning && <p role="status">浏览器无法保存偏好，本次调整仅在当前页面有效。</p>}
+            <button type="button" onClick={()=>applyScale(1)}>Reset</button></div>}
+          {scaleWarning && <p role="status">The browser could not save preferences. This change applies to the current page only.</p>}
           <button type="submit">Done</button>
         </form>
       </dialog>
@@ -118,12 +118,12 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
             <span>{commit || "—"}</span>
             <button type="button" onClick={() => { void copyCommit(); }} disabled={!commit}>copy</button>
           </p>
-          {copied && <p role="status">已复制</p>}
+          {copied && <p role="status">Copied</p>}
           <p className="about-links">
             <a href="https://github.com/YgangXu/ServoBuddy/releases" target="_blank" rel="noreferrer">Releases</a>
           </p>
-          {files && <p>Ctrl+O 打开工程 · Ctrl+S 下载工程 · 空格键启停仿真采集</p>}
-          <p>Var Viewer 与 Trace Viewer 按 MCUViewer 1.1.0 的两页布局。分析是 ServoBuddy 自己的页面。</p>
+          {files && <p>Ctrl+O opens a project · Ctrl+S downloads the project · Space starts or stops acquisition</p>}
+          <p>Var Viewer and Trace Viewer follow the MCUViewer 1.1.0 pages. Analysis is a ServoBuddy page.</p>
           <button type="submit" className="mcu-done">Done</button>
         </form>
       </dialog>
