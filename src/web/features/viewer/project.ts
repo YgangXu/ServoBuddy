@@ -51,10 +51,24 @@ export function readProject(text:string): Project {
   const {groups,activeGroup,selectedPlot} = p.tree;
   requireValid(Array.isArray(groups) && groups.length <= 100 && ids(groups.map(g=>g.name)));
   const names = new Set<string>();
+  const shared = new Map<string,string>();
+  const pending = new Set<string>();
   for (const g of groups) {
     requireValid(g.name.trim() && Array.isArray(g.plots));
+    requireValid(g.plots.length<=128 && ids(g.plots.map(plot=>plot.name)));
     for (const plot of g.plots) {
-      requireValid(str(plot.name) && plot.name.trim() && !names.has(plot.name) && names.size<128);
+      requireValid(str(plot.name) && plot.name.trim() && (names.has(plot.name) || names.size<128));
+      requireValid(plot.shared === undefined || plot.shared === true);
+      if (plot.shared) {
+        const definition=JSON.stringify([plot.seriesIds,plot.options]);
+        if (names.has(plot.name)) {
+          requireValid(shared.get(plot.name)===definition);
+          pending.delete(plot.name);
+        } else {
+          shared.set(plot.name,definition);
+          pending.add(plot.name);
+        }
+      } else requireValid(!names.has(plot.name));
       names.add(plot.name);
       requireValid(typeof plot.visible==="boolean" && (plot.seriesIds===null || ids(plot.seriesIds)));
       if (plot.position !== undefined) requireValid(Number.isInteger(plot.position) && plot.position >= 0 && plot.position < 128);
@@ -84,6 +98,7 @@ export function readProject(text:string): Project {
         (o.width===undefined || (Number.isFinite(o.width) && o.width>=0.5 && o.width<=8)));
     }
   }
+  requireValid(pending.size===0);
   const active = groups.find(g=>g.name===activeGroup);
   requireValid(active && str(selectedPlot) && (!selectedPlot || names.has(selectedPlot)));
   return {version:1,name:p.name,tree:selectGroup(p.tree, activeGroup),layout:p.layout,linked:p.linked,refreshMs:p.refreshMs,

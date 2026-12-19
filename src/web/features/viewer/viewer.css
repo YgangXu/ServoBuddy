@@ -494,8 +494,7 @@
 .variable-editor [role=alert] {color:#ab351c}
 .var-context {max-height:min(330px,95vh); overflow:auto}
 
-.mcu-page[aria-label="Var Viewer"] .symbol-preview {width:min(740px,95vw); overflow-wrap:anywhere}
-.symbol-preview .axis-results {margin:8px 0; font-variant-numeric:tabular-nums}
-.symbol-preview footer {display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
-.symbol-preview input[type=search] {width:100%;padding:5px}
-.symbol-preview [role=alert] {color:#aa3c17}
+.mcu-groups button[draggable=true] {cursor:grab}
+.mcu-groups button[data-accept-plot=true] {background:#d7edff; outline:2px solid #337fca}
+.mcu-groups button[draggable=true] span {color:#24699f}
+.mcu-groups .mcu-menu {height:auto;flex-wrap:wrap;padding:4px}

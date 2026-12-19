@@ -11,7 +11,7 @@ import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
 import {changeCurve, defaults, type CurveStyle, type Options} from "./plotData";
 import type {ChannelDrag} from "./variableSelection";
 import {ChannelHighlightProvider} from "./ChannelHighlight";
-import {updatePlot, addChannels, type PlotTree, removeSeries, renameGroup, renamePlot, selectPlot} from "./plotTree";
+import {plotInGroup, updatePlot, addChannels, type PlotTree, removeSeries, renameGroup, renamePlot, selectPlot} from "./plotTree";
 import {useMeasurement} from "./useMeasurement";
 import {PlotEditor, type EditTarget} from "./PlotEditor";
 import {PlotNavigator} from "./PlotNavigator";
@@ -61,7 +61,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   const streaming = monitor.status?.stream === "streaming";
 
   const rate = monitor.status ? `${monitor.status.rate_hz.toFixed(2)} Hz` : "— Hz";
-  const selected = tree.groups.flatMap(group => group.plots).find(plot => plot.name === tree.selectedPlot);
+  const selected = plotInGroup(tree,tree.selectedPlot);
   const plotVariables = !selected ? [] : monitor.variables.filter(item => (
     selected?.seriesIds == null
       ? monitor.visibleIds.includes(item.id)
@@ -133,20 +133,21 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     return null;
   };
 
+  const plotDrag = useRef<string | null>(null);
   const draggedChannel = useRef<ChannelDrag | null>(null);
-  const assignChannels = (plotName: string, ids: string[]) => {
+  const assignChannels = (plotName: string, ids: string[], group?:string) => {
     const available = new Set(monitor.variables.map(item => item.id));
     const channels = ids.filter(id => available.has(id));
     if (!plotName || !channels.length) return;
     setSeriesMenu(null);
-    setTree(current => addChannels(selectPlot(current,plotName),plotName,channels,monitor.visibleIds));
+    setTree(current => addChannels(selectPlot(current,plotName,group),plotName,channels,monitor.visibleIds));
   };
-  const dropSeries = (plotName: string, event: DragEvent) => {
+  const dropSeries = (plotName: string, event: DragEvent, group?:string) => {
     event.preventDefault();
     const drag = draggedChannel.current;
     draggedChannel.current = null;
     const payload = event.dataTransfer.getData("text/plain");
-    if (drag && (!payload || payload === drag.source)) assignChannels(plotName,drag.ids);
+    if (drag && (!payload || payload === drag.source)) assignChannels(plotName,drag.ids,group);
   };
 
   useEffect(() => {
@@ -181,7 +182,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           </button>
           <Variables project={project} sources={sources} remove={ids=>setProject(p=>({...p,...removeWatches(p,ids)}))}
             addToPlot={selected ? ids => assignChannels(selected.name,ids) : undefined} rows={rows} data={columns.data} edit={editVariables} patch={patch} focus={(id,multi)=>{const row=catalog.get(id); if(row) source.selectChannel(row.sourceId,multi);}} draggedChannel={draggedChannel} />
-          <PlotNavigator tree={tree} setTree={setTree} edit={openEditor} dropSeries={dropSeries}>
+          <PlotNavigator plotDrag={plotDrag} tree={tree} setTree={setTree} edit={openEditor} dropSeries={dropSeries}>
             <div className="stack">
               <label>
                 x0 marker
@@ -258,7 +259,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           </PlotNavigator>
         </aside>
         <ViewerSplitter />
-        <PlotCanvas catalog={catalog} formats={project.variables} layout={project.layout} linked={project.linked} patch={patch}
+        <PlotCanvas moving={plotDrag} catalog={catalog} formats={project.variables} layout={project.layout} linked={project.linked} patch={patch}
           controls={<CaptureBar
           refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})} monitor={monitor} capture={capture} />}
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}

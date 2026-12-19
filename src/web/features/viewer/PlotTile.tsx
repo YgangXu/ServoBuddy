@@ -49,11 +49,11 @@ export function PlotTile({plot,index,children,free,selected,maximized,select,edi
     onDragLeave={e=>{if (!e.currentTarget.contains(e.relatedTarget as Node|null)) delete e.currentTarget.dataset.reorder;}}
     onDrop={e=>{delete e.currentTarget.dataset.reorder;drop(e);}}>
     <div className="plot-caption" draggable={!free && !maximized}
-      title={free ? "拖动移动图形" : maximized ? "双击编辑属性" : "拖到另一张图上调整顺序 · 双击编辑属性"}
+      title={free ? "拖动移动图形" : maximized ? "双击编辑属性" : "拖到图组共享 · 拖到另一张图排序 · 双击编辑属性"}
       onDragStart={e=>{
         if (free || maximized) {e.preventDefault();return;}
         e.dataTransfer.setData("application/x-servobuddy-plot",plot.name);
-        e.dataTransfer.effectAllowed="move";
+        e.dataTransfer.effectAllowed="copyMove";
         dragging(plot.name);
       }}
       onDragEnd={()=>dragging(null)}

@@ -3,6 +3,8 @@
 import type {Options} from "./plotData";
 
 export interface ViewerPlot {
+  /** Explicit membership of a named plot in multiple groups. */
+  shared?: true;
   options?: Options;
   position?: number;
   stackWeight?: number;
@@ -87,20 +89,40 @@ export function selectGroup(tree: PlotTree, name: string): PlotTree {
   return {...tree, activeGroup: name, selectedPlot: firstPlot(tree.groups, name)};
 }
 
-export function selectPlot(tree: PlotTree, name: string): PlotTree {
-  const group = tree.groups.find(item => item.plots.some(plot => plot.name === name));
-  if (!group) return tree;
-  return {...tree, activeGroup: group.name, selectedPlot: name};
+export function plotInGroup(tree: PlotTree, name: string, group = tree.activeGroup) {
+  return tree.groups.find(g => g.name === group)?.plots.find(p => p.name === name);
 }
 
-export function setPlotVisible(tree: PlotTree, name: string, visible: boolean): PlotTree {
-  return {
-    ...tree,
-    groups: tree.groups.map(group => ({
-      ...group,
-      plots: group.plots.map(plot => (plot.name === name ? {...plot, visible} : plot)),
-    })),
-  };
+export function selectPlot(tree: PlotTree, name: string, group = tree.activeGroup): PlotTree {
+  const owner = plotInGroup(tree,name,group) ? group :
+    tree.groups.find(g=>g.plots.some(p=>p.name===name))?.name;
+  return owner ? {...tree, activeGroup:owner, selectedPlot:name} : tree;
+}
+
+export function sharePlot(tree: PlotTree, name: string, target: string): PlotTree {
+  const source = tree.groups.flatMap(g=>g.plots).find(p=>p.name===name);
+  if (!source || !tree.groups.some(g=>g.name===target) || plotInGroup(tree,name,target)) return tree;
+  const member:ViewerPlot = {name,shared:true,visible:true,options:source.options,seriesIds:source.seriesIds};
+  return {...tree, activeGroup:target, selectedPlot:name, groups:tree.groups.map(g => {
+    if (g.name === target) return {...g,plots:[...g.plots,member]};
+    return {...g,plots:g.plots.map(p=>p.name===name ? {...p,shared:true as const} : p)};
+  })};
+}
+
+function normalizeMembership(groups: ViewerGroup[]):ViewerGroup[] {
+  const counts = new Map<string,number>();
+  for (const g of groups) for (const p of g.plots) counts.set(p.name,(counts.get(p.name) ?? 0)+1);
+  return groups.map(g=>({...g,plots:g.plots.map(p=>{
+    if (!p.shared || counts.get(p.name)!==1) return p;
+    const {shared,...single}=p;
+    return single;
+  })}));
+}
+
+export function setPlotVisible(tree: PlotTree, name: string, visible: boolean, group=tree.activeGroup): PlotTree {
+  return {...tree, groups:tree.groups.map(g=>g.name!==group ? g : {
+    ...g,plots:g.plots.map(p=>p.name===name ? {...p,visible} : p),
+  })};
 }
 
 function firstPlot(groups: readonly ViewerGroup[], groupName: string): string {
@@ -110,10 +132,10 @@ function firstPlot(groups: readonly ViewerGroup[], groupName: string): string {
 }
 
 export function deletePlot(tree: PlotTree, name: string): PlotTree {
-  const groups = tree.groups.map(group => ({
-    ...group,
-    plots: group.plots.filter(plot => plot.name !== name),
-  }));
+  if (!plotInGroup(tree,name)) return tree;
+  const groups = normalizeMembership(tree.groups.map(group => group.name !== tree.activeGroup ? group : ({
+    ...group, plots:group.plots.filter(plot=>plot.name!==name),
+  })));
   const selectedPlot = tree.selectedPlot === name ? firstPlot(groups, tree.activeGroup) : tree.selectedPlot;
   return {...tree, groups, selectedPlot};
 }
@@ -194,7 +216,7 @@ export function removeSeries(
 }
 
 export function deleteGroup(tree: PlotTree, name: string): PlotTree {
-  let groups = tree.groups.filter(group => group.name !== name);
+  let groups = normalizeMembership(tree.groups.filter(group => group.name !== name));
   if (groups.length === 0) groups = [{name: "new group0", plots: []}];
   const activeGroup = tree.activeGroup === name ? byName(groups)[0].name : tree.activeGroup;
   const selectedStillThere = groups.some(group => group.name === activeGroup && group.plots.some(plot => plot.name === tree.selectedPlot));
@@ -215,16 +237,17 @@ export function seriesForPlot<T extends {channelId?: string}>(
 
 export function updatePlot(tree: PlotTree, name: string, change: Partial<Pick<ViewerPlot,"box"|"options">>): PlotTree {
   return {...tree, groups:tree.groups.map(g => ({...g, plots:g.plots.map(p =>
-    p.name === name ? {...p,...change} : p)}))};
+    p.name !== name ? p : g.name === tree.activeGroup ? {...p,...change} :
+      change.options !== undefined ? {...p,options:change.options} : p)}))};
 }
 
 export function duplicatePlot(tree: PlotTree, name: string): PlotTree {
-  const source = tree.groups.flatMap(g => g.plots).find(p => p.name === name);
+  const source = plotInGroup(tree,name);
   if (!source) return tree;
   const target = addPlot(selectPlot(tree, name));
   const box = source.box;
   return {...target, groups:target.groups.map(g => ({...g, plots:g.plots.map(p =>
-    p.name !== target.selectedPlot ? p : {...source, position:undefined, name:p.name, visible:true,
+    p.name !== target.selectedPlot ? p : {...source, shared:undefined, position:undefined, name:p.name, visible:true,
       box:box && {...box,x:box.x+24,y:box.y+24}})}))};
 }
 

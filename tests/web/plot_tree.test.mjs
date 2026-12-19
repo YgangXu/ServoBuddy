@@ -11,7 +11,7 @@ import {fileURLToPath} from "node:url";
 import test from "node:test";
 import {chromium} from "playwright";
 import {
-  canvasPlots, reorderPlots, resizePlots,
+  canvasPlots, reorderPlots, resizePlots, sharePlot, plotInGroup, updatePlot, duplicatePlot,
   addGroup,
   addPlot,
   addSeries, addChannels,
@@ -26,10 +26,55 @@ import {
   setPlotVisible,
   visiblePlots,
 } from "../../src/web/features/viewer/plotTree.ts";
+import {newProject, readProject} from "../../src/web/features/viewer/project.ts";
 import {moveVariables, selectVariables} from "../../src/web/features/viewer/variableSelection.ts";
 import {stopServer} from "./stop_server.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
+
+test("shared plot definitions follow edits but placement and visibility belong to each group", () => {
+  const name="new plot0", first="new group0", second="new group1";
+  const shared=sharePlot(addGroup(initialPlotTree()),name,second);
+  assert.equal(sharePlot(shared,name,second),shared);
+  assert.equal(shared.activeGroup,second);
+  const box={x:5,y:10,w:400,h:250};
+  const changed=updatePlot(addSeries(shared,name,"speed"),name,{
+    box, options:{mode:"Bar",grid:true,xId:""}
+  });
+  const hidden=setPlotVisible(changed,name,false,first);
+  assert.equal(plotInGroup(hidden,name,first).visible,false);
+  assert.equal(plotInGroup(hidden,name,first).box,undefined);
+  assert.deepEqual(plotInGroup(hidden,name,second).box,box);
+  assert.equal(plotInGroup(hidden,name,second).visible,true);
+  const renamed=renamePlot(hidden,name,"Speed").tree;
+  const restored=readProject(JSON.stringify({...newProject(),tree:renamed})).tree;
+  for(const group of [first,second]){
+    assert.deepEqual(plotInGroup(restored,"Speed",group).seriesIds,["speed"]);
+    assert.equal(plotInGroup(restored,"Speed",group).options.mode,"Bar");
+  }
+  const copy=duplicatePlot(restored,"Speed");
+  assert.equal(copy.activeGroup,second);
+  assert.equal(plotInGroup(copy,copy.selectedPlot).shared,undefined);
+  const removed=deletePlot(restored,"Speed");
+  assert.equal(removed.selectedPlot,"");
+  assert.equal(plotInGroup(removed,"Speed",first).shared,undefined);
+  assert.equal(plotInGroup(removed,"Speed",second),undefined);
+  assert.equal(plotInGroup(deleteGroup(restored,first),"Speed",second).shared,undefined);
+});
+
+test("project loading rejects accidental name collisions and conflicting linked contents",()=>{
+  const project=newProject();
+  project.tree=sharePlot(addGroup(project.tree),"new plot0","new group1");
+  const other=project.tree.groups[1].plots[0];
+  other.seriesIds=["unexpected"];
+  assert.throws(()=>readProject(JSON.stringify(project)));
+  other.seriesIds=null;
+  delete other.shared;
+  assert.throws(()=>readProject(JSON.stringify(project)));
+  other.shared=true;
+  project.tree.groups[1].plots.push({...other});
+  assert.throws(()=>readProject(JSON.stringify(project)));
+});
 
 test("range selection follows filtered order; control toggles and block moves preserve order", () => {
   const ids = ["a","b","c","d"];
@@ -190,6 +235,19 @@ test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, as
     assert.equal(await page.getByRole("button", {name: "new plot1"}).count(), 0);
     await page.getByRole("button", {name: "new group0"}).click();
     await page.getByLabel("new plot0", {exact: true}).waitFor();
+    const originalGroup=page.getByRole("group",{name:"图组 new group0",exact:true});
+    const otherGroup=page.getByRole("group",{name:"图组 new group1",exact:true});
+    const targetGroup=otherGroup.getByRole("button",{name:"new group1",exact:true});
+    await originalGroup.getByRole("button",{name:"new plot0",exact:true}).dragTo(targetGroup);
+    const linkedPlot=otherGroup.getByRole("button",{name:"new plot0",exact:true,pressed:true});
+    await linkedPlot.waitFor();
+    await otherGroup.getByLabel("new plot0 visible").uncheck();
+    assert.equal(await originalGroup.getByLabel("new plot0 visible").isChecked(),true);
+    await linkedPlot.click({button:"right"});
+    await page.getByRole("menuitem",{name:"从当前组移除"}).click();
+    assert.equal(await linkedPlot.count(),0);
+    await originalGroup.getByRole("button",{name:"new group0",exact:true}).click();
+    await page.getByLabel("new plot0",{exact:true}).waitFor();
     const speed = page.locator(".mcu-table").getByRole("button", {name: "speed", exact: true});
     await speed.waitFor();
     await page.getByRole("button", {name: "Add plot"}).click();

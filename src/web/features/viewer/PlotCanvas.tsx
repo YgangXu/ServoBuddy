@@ -10,10 +10,11 @@ import {ValuePlot} from "./ValuePlot";
 import {SampleReadout} from "./SampleReadout";
 import {CurveLegend} from "./CurveLegend";
 import {defaults, numberText} from "./plotData";
-import {seriesForPlot, canvasPlots, reorderPlots, resizePlots, type PlotTree} from "./plotTree";
+import {plotInGroup, seriesForPlot, canvasPlots, reorderPlots, resizePlots, type PlotTree} from "./plotTree";
 import type {Measurement} from "./useMeasurement";
 
 interface Props {
+  moving: {current:string|null};
   formats: Project["variables"];
   controls: ReactNode;
   layout:string; linked:boolean; patch:(p:Partial<Project>)=>void;
@@ -32,12 +33,12 @@ interface Props {
   measurement: Pick<Measurement, "selectRange" | "setStatEdges">;
 }
 
-export function PlotCanvas({formats,layout,linked,patch,controls, catalog, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
+export function PlotCanvas({moving,formats,layout,linked,patch,controls, catalog, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
   const {selectRange, setStatEdges} = measurement;
   const hostRef = useRef<WaveformHostHandle>(null);
   const all = canvasPlots(tree);
-  const moving = useRef<string | null>(null);
   const [max,setMax]=useState<string|null>(null);
+  useEffect(() => { setMax(null); }, [tree.activeGroup]);
   const expanded=all.find(p=>p.name===max && p.name===tree.selectedPlot);
   const drawn=expanded?[expanded]:all;
   useEffect(() => { if (max && !expanded) setMax(null); }, [max, expanded]);
@@ -61,7 +62,7 @@ export function PlotCanvas({formats,layout,linked,patch,controls, catalog, monit
     root.addEventListener("waveform-view",broadcast);
     return ()=>root.removeEventListener("waveform-view",broadcast);
   },[linked]);
-  const selected = tree.groups.flatMap(group => group.plots).find(plot => plot.name === tree.selectedPlot);
+  const selected = plotInGroup(tree,tree.selectedPlot);
 
   const [cursors, setCursors] = useState<{x0: number | null; x1: number | null}>({x0:null, x1:null});
   const mode = selected?.options?.mode ?? "Curve";
