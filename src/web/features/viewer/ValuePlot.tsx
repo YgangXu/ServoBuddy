@@ -47,7 +47,7 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
       color:s.color, values, value:values[values.length-1]}];
   });
   if (columns.error) return <p role="alert">{columns.error}</p>;
-  if (!rows.length && options.mode !== "XY") return <p className="mcu-empty">{series.length ? "Show a series in Plots" : "Drop a variable"}</p>;
+  if (!rows.length && options.mode === "Table") return <p className="mcu-empty">{series.length ? "Show a series in Plots" : "Drop a variable"}</p>;
   if (options.mode === "Table") return <div className="value-scroll"><table aria-label={name}>
     <thead><tr>{["Name", "Address", "Read value", "Write value"].map(t => <th key={t}>{t}</th>)}</tr></thead>
     <tbody>{rows.map(r => {
@@ -89,23 +89,45 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
         onClick={() => { setFormat(menu.id, item); setMenu(null); }}>{item}</button>)}
     </div> : null}</div>;
   if (options.mode === "Bar") {
-    const extent = options.barExtent ?? (Math.max(...rows.map(r => Number.isFinite(r.value) ? Math.abs(r.value) : 0)) || 1);
-    return <div className="value-scroll bar-chart" aria-label={name}>
-      <div className="bar-scale" aria-label="Value">
-        <span>+{numberText(extent)}</span><span>0</span><span>−{numberText(extent)}</span>
-      </div>
-      {rows.map(r => {
-        const valid = Number.isFinite(r.value);
-        const over = valid && Math.abs(r.value)>extent;
-        const h = valid ? Math.max(-1,Math.min(1,r.value/extent))*50 : 0;
-        return <div key={r.channelId} className="value-bar">
-          <div className="bar-track">
-            <i style={{bottom:(50+Math.min(0,h))+"%",height:Math.abs(h)+"%",background:r.color}}/>
-            <b data-over={over} style={{top:(50-h/2)+"%"}}>{Number.isFinite(r.value) ? r.value.toFixed(5) : "—"}</b>
-          </div>
-          <span title={r.name}>{r.name}</span>
-        </div>;
-      })}
+    const values = rows.map(r => r.value).filter(Number.isFinite);
+    const extent = options.barExtent;
+    let ymin = extent != null ? -extent : Math.min(0, ...(values.length ? values : [0]));
+    let ymax = extent != null ? extent : Math.max(0, ...(values.length ? values : [1]));
+    if (ymin === ymax) { ymin -= 1; ymax += 1; }
+    const pad = (ymax - ymin) * 0.08;
+    ymin -= pad; ymax += pad;
+    const left = 56, top = 16, width = 520, height = 200;
+    const count = rows.length;
+    const xMin = -1, xMax = Math.max(count, 1);
+    const xOf = (pos: number) => left + ((pos - xMin) / (xMax - xMin)) * width;
+    const yOf = (value: number) => top + ((ymax - value) / (ymax - ymin)) * height;
+    const barW = (0.5 / (xMax - xMin)) * width;
+    return <div className="bar-chart" aria-label={name}>
+      <svg role="img" aria-label={name} viewBox="0 0 600 260" preserveAspectRatio="none" data-y-label="Value" data-x-min={xMin} data-x-max={xMax}>
+        {[0, 1, 2, 3, 4].map(i => {
+          const y = top + (height * i) / 4;
+          const value = ymax - ((ymax - ymin) * i) / 4;
+          return <g key={i}>
+            <path stroke="#dae5f1" d={`M${left} ${y}h${width}`} />
+            <text x={left - 6} y={y + 4} textAnchor="end" fontSize="11" fill="#49617c">{numberText(value)}</text>
+          </g>;
+        })}
+        <path stroke="#728ba6" d={`M${left} ${yOf(0)}h${width}`} />
+        <text x="14" y={top + height / 2} textAnchor="middle" fontSize="11" fill="#49617c" transform={`rotate(-90 14 ${top + height / 2})`}>Value</text>
+        {rows.map((r, index) => {
+          const valid = Number.isFinite(r.value);
+          const x = xOf(index);
+          const y0 = yOf(0);
+          const y1 = valid ? yOf(r.value) : y0;
+          const topY = Math.min(y0, y1);
+          const h = Math.max(1, Math.abs(y1 - y0));
+          return <g key={r.channelId} className="value-bar">
+            {valid ? <rect x={x - barW / 2} y={topY} width={barW} height={h} fill={r.color} /> : null}
+            {valid ? <text className="bar-value" x={x} y={yOf(r.value / 2)} textAnchor="middle" fontSize="11" fill="#244b70">{r.value.toFixed(5)}</text> : null}
+            <text x={x} y={top + height + 18} textAnchor="middle" fontSize="11" fill="#49617c">{r.name}</text>
+          </g>;
+        })}
+      </svg>
     </div>;
   }
   const x = options.xId ? rows.find(r => r.channelId === options.xId) : rows[0];

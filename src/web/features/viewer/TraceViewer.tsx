@@ -84,15 +84,15 @@ function TracePlot({times, points, view, color, first, running, viewport, marker
     context.clearRect(0, 0, node.width, node.height);
     const samples = points.map(raw => interpret(raw, view));
     const visible = samples.map((value, index) => ({value, time: times[index]})).filter(item => item.value != null && item.time != null);
-    if (visible.length < 2) return;
-    let t0 = visible[0].time;
-    const t1 = visible[visible.length - 1].time;
-    if (running) t0 = t1 - Math.max(1e-9, (t1 - visible[0].time) * viewport / 100);
-    const windowed = visible.filter(item => item.time >= t0);
-    const values = windowed.map(item => Number(item.value));
     const digital = view.domain === "digital";
-    const low = digital ? -0.25 : Math.min(...values);
-    const high = digital ? 1.25 : Math.max(...values);
+    const empty = visible.length < 2;
+    let t0 = empty ? 0 : visible[0].time;
+    const t1 = empty ? 1 : visible[visible.length - 1].time;
+    if (!empty && running) t0 = t1 - Math.max(1e-9, (t1 - visible[0].time) * viewport / 100);
+    const windowed = empty ? [] : visible.filter(item => item.time >= t0);
+    const values = windowed.map(item => Number(item.value));
+    const low = digital ? -0.25 : empty ? -0.1 : Math.min(...values);
+    const high = digital ? 1.25 : empty ? 0.1 : Math.max(...values);
     spanRef.current = {t0, t1, low, high};
     const span = Math.max(1e-9, high - low);
     const yOf = (value: number) => node.height - 8 - ((value - low) / span) * (node.height - 16);
@@ -123,6 +123,14 @@ function TracePlot({times, points, view, color, first, running, viewport, marker
       context.fill();
     }
     context.stroke();
+    if (empty) {
+      const y = yOf(digital ? 0 : 0);
+      context.beginPath();
+      context.strokeStyle = "#c5d4e4";
+      context.moveTo(8, y);
+      context.lineTo(node.width - 8, y);
+      context.stroke();
+    }
     if (first) {
       context.fillStyle = "#52667a";
       context.font = "11px sans-serif";
@@ -167,6 +175,10 @@ function TracePlot({times, points, view, color, first, running, viewport, marker
       cross(errorTimes, "#c00", 5);
       cross(delayedTimes, "#c9a000", 4);
     }
+    context.fillStyle = color;
+    context.font = "11px sans-serif";
+    context.textAlign = "left";
+    context.fillText(view.alias, 10, first ? 26 : 14);
     if (!running && view.markers && markers) {
       const draw = (mark: number, label: string, color: string) => {
         const x = xOf(mark, t0, t1, node.width);

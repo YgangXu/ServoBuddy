@@ -40,7 +40,7 @@ export function defaultTrace(): TraceSettings {
     probe: "STLINK", probeSerial: "", swdKHz: 10000, targetName: "",
     logToFile: false, logDirectory: "logs",
     channels: Array.from({length: 10}, (_, index) => ({
-      alias: "CH" + index, domain: "digital", type: "uint32_t", visible: false,
+      alias: "CH" + index, domain: "digital", type: "uint32_t", visible: true,
     })),
   };
 }

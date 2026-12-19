@@ -182,8 +182,11 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
       await dialog.getByRole("button", {name:"Done"}).click();
       await dialog.waitFor({state:"hidden"});
       if (mode === "Bar") {
-        await page.locator(".value-bar b").first().filter({hasText:/[0-9]/}).waitFor();
-        assert.ok(await page.locator(".bar-track i").first().evaluate(el=>el.style.height.endsWith("%")));
+        const bar = page.locator(".bar-chart svg");
+        await bar.waitFor();
+        assert.equal(await bar.getAttribute("data-y-label"), "Value");
+        await page.locator(".bar-chart .bar-value").first().filter({hasText:/^-?\d+\.\d{5}$/}).waitFor();
+        assert.ok(await page.locator(".bar-chart rect").count() > 0);
       }
       if (mode === "Table") {
         const table = page.locator(".value-scroll table");

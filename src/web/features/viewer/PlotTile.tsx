@@ -34,7 +34,7 @@ export function PlotTile({plot,index,children,free,selected,maximized,select,edi
     };
   }
   const image=()=>{ if(ref.current) void exportImage(ref.current,plot.name).catch(()=>setError("Export failed")); };
-  return <div className="plot-canvas" ref={ref} data-selected={selected}
+  return <div className="plot-canvas" ref={ref} data-selected={selected} data-mode={plot.options?.mode ?? "Curve"}
     style={{backgroundColor:plot.options?.background||"#ffffff",...(free?{
       position:"absolute",left:box.x,top:box.y,width:box.w,height:box.h,zIndex:selected?2:1
     }:{})}}

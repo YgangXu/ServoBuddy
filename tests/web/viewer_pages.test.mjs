@@ -165,7 +165,8 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     assert.equal(await page.getByLabel("statistics").inputValue(), "");
     assert.equal(await page.getByLabel("statistics").isEnabled(), true);
     assert.equal(await page.getByLabel("分析工具库").count(), 0);
-    await page.getByLabel("trace CH0").check();
+    assert.equal(await page.getByLabel("trace CH0").isChecked(), true);
+    assert.equal(await page.locator(".trace-plot").count(), 10);
     await page.getByLabel("alias").fill("motor");
     await page.getByLabel("domain").selectOption("analog");
     await page.getByLabel("type").selectOption("uint16_t");
