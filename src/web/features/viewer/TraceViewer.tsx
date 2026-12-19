@@ -126,10 +126,12 @@ function TracePlot({times, points, view, color, first, running, viewport, marker
     if (first) {
       context.fillStyle = "#52667a";
       context.font = "11px sans-serif";
-      context.textAlign = "left";
-      context.fillText(t0.toFixed(5), 10, 12);
-      context.textAlign = "right";
-      context.fillText(t1.toFixed(5), node.width - 10, 12);
+      for (let i = 0; i <= 4; i++) {
+        const time = t0 + (t1 - t0) * i / 4;
+        const x = xOf(time, t0, t1, node.width);
+        context.textAlign = i === 0 ? "left" : i === 4 ? "right" : "center";
+        context.fillText(time.toFixed(5), x, 12);
+      }
       context.textAlign = "left";
     }
     if (running && !digital) {
