@@ -522,8 +522,14 @@ export class Waveform {
     const stride = Math.max(1, Math.ceil((decimation.source_samples || 128) / (decimation.display_points || 128)));
     const projected = projectFrame(this.series, first, last, w * scale, stride);
     let {min: ymin, max: ymax} = projected;
-    const pad = Math.max((ymax - ymin) * .1, Math.abs(ymax) * 1e-6, 1e-12);
-    ymin -= pad; ymax += pad;
+    const emptySeconds = !this.frame && this.axisUnit === "s";
+    if (emptySeconds) {
+      ymin = -0.1;
+      ymax = 0.1;
+    } else {
+      const pad = Math.max((ymax - ymin) * .1, Math.abs(ymax) * 1e-6, 1e-12);
+      ymin -= pad; ymax += pad;
+    }
     const style = c.parentElement?.dataset;
     if (style?.yMin && style?.yMax && Number(style.yMax)>Number(style.yMin)) {
       ymin=Number(style.yMin); ymax=Number(style.yMax);
@@ -546,11 +552,12 @@ export class Waveform {
     for (let i = 0; i <= 8; i++) {
       const px = left + i * w / 8;
       g.beginPath(); g.moveTo(px, top); g.lineTo(px, top + h); g.stroke();
-      if (this.frame && i % 2 === 0) {
+      if ((this.frame || emptySeconds) && i % 2 === 0) {
         const index = first + i * (last - first) / 8;
         const ms = this.timeNs(index) / 1e6;
         g.textAlign = i === 8 ? "right" : "center";
-        const label = this.axisLabel ? this.axisLabel(index)
+        const label = emptySeconds ? (-1 + 11 * i / 8).toFixed(3)
+          : this.axisLabel ? this.axisLabel(index)
           : this.axisUnit === "s" ? (this.timeNs(index) / 1e9).toFixed(3)
           : Number(ms.toPrecision(6)) + " ms";
         g.fillText(label, px, top + h + 20);
