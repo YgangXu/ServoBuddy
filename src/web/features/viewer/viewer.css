@@ -429,3 +429,8 @@
 .plot-divider[aria-orientation="vertical"] {cursor:col-resize}
 .plot-divider[aria-orientation="horizontal"] {cursor:row-resize}
 .plot-divider:is(:hover,:active,:focus-visible) {background:#6b9ed4}
+
+.bar-scale {display:flex; justify-content:space-between; margin:0 20% 0 25%; font-variant-numeric:tabular-nums}
+.value-bar b[data-over="true"] {color:#ba4217}
+.value-scroll thead th {position:sticky; top:0; background:#edf3fb; color:#24466a}
+.value-xy > svg:active {cursor:grabbing !important}

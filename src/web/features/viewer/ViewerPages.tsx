@@ -212,7 +212,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           </PlotNavigator>
         </aside>
         <ViewerSplitter />
-        <PlotCanvas layout={project.layout} linked={project.linked} patch={patch}
+        <PlotCanvas formats={project.variables} layout={project.layout} linked={project.linked} patch={patch}
           controls={<CaptureBar trigger={project.trigger} updateTrigger={trigger=>patch({trigger})}
           refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})} monitor={monitor} capture={capture} />} trigger={view?.hit}
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}

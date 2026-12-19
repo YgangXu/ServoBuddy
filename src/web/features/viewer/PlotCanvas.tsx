@@ -14,6 +14,7 @@ import {seriesForPlot, canvasPlots, reorderPlots, resizePlots, type PlotTree} fr
 import type {Measurement} from "./useMeasurement";
 
 interface Props {
+  formats: Project["variables"];
   controls: ReactNode;
   layout:string; linked:boolean; patch:(p:Partial<Project>)=>void;
   trigger?: number | null;
@@ -31,7 +32,7 @@ interface Props {
   measurement: Pick<Measurement, "selectRange" | "setStatEdges">;
 }
 
-export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
+export function PlotCanvas({formats,layout,linked,patch,controls, trigger, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
   const {selectRange, setStatEdges} = measurement;
   const hostRef = useRef<WaveformHostHandle>(null);
   const all = canvasPlots(tree);
@@ -143,7 +144,7 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
             duplicate={()=>patch({tree:duplicatePlot(tree,plot.name)})}
             move={box=>patch({tree:updatePlot(tree,plot.name,{box})})}>
             {plot.options && plot.options.mode !== "Curve" ? (
-              <ValuePlot name={plot.name} options={plot.options} columns={columns}
+              <ValuePlot formats={formats} name={plot.name} options={plot.options} columns={columns}
                 series={seriesForPlot(plot, monitor.series, monitor.visibleIds)} />
             ) : plot ? (
               <CurveLegend series={plotSeries(plot)} options={plot.options ?? defaults}

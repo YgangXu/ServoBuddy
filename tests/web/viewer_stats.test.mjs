@@ -5,7 +5,7 @@
  */
 import {digital} from "../../src/web/features/analysis/digitalInterval.ts";
 import {decodeColumns} from "../../src/web/features/monitor/decodeColumns.ts";
-import {pairs} from "../../src/web/features/viewer/plotData.ts";
+import {pairs, switchMode, xyPath} from "../../src/web/features/viewer/plotData.ts";
 import {newProject,readProject} from "../../src/web/features/viewer/project.ts";
 import {readObjects} from "../../src/web/features/firmware/elf.ts";
 import assert from "node:assert/strict";
@@ -130,12 +130,24 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
       await page.getByRole("button", {name:"图形属性"}).click();
       const dialog = page.getByRole("dialog", {name:"Plot Edit"});
       await dialog.getByLabel("图形类型").selectOption(mode);
-      if (mode === "XY") await dialog.getByLabel("X 轴").selectOption({label:"current"});
+      if (mode === "Bar") await dialog.getByLabel("自动量程").uncheck();
+      if (mode === "XY") {
+        await dialog.getByLabel("X 轴").selectOption({label:"current"});
+        await dialog.getByLabel("连接轨迹").check();
+      }
       await dialog.getByRole("button", {name:"Done"}).click();
       await dialog.waitFor({state:"hidden"});
       if (mode === "Bar") await page.locator(".value-bar b").first().filter({hasText:/[0-9]/}).waitFor();
       if (mode === "Table") await page.locator(".value-scroll tbody td").nth(1).filter({hasText:/[0-9]/}).waitFor();
-      if (mode === "XY") await page.locator(".value-xy [data-pairs]").first().waitFor({state:"attached"});
+      if (mode === "XY") {
+        await page.locator(".value-xy [data-pairs]").first().waitFor({state:"attached"});
+        const xy = page.locator(".value-xy > svg");
+        await xy.hover();
+        await page.mouse.wheel(0,-120);
+        await page.getByRole("button",{name:"复位 ×1.25",exact:true}).waitFor();
+        await xy.dblclick();
+        await page.getByRole("button",{name:"复位 ×1",exact:true}).waitFor();
+      }
       if (mode === "Curve") await canvas.waitFor();
     }
     await page.getByRole("button", {name:"Add plot"}).click();
@@ -243,4 +255,30 @@ test("ELF32 object reader ignores undefined symbols and rejects truncated tables
   bytes.set(new TextEncoder().encode("speed"),205);
   assert.deepEqual(readObjects(bytes.buffer),[{name:"speed",address:"0x1000",size:4}]);
   assert.throws(()=>readObjects(bytes.buffer.slice(0,193)));
+});
+
+test("switching plot types stores XY axes separately from time bounds", () => {
+  const curve = {mode:"Curve", grid:true, xId:"", xRange:[0,5], width:1.5};
+  const xy = switchMode(curve,"XY");
+  assert.equal(xy.xRange, undefined);
+  const bar = switchMode({...xy,xRange:[-4,4],trajectory:true,grid:false},"Bar");
+  const table = switchMode({...bar,barExtent:10},"Table");
+  const restored = switchMode(table,"Curve");
+  assert.deepEqual(restored.xRange,[0,5]);
+  assert.equal(restored.width,1.5);
+  const project = newProject();
+  project.tree.groups[0].plots[0].options=restored;
+  const saved = readProject(JSON.stringify(project)).tree.groups[0].plots[0].options;
+  const again = switchMode(saved,"XY");
+  assert.deepEqual(again.xRange,[-4,4]);
+  assert.equal(again.grid,false);
+  assert.equal(again.trajectory,true);
+  assert.equal(again.barExtent,10);
+  restored.barExtent = 0;
+  assert.throws(()=>readProject(JSON.stringify(project)));
+});
+
+test("XY lines never bridge a missing sample in either channel", () => {
+  const path = xyPath([1,2,NaN,4,5,6],[2,3,4,5,NaN,7],n=>n,n=>n,true);
+  assert.equal(path,"M1 2h0.01L2 3M4 5h0.01M6 7h0.01");
 });

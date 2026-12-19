@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from "react";
-import type {Mode, Options} from "./plotData";
+import {switchMode, type Mode, type Options} from "./plotData";
 import type {MonitorVariable} from "@/features/monitor/api";
 
 export interface EditTarget {kind: "plot" | "group"; from: string; options: Options}
@@ -28,7 +28,10 @@ export function PlotEditor({editor, statOptions, save, close}: Props) {
         method="dialog"
         onSubmit={event => {
           event.preventDefault();
-          if ([options.xRange,options.yRange].some(r=>r && (!(r[0]<r[1]) || !Number.isFinite(r[1]-r[0])))) {
+          if (options.barExtent != null && (!Number.isFinite(options.barExtent) || options.barExtent <= 0)) {
+            setNameError("柱状图量程必须大于零"); return;
+          }
+          if ([options.xRange,options.yRange,options.alternateAxes?.xRange,options.alternateAxes?.yRange].some(r=>r && (!(r[0]<r[1]) || !Number.isFinite(r[1]-r[0])))) {
             setNameError("坐标轴上限必须大于下限"); return;
           }
           const error = save(draft.trim() || editor.from, options);
@@ -49,9 +52,19 @@ export function PlotEditor({editor, statOptions, save, close}: Props) {
           />
         </label>
         {editor?.kind === "plot" && <div className="plot-fields">
-          <label>图形类型<select value={options.mode} onChange={e => setOptions({...options, mode:e.target.value as Mode})}>
+          <label>图形类型<select value={options.mode} onChange={e => setOptions(switchMode(options, e.target.value as Mode))}>
             {["Curve", "Bar", "Table", "XY"].map(type => <option key={type}>{type}</option>)}
           </select></label>
+          {options.mode === "Bar" && <>
+            <label><input type="checkbox" checked={options.barExtent == null}
+              onChange={e=>setOptions({...options,barExtent:e.target.checked ? undefined : 1})}/>自动量程</label>
+            {options.barExtent != null && <label>对称量程 ±
+              <input type="number" min="1e-12" step="any" required value={options.barExtent}
+                onChange={e=>setOptions({...options,barExtent:Number(e.target.value)})}/>
+            </label>}
+          </>}
+          {options.mode === "XY" && <label><input type="checkbox" checked={!!options.trajectory}
+            onChange={e=>setOptions({...options,trajectory:e.target.checked})}/>连接轨迹</label>}
           {options.mode === "XY" && <label>X 轴<select value={options.xId} onChange={e => setOptions({...options, xId:e.target.value})}>
             <option value="">首个通道</option>
             {statOptions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -61,7 +74,7 @@ export function PlotEditor({editor, statOptions, save, close}: Props) {
           </label>}
           <label>背景<input type="color" value={options.background||"#ffffff"} onChange={e=>setOptions({...options,background:e.target.value})}/></label>
           {["Curve","XY"].includes(options.mode) && <>
-            <label>线宽<input type="number" min="0.5" max="8" step="0.1" required value={options.width??1.2}
+            <label>线宽<input type="number" min="0.5" max="8" step="0.1" required value={options.width??(options.mode==="XY"?2.6:1.2)}
               onChange={e=>setOptions({...options,width:Number(e.target.value)})}/></label>
             {options.mode==="Curve" && <label><input type="checkbox" checked={!!options.dash}
               onChange={e=>setOptions({...options,dash:e.target.checked})}/>虚线</label>}

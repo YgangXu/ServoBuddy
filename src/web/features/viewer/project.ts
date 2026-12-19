@@ -61,6 +61,14 @@ export function readProject(text:string): Project {
       const b = plot.box;
       if (b!==undefined) requireValid(b && [b.x,b.y,b.w,b.h].every(n=>Number.isFinite(n)&&n>=0&&n<=100000) && b.w>=220 && b.h>=150);
       const o = plot.options;
+      if (o !== undefined) {
+        requireValid(o && flag(o.trajectory) && (o.barExtent===undefined ||
+          (Number.isFinite(o.barExtent) && o.barExtent>0)));
+        const axes = o.alternateAxes;
+        if (axes !== undefined) requireValid(axes && typeof axes.grid==="boolean" &&
+          range(axes.xRange) && range(axes.yRange) &&
+          (axes.width===undefined || (Number.isFinite(axes.width) && axes.width>=.5 && axes.width<=8)));
+      }
       if (o?.curves !== undefined) {
         const curves = o.curves;
         requireValid(Array.isArray(curves) && curves.length <= 5000 &&
