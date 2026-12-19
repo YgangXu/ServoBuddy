@@ -113,7 +113,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
   async function updateAddresses() {
     if (!chosen.current) {
       pending.current = "update";
-      setStatus("请选择工程里的 *.elf");
+      setStatus("Select the project *.elf");
       void chooseFile();
       return;
     }
@@ -162,7 +162,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     <button disabled={busy || !elfReady} onClick={() => {
       if (!chosen.current) {
         pending.current = "import";
-        setStatus("请选择工程里的 *.elf");
+        setStatus("Select the project *.elf");
         void chooseFile();
         return;
       }
@@ -187,7 +187,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
         if (project.symbols.length + additions.length > 2000) throw new Error("工程最多保存 2000 个符号");
         commit({symbols: project.symbols.concat(additions), elfName: chosen.current?.name ?? project.elfName, elfPath: chosen.current?.name ?? project.elfPath});
         if (skipped.length) setStatus("The following variables were already imported: " + skipped.join(", "));
-        else setStatus("已导入 " + additions.length + " 个离线符号");
+        else setStatus("");
       }}/>}
   </>;
 });

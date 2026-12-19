@@ -65,8 +65,8 @@ function heldSample(visible: {value: number | null; time: number}[], time: numbe
   return visible[0];
 }
 
-function TracePlot({times, points, view, color, running, viewport, markers, range, trigger, errorTimes, delayedTimes, onMarker, onRange, onSelect, onTrigger}: {
-  times: number[]; points: Array<number | null>; view: ChannelView; color: string; running: boolean; viewport: number;
+function TracePlot({times, points, view, color, first, running, viewport, markers, range, trigger, errorTimes, delayedTimes, onMarker, onRange, onSelect, onTrigger}: {
+  times: number[]; points: Array<number | null>; view: ChannelView; color: string; first?: boolean; running: boolean; viewport: number;
   markers?: {x0: number; x1: number}; range?: {x0: number; x1: number};
   trigger?: number; errorTimes?: number[]; delayedTimes?: number[];
   onMarker?: (which: "x0" | "x1", time: number) => void;
@@ -123,6 +123,15 @@ function TracePlot({times, points, view, color, running, viewport, markers, rang
       context.fill();
     }
     context.stroke();
+    if (first) {
+      context.fillStyle = "#52667a";
+      context.font = "11px sans-serif";
+      context.textAlign = "left";
+      context.fillText(t0.toFixed(5), 10, 12);
+      context.textAlign = "right";
+      context.fillText(t1.toFixed(5), node.width - 10, 12);
+      context.textAlign = "left";
+    }
     if (running && !digital) {
       context.fillStyle = "#52667a";
       context.font = "11px sans-serif";
@@ -184,7 +193,7 @@ function TracePlot({times, points, view, color, running, viewport, markers, rang
         context.stroke();
       }
     }
-  }, [times, points, view, color, running, viewport, markers, range, trigger, errorTimes, delayedTimes]);
+  }, [times, points, view, color, first, running, viewport, markers, range, trigger, errorTimes, delayedTimes]);
   function timeAt(clientX: number) {
     const node = canvas.current;
     if (!node) return spanRef.current.t0;
@@ -205,9 +214,9 @@ function TracePlot({times, points, view, color, running, viewport, markers, rang
     const ratio = Math.max(0, Math.min(1, (node.height - 8 - y) / Math.max(1, node.height - 16)));
     return spanRef.current.low + ratio * (spanRef.current.high - spanRef.current.low);
   }
-  return <figure className="trace-plot" onPointerDown={() => onSelect?.()}>
+  return <figure className={first ? "trace-plot is-first" : "trace-plot"} onPointerDown={() => onSelect?.()}>
     <figcaption>{view.alias}</figcaption>
-    <canvas ref={canvas} width={900} height={140} aria-label={view.alias + " waveform"}
+    <canvas ref={canvas} width={900} height={first ? 168 : 140} aria-label={view.alias + " waveform"}
       onPointerDown={event => {
         onSelect?.();
         const time = timeAt(event.clientX);
@@ -488,7 +497,7 @@ function TraceWorkspace({initial, warning, replace}: {initial: Project; warning:
 
   return (
     <section ref={viewer} className="mcu-page" aria-label="Trace Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
-      <ViewerMenu sampling="— Hz" acquisition={acquisition} locked={locked}
+      <ViewerMenu sampling="" acquisition={acquisition} locked={locked}
         files={<ProjectFiles project={project} warning={warning}
           rename={name => setProject(current => ({...current, name}))}
           replace={replace} />} />
@@ -632,9 +641,9 @@ function TraceWorkspace({initial, warning, replace}: {initial: Project; warning:
         </aside>
         <section className="mcu-plots" aria-label="Trace Plots">
           <h2>Trace Plots</h2>
-          {plots.map(({item, index}) => (
+          {plots.map(({item, index}, order) => (
             <TracePlot key={TRACE_CHANNELS[index]} times={status?.times ?? []}
-              points={status?.channels[index]?.points ?? []} view={item} color={channelColors[index] ?? traceChannelColor(index, false)} running={running} viewport={viewport}
+              points={status?.channels[index]?.points ?? []} view={item} color={channelColors[index] ?? traceChannelColor(index, false)} first={order === 0} running={running} viewport={viewport}
               markers={item.markers ? markerTimes[index] : undefined}
               range={index === selectedIndex && selectRange ? statRange ?? undefined : undefined}
               trigger={trigger === TRACE_CHANNELS[index] ? level : undefined}
@@ -646,8 +655,6 @@ function TraceWorkspace({initial, warning, replace}: {initial: Project; warning:
               })) : undefined}
               onRange={index === selectedIndex ? (which, time) => setStatRange(current => ({...(current ?? rangeSpan()), [which]: time})) : undefined} />
           ))}
-          {!plots.length && <p className="mcu-empty">没有启用的通道时不画曲线。</p>}
-          {!!plots.length && !(status?.times.length) && <p className="mcu-empty">没有 SWO 样本时不画曲线。</p>}
         </section>
       </div>
     </section>

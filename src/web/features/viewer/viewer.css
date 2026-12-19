@@ -900,6 +900,7 @@ ul.mcu-groups {padding: 4px}
   background: #fff;
   border-top: 1px solid #d5dee8;
 }
+.trace-plot.is-first canvas {height: 168px}
 .var-layout .plot-tools > .plot-gesture-hint {color: var(--sb-muted); margin-left: auto}
 .mcu-page .mcu-menu {font-size: calc(0.82rem * var(--mcu-font, 1))}
 .mcu-page .mcu-side h2,

@@ -72,7 +72,7 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
           <button type="button" disabled={locked} onClick={openAbout}>About</button>
         </div>
       </details>
-      <span className="mcu-sampling">sampling: {sampling}</span>
+      {sampling ? <span className="mcu-sampling">sampling: {sampling}</span> : null}
 
       <dialog className="mcu-dialog" ref={acquisitionRef} aria-label="Acquisition Settings" data-simulator={!!acquisition}>
         <form method="dialog">
