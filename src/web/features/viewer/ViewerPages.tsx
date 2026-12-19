@@ -77,6 +77,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   const statOptions = [...plotVariables].sort((left, right) => (
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0
   ));
+  const sampledSources = new Set(probeSampleVars(rows, tree, monitor.visibleIds).map(item => item.id));
   const mode = selected?.options?.mode ?? "Curve";
   const styles = new Map(selected?.options?.curves?.map(style => [style.id,style] as const));
   function editCurve(id: string, patch: Pick<CurveStyle,"hidden"|"color">) {
@@ -264,7 +265,9 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
               </div>
               <StatisticsPanel frame={frame} streaming={live} measurement={measurement}
                 mode={mode} statOptions={statOptions} values={columns.data.get(measurement.statSeries)}
-                statError={measurement.statSeries ? columns.error : ""} />
+                statError={measurement.statSeries ? columns.error : ""}
+                color={rows.find(item => item.id === measurement.statSeries)?.color}
+                onColor={measurement.statSeries ? color => editVariables([measurement.statSeries], {color}) : undefined} />
               <ul
                 className="mcu-series"
                 aria-label="plot series"
@@ -272,15 +275,18 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                 onDrop={event => dropSeries(tree.selectedPlot, event)}
               >
                 {selected && !statOptions.length ? <li className="mcu-drop-hint">拖入变量添加曲线</li> : null}
-                {statOptions.map(item => (
+                {statOptions.map(item => {
+                  const sampledNow = sampledSources.has(item.sourceId) || sampledSources.has(item.id);
+                  return (
                   <li key={item.id}>
+                    <fieldset disabled={streaming && !sampledNow}>
                     {(mode !== "XY" || item.id !== (selected?.options?.xId || plotVariables[0]?.id)) && <>
                       <input type="checkbox" aria-label={(mode === "Curve" ? "曲线可见 " : "序列可见 ") + item.name}
                         checked={!styles.get(item.id)?.hidden}
                         onChange={e=>editCurve(item.id,{hidden:!e.target.checked})}/>
                       <input type="color" aria-label={"序列颜色 " + item.name}
-                        value={styles.get(item.id)?.color ?? item.color}
-                        onChange={e=>editCurve(item.id,{color:e.target.value})}/>
+                        value={item.color}
+                        onChange={e=>editVariables([item.id], {color: e.target.value})}/>
                     </>}
                     <button
                       type="button"
@@ -304,8 +310,10 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                         Delete var
                       </button>
                     ) : null}
+                    </fieldset>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
               <PlotExport name={tree.selectedPlot} frame={frame} channels={statOptions.filter(item => !item.offline)} streaming={live}
                 captured={view ? columns.data : undefined} views={sampled} />
@@ -318,7 +326,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
           stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement}
-          maxViewPoints={project.acquisition.maxViewPoints} rateHz={(monitor.status?.sampling_hz || monitor.status?.rate_hz) ?? project.acquisition.sampleHz} />
+          maxViewPoints={project.acquisition.maxViewPoints} rateHz={(monitor.status?.sampling_hz || monitor.status?.rate_hz) ?? project.acquisition.sampleHz}
+          recolor={(id, color) => editVariables([id], {color})} />
       </div>
       </ChannelHighlightProvider>
       {editor && <PlotEditor editor={editor} channels={variables} save={save} close={() => setEditor(null)} />}

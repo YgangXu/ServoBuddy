@@ -26,14 +26,14 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
     const values = columns.data.get(s.channelId || "") || [];
     const address = catalog.get(s.channelId ?? "")?.address;
     return [{...s, address: address || "NOT FOUND!",
-      color:style?.color ?? s.color, values, value:values[values.length-1],
+      color:s.color, values, value:values[values.length-1],
       bounds:options.mode === "Table" ? limits(values) : []}];
   });
   if (columns.error) return <p role="alert">{columns.error}</p>;
   if (!rows.length) return <p className="mcu-empty">{series.length ? "请在 Plots 中显示序列" : "拖入变量"}</p>;
   if (options.mode === "Table") return <div className="value-scroll"><table aria-label={name}>
     <thead><tr>{["Name", "Address", "Read value", "Write value", "最小值", "最大值"].map(t => <th key={t}>{t}</th>)}</tr></thead>
-    <tbody>{rows.map(r => <tr key={r.channelId}><td style={{color:r.color}}>{r.name}</td>
+    <tbody>{rows.map(r => <tr key={r.channelId}><td><i className="mcu-swatch" style={{background:r.color}} aria-hidden="true"/>{r.name}</td>
       <td>{r.address}</td><td onContextMenu={event => {
         const row = catalog.get(r.channelId ?? "");
         const kind = formats[r.channelId ?? ""]?.baseType || row?.type;

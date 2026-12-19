@@ -8,11 +8,12 @@ interface Props {
   options: Options;
   change: (options: Options) => void;
   markerValue?: (id: string) => number | undefined;
+  recolor?: (id: string, color: string) => void;
   children: (visible: WaveformSeries[]) => ReactNode;
 }
 
 /** Plot-local presentation only. Keep point buffers and channel assignments intact. */
-export function CurveLegend({series, options, change, markerValue, children}: Props) {
+export function CurveLegend({series, options, change, markerValue, recolor, children}: Props) {
   const {id:focus, show:setFocus} = useContext(ChannelHighlight);
   const [editing, setEditing] = useState<string>();
   const styles = new Map<string, CurveStyle>(options.curves?.map(item => [item.id, item] as const));
@@ -25,7 +26,7 @@ export function CurveLegend({series, options, change, markerValue, children}: Pr
     const style = styles.get(item.channelId ?? "");
     if (style?.hidden) return [];
     const emphasized = !!focus && focus === item.channelId;
-    return [{...item, color: style?.color ?? item.color,
+    return [{...item, color: item.color,
       strokeWidth: (style?.width ?? options.width ?? 1.2) + (emphasized ? 1.5 : 0),
       dashed: style?.dash ?? options.dash ?? false}];
   });
@@ -43,7 +44,7 @@ export function CurveLegend({series, options, change, markerValue, children}: Pr
             title="单击切换显示，右键编辑样式"
             onContextMenu={e => {e.preventDefault(); e.stopPropagation(); setEditing(id);}}
             onClick={() => update(id, {hidden: !style?.hidden})}>
-            <i style={{borderColor: style?.color ?? item.color,
+            <i style={{borderColor: item.color,
               borderTopStyle: (style?.dash ?? options.dash) ? "dashed" : "solid",
               borderTopWidth: style?.width ?? options.width ?? 1.2}}/>{name}
           </button>
@@ -55,8 +56,8 @@ export function CurveLegend({series, options, change, markerValue, children}: Pr
     {editing && active && <div className="curve-style" role="group" aria-label="曲线样式设置"
       onKeyDown={e => {if (e.key === "Escape") setEditing(undefined);}}>
       <strong>{active.name || editing}</strong>
-      <input type="color" aria-label="曲线颜色" value={current?.color ?? active.color}
-        onChange={e => update(editing, {color:e.target.value})}/>
+      <input type="color" aria-label="曲线颜色" value={active.color}
+        onChange={e => recolor ? recolor(editing, e.target.value) : update(editing, {color:e.target.value})}/>
       <label>线宽 <input type="range" min=".5" max="8" step=".1" value={current?.width ?? options.width ?? 1.2}
         onChange={e => update(editing, {width:e.target.valueAsNumber})}/></label>
       <select aria-label="曲线线型" value={(current?.dash ?? options.dash) ? "dash" : "solid"}

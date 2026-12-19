@@ -12,6 +12,7 @@ import {applySymbols,planSymbols,symbolId} from "../../src/web/features/viewer/s
 import {clampBits,transformSample,transformColumns} from "../../src/web/features/viewer/postprocess.ts";
 import {probeSampleVars} from "../../src/web/features/viewer/sampleList.ts";
 import {formatValue} from "../../src/web/features/viewer/formatValue.ts";
+import {traceChannelColor} from "../../src/web/features/viewer/traceColors.ts";
 import {readObjects} from "../../src/web/features/firmware/elf.ts";
 import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
@@ -248,6 +249,13 @@ test("XY retains row alignment when one channel has bad quality", () => {
   const columns = decodeColumns(bytes,["a","b"],3);
   assert.deepEqual(pairs(columns.get("a"),columns.get("b")),[[1,10],[3,30]]);
   assert.throws(() => decodeColumns(bytes,["a"],3));
+});
+
+test("Trace channel colors follow MCUViewer init and cfg load", () => {
+  assert.equal(traceChannelColor(0, false), "#00ffff");
+  assert.equal(traceChannelColor(9, false), "#e61aff");
+  assert.equal(traceChannelColor(0, true), "#ff00ff");
+  assert.equal(traceChannelColor(9, true), "#1ae6ff");
 });
 
 test("curve overrides survive project reload and reject invalid styles", () => {

@@ -20,9 +20,11 @@ interface Props {
   statError: string;
   mode: Mode;
   measurement: Measurement;
+  color?: string;
+  onColor?: (color: string) => void;
 }
 
-export function StatisticsPanel({frame, streaming, statOptions, values, statError, mode, measurement}: Props) {
+export function StatisticsPanel({frame, streaming, statOptions, values, statError, mode, measurement, color, onColor}: Props) {
   const {statSeries, setStatSeries, selectRange, setSelectRange, statEdges, setStatEdges} = measurement;
   const [threshold, setThreshold] = useState("0");
   const [isDigital, setDigital] = useState(false);
@@ -79,7 +81,11 @@ export function StatisticsPanel({frame, streaming, statOptions, values, statErro
             }}
           />
         </label>
-        <p>{statName}</p>
+        <p>
+          {color && onColor ? <input type="color" aria-label={"统计颜色 " + statName} value={color}
+            onChange={event => onColor(event.target.value)} /> : null}
+          {statName}
+        </p>
         <label>信号类型<select aria-label="信号类型" value={isDigital ? "D" : "A"}
           onChange={e => setDigital(e.target.value === "D")}>
           <option value="A">模拟量</option><option value="D">数字量</option>

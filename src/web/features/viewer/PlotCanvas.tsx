@@ -32,11 +32,12 @@ interface Props {
   rateHz?: number;
   measuring: boolean;
   measurement: Pick<Measurement, "selectRange" | "setStatEdges">;
+  recolor?: (id: string, color: string) => void;
 }
 
 export interface PlotCanvasHandle { fit: () => void }
 
-export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanvas({moving,formats,layout,linked,patch, catalog, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, maxViewPoints, rateHz, measuring, measurement}, ref) {
+export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanvas({moving,formats,layout,linked,patch, catalog, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, maxViewPoints, rateHz, measuring, measurement, recolor}, ref) {
   const {selectRange, setStatEdges} = measurement;
   const hostRef = useRef<WaveformHostHandle>(null);
   const all = canvasPlots(tree);
@@ -142,6 +143,7 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
             ) : plot ? (
               <CurveLegend series={plotSeries(plot)} options={plot.options ?? defaults}
                 change={options => patch({tree:updatePlot(tree, plot.name, {options})})}
+                recolor={recolor}
                 markerValue={plot.name === tree.selectedPlot && marks.x0 && cursors.x0 != null ? id => {
                   const column = columns.data.get(id);
                   const value = column?.[cursors.x0! - firstSample];

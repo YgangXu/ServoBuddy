@@ -7,10 +7,10 @@ import {useViewerKeys} from "./useViewerKeys";
 import {ViewerMenu} from "./ViewerMenu";
 import {HelpMark} from "./HelpMark";
 import {traceAnalogStats, traceDigitalStats} from "./traceStats";
+import {traceChannelColor} from "./traceColors";
 
 const TRACE_CHANNELS = ["CH0", "CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8", "CH9"];
 const TRACE_TYPES = ["uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "float"];
-
 interface TraceStatus {
   state: string;
   error: string;
@@ -46,6 +46,13 @@ function interpret(raw: number | null, view: ChannelView) {
   return value;
 }
 
+function rgba(hex: string, alpha: number) {
+  const red = Number.parseInt(hex.slice(1, 3), 16);
+  const green = Number.parseInt(hex.slice(3, 5), 16);
+  const blue = Number.parseInt(hex.slice(5, 7), 16);
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
+
 function xOf(time: number, t0: number, t1: number, width: number) {
   return ((time - t0) / Math.max(1e-9, t1 - t0)) * (width - 16) + 8;
 }
@@ -58,8 +65,8 @@ function heldSample(visible: {value: number | null; time: number}[], time: numbe
   return visible[0];
 }
 
-function TracePlot({times, points, view, running, viewport, markers, range, trigger, errorTimes, delayedTimes, onMarker, onRange, onSelect, onTrigger}: {
-  times: number[]; points: Array<number | null>; view: ChannelView; running: boolean; viewport: number;
+function TracePlot({times, points, view, color, running, viewport, markers, range, trigger, errorTimes, delayedTimes, onMarker, onRange, onSelect, onTrigger}: {
+  times: number[]; points: Array<number | null>; view: ChannelView; color: string; running: boolean; viewport: number;
   markers?: {x0: number; x1: number}; range?: {x0: number; x1: number};
   trigger?: number; errorTimes?: number[]; delayedTimes?: number[];
   onMarker?: (which: "x0" | "x1", time: number) => void;
@@ -96,7 +103,7 @@ function TracePlot({times, points, view, running, viewport, markers, range, trig
       context.fillRect(left, 0, Math.max(1, right - left), node.height);
     }
     context.beginPath();
-    context.strokeStyle = "#1d4f91";
+    context.strokeStyle = color;
     windowed.forEach((item, index) => {
       const x = xOf(item.time, t0, t1, node.width);
       const y = yOf(Number(item.value));
@@ -112,7 +119,7 @@ function TracePlot({times, points, view, running, viewport, markers, range, trig
       context.lineTo(xOf(last.time, t0, t1, node.width), baseline);
       context.lineTo(xOf(windowed[0].time, t0, t1, node.width), baseline);
       context.closePath();
-      context.fillStyle = "rgba(29, 79, 145, 0.25)";
+      context.fillStyle = rgba(color, 0.25);
       context.fill();
     }
     context.stroke();
@@ -171,13 +178,13 @@ function TracePlot({times, points, view, running, viewport, markers, range, trig
       if (held?.value != null) {
         context.beginPath();
         context.fillStyle = "#fff";
-        context.strokeStyle = "#1d4f91";
+        context.strokeStyle = color;
         context.arc(xOf(markers.x0, t0, t1, node.width), yOf(Number(held.value)), 3.5, 0, Math.PI * 2);
         context.fill();
         context.stroke();
       }
     }
-  }, [times, points, view, running, viewport, markers, range, trigger, errorTimes, delayedTimes]);
+  }, [times, points, view, color, running, viewport, markers, range, trigger, errorTimes, delayedTimes]);
   function timeAt(clientX: number) {
     const node = canvas.current;
     if (!node) return spanRef.current.t0;
@@ -284,6 +291,7 @@ function TraceWorkspace({initial, warning, replace}: {initial: Project; warning:
   const [selectRange, setSelectRange] = useState(false);
   const [markerTimes, setMarkerTimes] = useState<Record<number, {x0: number; x1: number}>>({});
   const [statRange, setStatRange] = useState<{x0: number; x1: number} | null>(null);
+  const [channelColors, setChannelColors] = useState(() => TRACE_CHANNELS.map((_, index) => traceChannelColor(index, initial.fileKind === "cfg")));
   const running = status?.state === "running";
   const locked = running;
   const selectedIndex = TRACE_CHANNELS.indexOf(selected);
@@ -592,7 +600,11 @@ function TraceWorkspace({initial, warning, replace}: {initial: Project; warning:
                       else setStatRange(null);
                     }} />
                 </label>
-                <p>{view.alias}</p>
+                <p>
+                  <input type="color" aria-label={"统计颜色 " + view.alias} value={channelColors[selectedIndex] ?? "#00ffff"}
+                    onChange={event => setChannelColors(current => current.map((item, index) => index === selectedIndex ? event.target.value : item))} />
+                  {view.alias}
+                </p>
                 {analogStats && <>
                   <p>t0: {analogStats.t0.toFixed(5)}</p>
                   <p>t1: {analogStats.t1.toFixed(5)}</p>
@@ -622,7 +634,7 @@ function TraceWorkspace({initial, warning, replace}: {initial: Project; warning:
           <h2>Trace Plots</h2>
           {plots.map(({item, index}) => (
             <TracePlot key={TRACE_CHANNELS[index]} times={status?.times ?? []}
-              points={status?.channels[index]?.points ?? []} view={item} running={running} viewport={viewport}
+              points={status?.channels[index]?.points ?? []} view={item} color={channelColors[index] ?? traceChannelColor(index, false)} running={running} viewport={viewport}
               markers={item.markers ? markerTimes[index] : undefined}
               range={index === selectedIndex && selectRange ? statRange ?? undefined : undefined}
               trigger={trigger === TRACE_CHANNELS[index] ? level : undefined}
