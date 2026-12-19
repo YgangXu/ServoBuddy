@@ -82,6 +82,10 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.locator("dialog.variable-editor").waitFor({state:"detached"});
     const clone = page.locator(".mcu-table").getByRole("button",{name:"SpeedClone",exact:true});
     await clone.dblclick();
+    await variableDialog.waitFor({timeout:5000}).catch(async error=>{
+      console.error("Editor state after double click", await page.locator(".vars").ariaSnapshot());
+      throw error;
+    });
     await variableDialog.getByLabel("分组").fill("Bench");
     await variableDialog.getByRole("button",{name:"Done"}).click();
     await page.locator("dialog.variable-editor").waitFor({state:"detached"});
