@@ -24,6 +24,7 @@ class Batch:
     first: int
     channels: tuple[str, ...]
     rows: tuple[tuple[tuple[float, int], ...], ...]
+    times_ns: tuple[int, ...] | None = None
 
 
 class DataSource(Protocol):
@@ -231,6 +232,11 @@ class Stream:
             raise ValueError("Invalid batch production timestamp")
         if batch.channels != channels or batch.first != self.next_index or not 0 < len(batch.rows) <= 1024:
             raise ValueError("Invalid batch shape or sequence")
+        if batch.times_ns is not None and (
+            len(batch.times_ns) != len(batch.rows)
+            or any(type(stamp) is not int or stamp < 0 for stamp in batch.times_ns)
+        ):
+            raise ValueError("Invalid batch timestamps")
         rows = []
         for row in batch.rows:
             if len(row) != len(channels):

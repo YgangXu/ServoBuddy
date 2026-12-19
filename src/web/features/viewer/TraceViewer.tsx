@@ -1,6 +1,8 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import {fetchProbes, fetchTargetName} from "@/features/monitor/api";
 import {apiRequest} from "@/services/api/client";
+import {ProjectFiles, restoreDraft} from "./ProjectFiles";
+import {useViewerKeys} from "./useViewerKeys";
 import {ViewerMenu} from "./ViewerMenu";
 
 const TRACE_CHANNELS = ["CH0", "CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8", "CH9"];
@@ -89,6 +91,8 @@ function TracePlot({times, points, view, running, viewport}: {
 }
 
 export function TraceViewer() {
+  const viewer = useViewerKeys();
+  const [session, setSession] = useState(restoreDraft);
   const [selected, setSelected] = useState(TRACE_CHANNELS[0]);
   const [probe, setProbe] = useState<"STLINK" | "JLINK">("STLINK");
   const [serial, setSerial] = useState("");
@@ -273,12 +277,15 @@ export function TraceViewer() {
   const plots = views.map((item, index) => ({item, index})).filter(entry => entry.item.visible);
 
   return (
-    <section className="mcu-page" aria-label="Trace Viewer">
-      <ViewerMenu sampling="— Hz" acquisition={acquisition} locked={locked} />
+    <section ref={viewer} className="mcu-page" aria-label="Trace Viewer">
+      <ViewerMenu sampling="— Hz" acquisition={acquisition} locked={locked}
+        files={<ProjectFiles project={session.project} warning={session.warning}
+          rename={name => setSession(current => ({...current, project: {...current.project, name}}))}
+          replace={project => setSession({project, warning: ""})} />} />
       <div className="mcu-body">
         <aside className="mcu-side">
           <button type="button" className={`mcu-run ${running ? "is-running" : status?.error ? "is-error" : "is-stopped"}`}
-            disabled={!serial && !running} onClick={() => { void toggle(); }}>
+            data-viewer-action="run" disabled={!serial && !running} onClick={() => { void toggle(); }}>
             {running ? "RUNNING" : `STOPPED${status?.error ? " " + status.error : ""}`}
           </button>
           <h2>Settings</h2>

@@ -11,7 +11,7 @@ import {SampleReadout} from "./SampleReadout";
 import {CurveLegend} from "./CurveLegend";
 import {defaults, numberText} from "./plotData";
 import {plotInGroup, seriesForPlot, canvasPlots, reorderPlots, resizePlots, type PlotTree} from "./plotTree";
-import type {Measurement} from "./useMeasurement";
+import {indexSeconds, type Measurement} from "./useMeasurement";
 
 interface Props {
   moving: {current:string|null};
@@ -97,10 +97,8 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
   useEffect(() => {
     hostRef.current?.setMarker("x1", marks.x1);
   }, [marks.x1, markerTarget, selected?.visible, mode]);
-  const cursorDelta = cursors.x0 != null && cursors.x1 != null
-    && monitor.frame ? Math.abs(cursors.x1 - cursors.x0) *
-      Math.abs(monitor.frame.time_end_ns - monitor.frame.time_start_ns) /
-      Math.max(1, monitor.frame.last_sample_index - firstSample) / 1e9 : 0;
+  const cursorDelta = cursors.x0 != null && cursors.x1 != null && monitor.frame
+    ? Math.abs(indexSeconds(monitor.frame, cursors.x1) - indexSeconds(monitor.frame, cursors.x0)) : 0;
   useImperativeHandle(ref, () => ({fit: () => hostRef.current?.fit()}), []);
   return (
     <section className="mcu-plots" aria-label="Plots">

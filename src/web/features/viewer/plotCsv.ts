@@ -59,6 +59,7 @@ export function samplesToPlotCsv(
   first: number,
   timeBase: {t0_ns: number; period_ns: number},
   sourceIds?: readonly string[],
+  sampleTimes?: Array<number | null>,
 ): string {
   const width = sourceIds?.length ?? channels.length;
   const indexes=channels.map((channel,i)=>sourceIds ? sourceIds.indexOf(channel.sourceId ?? channel.id ?? "") : i);
@@ -79,7 +80,8 @@ export function samplesToPlotCsv(
       values.push(view.getFloat32(offset, true));
     }
     if (!present) continue;
-    time.push((timeBase.t0_ns + (first + row) * timeBase.period_ns) / 1e9);
+    const stamp = sampleTimes?.[row];
+    time.push(stamp != null ? stamp / 1e9 : (timeBase.t0_ns + (first + row) * timeBase.period_ns) / 1e9);
     indexes.forEach((source, column) => columns[column].values.push(values[source]));
   }
   return plotCsv(time, columns);

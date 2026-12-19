@@ -363,6 +363,11 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     else:
                         result = app.replay_metadata(dataset_id)
+                elif path == "/api/v1/monitor/times":
+                    first = int(query.get("from_sample_index", ["-1"])[0])
+                    count = int(query.get("sample_count", ["0"])[0])
+                    self.respond(200, {"times_ns": app.live_times(first, count)}, limit=8 * 1024 * 1024)
+                    return
                 elif path == "/api/v1/monitor/samples":
                     first = int(query.get("from_sample_index", ["-1"])[0])
                     count = int(query.get("sample_count", ["0"])[0])

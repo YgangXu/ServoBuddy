@@ -13,6 +13,8 @@ export interface DisplayFrame {
   last_sample_index: number;
   time_start_ns: number;
   time_end_ns: number;
+  sample_clock?: "probe";
+  sample_times_ns?: Array<number | null>;
   decimation: {
     method: string;
     source_samples: number;

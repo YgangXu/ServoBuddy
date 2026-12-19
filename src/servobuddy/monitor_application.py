@@ -32,6 +32,7 @@ class MonitorApplication:
         self.source = Simulator()
         self.connected = False
         self.stream = None
+        self.probe_clock = False
         self.rate_hz = 1000
         self.sampling_hz = 0.0
         self.period_filter = MovingAverage(1000)
@@ -42,6 +43,7 @@ class MonitorApplication:
         self.log_columns = []
         self.log_views = []
         self.history = DisplayHistory()
+        self.history_channels = ()
         self.frames = FrameBuffers()
         self.commands = Lock()
         self.producer_lock = Lock()
@@ -133,6 +135,8 @@ class MonitorApplication:
                 self._restore_simulator()
                 raise
             self.stream = stream
+            self.history_channels = tuple(channel[0] for channel in self.source.channels)
+            self.probe_clock = isinstance(self.source, ProbeSource) and self.source.mode == "HSS"
             self.rate_hz = rate
             self.max_points = points
             self.sample_log = log
@@ -272,8 +276,10 @@ class MonitorApplication:
                         if batch:
                             from dataclasses import replace
                             for start in range(0, len(batch.rows), 1024):
+                                times = None if batch.times_ns is None else batch.times_ns[start:start + 1024]
                                 stream.submit(replace(
                                     batch, first=batch.first + start, rows=batch.rows[start:start + 1024],
+                                    times_ns=times,
                                 ))
                             self._note_samples(len(batch.rows))
                             self.display_ready.set()
@@ -336,10 +342,14 @@ class MonitorApplication:
                     batch = subscription.frames.get_nowait()
                 except Empty:
                     break
-                samples = [
-                    (index, stream.t0_ns + index * stream.period_ns, row)
-                    for index, row in enumerate(batch.rows, batch.first)
-                ]
+                samples = []
+                for offset, row in enumerate(batch.rows):
+                    index = batch.first + offset
+                    stamp = (
+                        batch.times_ns[offset] if batch.times_ns is not None
+                        else stream.t0_ns + index * stream.period_ns
+                    )
+                    samples.append((index, stamp, row))
                 history.append(samples)
                 log = self.sample_log
                 if log:
@@ -361,8 +371,11 @@ class MonitorApplication:
         with self.producer_lock:
             stream, history = self.stream, self.history
         sequence, samples = history.snapshot()
-        channels = tuple(channel[0] for channel in self.source.channels)
-        return self.frames.frame(stream.id, sequence, channels, samples) if stream else None
+        channels = self.history_channels or tuple(channel[0] for channel in self.source.channels)
+        frame = self.frames.frame(stream.id, sequence, channels, samples) if stream else None
+        if frame and self.probe_clock:
+            frame = {**frame, "sample_clock": "probe"}
+        return frame
 
     def exact_live(self, index):
         return self.history.exact(index)
@@ -371,7 +384,7 @@ class MonitorApplication:
         """Raw values still held in the display history. Bounded by the ring."""
         if not 1 <= count <= self.history.capacity:
             raise ValueError("统计窗口超出支持范围")
-        available = [channel[0] for channel in self.source.channels]
+        available = list(self.history_channels) or [channel[0] for channel in self.source.channels]
         channels = channel_ids.split(",") if channel_ids else available
         if len(set(channels)) != len(channels) or any(channel not in available for channel in channels):
             raise ValueError("未知或重复的通道")
@@ -387,7 +400,11 @@ class MonitorApplication:
                 rows.append(tuple(row[position] for position in positions))
         with self.producer_lock:
             stream = self.stream
-        if stream is not None:
+        if stream is not None and self.probe_clock and samples:
+            span = max(1, samples[-1][0] - samples[0][0])
+            period = max(1, round((samples[-1][1] - samples[0][1]) / span)) if len(samples) > 1 else stream.period_ns
+            time_base = {"t0_ns": samples[0][1] - samples[0][0] * period, "period_ns": period}
+        elif stream is not None:
             time_base = {"t0_ns": stream.t0_ns, "period_ns": stream.period_ns}
         elif len(samples) >= 2 and samples[1][0] != samples[0][0]:
             period = (samples[1][1] - samples[0][1]) / (samples[1][0] - samples[0][0])
@@ -395,6 +412,13 @@ class MonitorApplication:
         else:
             time_base = {"t0_ns": 0, "period_ns": 1_000_000}
         return channels, time_base, rows
+
+    def live_times(self, first, count):
+        if not 1 <= count <= self.history.capacity:
+            raise ValueError("统计窗口超出支持范围")
+        _sequence, samples = self.history.snapshot()
+        by_index = {index: stamp for index, stamp, _row in samples}
+        return [by_index.get(index) for index in range(first, first + count)]
 
     def datasets(self):
         return self.store.list_datasets()

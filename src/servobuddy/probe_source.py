@@ -118,6 +118,7 @@ class FakeReader:
         self.hss = False
         self.hss_rate = 1
         self.hss_last = 0.0
+        self.hss_stamp = 0
         self.empty = 0
         self.threshold = 1
 
@@ -134,6 +135,7 @@ class FakeReader:
         self.hss = True
         self.hss_rate = max(1, int(rate_hz))
         self.hss_last = time.monotonic()
+        self.hss_stamp = 0
         self.empty = 0
         override = self.options.get("hss_threshold")
         self.threshold = int(override) if isinstance(override, int) and override > 0 else max(
@@ -158,12 +160,15 @@ class FakeReader:
         due = min(due, 1024)
         self.hss_last += due / self.hss_rate
         self.empty = 0
+        period = self.options.get("hss_period_us")
+        step = int(period) if isinstance(period, int) and period > 0 else max(1, int(1_000_000 / self.hss_rate))
         entries = []
         for _ in range(due):
             entry = {}
             for item in variables:
                 entry[int(item["address"])] = self.read(int(item["address"]), int(item["size"]))
-            entries.append(entry)
+            entries.append((self.hss_stamp, entry))
+            self.hss_stamp = (self.hss_stamp + step) & 0xFFFFFFFF
         return entries
 
     def read(self, address, size):
@@ -414,7 +419,7 @@ class JLinkReader:
                 size = int(item["size"])
                 entry[int(item["address"])] = payload[cursor:cursor + size]
                 cursor += size
-            entries.append(entry)
+            entries.append((int.from_bytes(payload[offset:offset + 4], "little"), entry))
         if len(entries) > 2000:
             self.error = "HSS FIFO overflow!"
             raise ValueError(self.error)
@@ -518,15 +523,17 @@ class ProbeSource:
             raise ValueError(self.reader.error)
         first = self.index
         rows = []
-        for entry in entries:
+        times = []
+        for stamp, entry in entries:
             row = []
             for item in self.variables:
                 payload = entry[int(item["address"])]
                 value = float(decode_sample(payload, item.get("type") or "uint32_t"))
                 row.append((value, 0))
             rows.append(tuple(row))
+            times.append(int(stamp) * 1000)
         self.index += len(rows)
         return Batch(
             stream_id, self.id, self.version, utc_now(), self.clock_domain, period_ns, first,
-            tuple(channel[0] for channel in self.channels), tuple(rows),
+            tuple(channel[0] for channel in self.channels), tuple(rows), tuple(times),
         )

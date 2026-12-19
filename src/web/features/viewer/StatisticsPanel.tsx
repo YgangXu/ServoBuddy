@@ -6,6 +6,12 @@ import {timeBaseFromFrame} from "@/features/analysis/statSamples";
 import {numberText, type Mode} from "./plotData";
 import {indexSeconds, type Measurement} from "./useMeasurement";
 
+function samplePeriodSeconds(frame: DisplayFrame) {
+  const times = frame.sample_times_ns?.filter((stamp): stamp is number => stamp != null) ?? [];
+  if (times.length > 1) return (times[times.length - 1] - times[0]) / (times.length - 1) / 1e9;
+  return timeBaseFromFrame(frame).period_ns / 1e9;
+}
+
 interface Props {
   frame: DisplayFrame | null;
   streaming: boolean;
@@ -36,7 +42,7 @@ export function StatisticsPanel({frame, streaming, statOptions, values, statErro
 
   const seconds = (index: number) => frame ? indexSeconds(frame, index) : 0;
   const logic = isDigital && statSamples && frame
-    ? digital(statSamples, timeBaseFromFrame(frame).period_ns / 1e9, Number(threshold),
+    ? digital(statSamples, samplePeriodSeconds(frame), Number(threshold),
       selectRange && statEdges ? [seconds(statEdges.x0), seconds(statEdges.x1)] : undefined)
     : null;
   return <>

@@ -170,10 +170,23 @@ class ProbeMonitorTests(unittest.TestCase):
                 {"id": SPEED, "name": "motor.speed", "address": "0x404010", "size": 4, "type": "int32_t"},
             ],
         })
-        self.wait_frame()
+        frame = self.wait_frame()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and frame["last_sample_index"] < 1:
+            time.sleep(0.02)
+            frame = self.app.live_frame() or frame
         _channels, _time, rows = self.app.live_samples(0, 1, SPEED)
         self.assertEqual(rows[0][0][0], 42)
+        self.assertEqual(frame["sample_clock"], "probe")
+        times = self.app.live_times(0, 2)
+        self.assertEqual(times, [0, 25_000_000])
         self.app.stop_stream(self.app.stream.id)
+        stopped = self.app.live_frame()
+        self.assertEqual(stopped["sample_clock"], "probe")
+        self.assertEqual(self.app.live_times(0, 2), [0, 25_000_000])
+        channels, _time, stopped_rows = self.app.live_samples(0, 2, SPEED)
+        self.assertEqual(channels, [SPEED])
+        self.assertEqual([row[0][0] for row in stopped_rows], [42, 42])
 
     def test_hss_read_failure_stops_with_reader_error(self):
         path = Path(self.directory) / "fake-hss-fail.json"

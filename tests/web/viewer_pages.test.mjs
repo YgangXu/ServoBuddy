@@ -136,6 +136,10 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     await pages.getByRole("tab", {name: "Trace Viewer"}).click();
     assert.equal(await page.getByRole("region", {name: "Var Viewer"}).count(), 0);
     assert.equal(await page.getByRole("button", {name: "Add plot"}).count(), 0);
+    await page.locator(".mcu-menu summary").filter({hasText:"File"}).click();
+    assert.deepEqual(await page.locator(".mcu-menu details[open] button").allTextContents(),
+      ["New","Open Ctrl+O","Save Ctrl+S","Save As..","Quit"]);
+    await page.keyboard.press("Escape");
     assert.equal(await page.getByLabel("trigger level").isDisabled(), false);
     assert.equal(await page.getByRole("button", {name: "STOPPED"}).isDisabled(), true);
     await page.getByLabel("core frequency").waitFor();

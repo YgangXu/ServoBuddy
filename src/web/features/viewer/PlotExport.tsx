@@ -2,6 +2,7 @@ import {useState} from "react";
 import {readWindow} from "@/features/monitor/sampleWindow";
 import type {DisplayFrame} from "@/services/api/samples";
 import {timeBaseFromFrame} from "@/features/analysis/statSamples";
+import {indexSeconds} from "./useMeasurement";
 import {plotCsv, samplesToPlotCsv} from "./plotCsv";
 import {transformColumns, type SampleView} from "./postprocess";
 
@@ -36,9 +37,7 @@ export function PlotExport({name, frame, channels, streaming, captured, views}: 
       if (count < 1) throw new Error("图里还没有样本");
       if (channels.length === 0) throw new Error("图上没有序列");
       if (captured) {
-        const base = timeBaseFromFrame(meta);
-        const time = Array.from({length:count}, (_,i) =>
-          (base.t0_ns + (meta.first_sample_index + i) * base.period_ns) / 1e9);
+        const time = Array.from({length:count}, (_,i) => indexSeconds(meta, meta.first_sample_index + i));
         const series = channels.map(c => ({name:c.name, values:captured.get(c.id) || []}));
         if (series.some(s => s.values.length !== count)) throw new Error("捕获窗口不含当前通道");
         downloadText(name + ".csv", plotCsv(time, series));
@@ -47,14 +46,15 @@ export function PlotExport({name, frame, channels, streaming, captured, views}: 
       const ids = [...new Set(channels.map(item=>item.sourceId ?? item.id))];
       const bytes = await readWindow(meta.first_sample_index, count, ids);
       if (!views) {
-        downloadText(`${name}.csv`, samplesToPlotCsv(bytes, channels, meta.first_sample_index, timeBaseFromFrame(meta), ids));
+        downloadText(`${name}.csv`, samplesToPlotCsv(
+          bytes, channels, meta.first_sample_index, timeBaseFromFrame(meta), ids, meta.sample_times_ns,
+        ));
         return;
       }
       const raw = new Map(channels.map(channel => [channel.id, [] as number[]]));
       const stride = 5 * ids.length;
       const view = new DataView(bytes);
       const time: number[] = [];
-      const timeBase = timeBaseFromFrame(meta);
       for (let row = 0; row < bytes.byteLength / stride; row++) {
         const values = channels.map(channel => {
           const source = ids.indexOf(channel.sourceId ?? channel.id);
@@ -62,7 +62,7 @@ export function PlotExport({name, frame, channels, streaming, captured, views}: 
           return {missing: view.getUint8(offset + 4) === 1, value: view.getFloat32(offset, true)};
         });
         if (values.some(item => item.missing)) continue;
-        time.push((timeBase.t0_ns + (meta.first_sample_index + row) * timeBase.period_ns) / 1e9);
+        time.push(indexSeconds(meta, meta.first_sample_index + row));
         channels.forEach((channel, index) => raw.get(channel.id)!.push(values[index].value));
       }
       const transformed = transformColumns(views, raw);

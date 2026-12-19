@@ -11,6 +11,7 @@ import {COLORS, type DisplayFrame, type WaveformSeries} from "@/services/api/sam
 import {
   fetchBuffer,
   fetchFrame,
+  fetchTimes,
   fetchStatus,
   fetchVariables,
   postStatus,
@@ -98,6 +99,8 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
       last_sample_index: meta.last_sample_index,
       time_start_ns: meta.time_start_ns,
       time_end_ns: meta.time_end_ns,
+      sample_clock: meta.sample_clock,
+      sample_times_ns: meta.sample_times_ns,
       decimation: meta.decimation,
       quality_summary: meta.quality_summary,
     });
@@ -124,7 +127,8 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
         const watching = choiceRef.current === "on";
         setLink(!watching ? "unsubscribed" : nextStatus.stream === "streaming" ? "live" : "idle");
         if (nextStatus.error) setNotice(nextStatus.error);
-        if (nextStatus.source_id && nextStatus.source_id !== catalogSource.current) {
+        if (nextStatus.source_id && nextStatus.source_id !== catalogSource.current
+            && (nextStatus.stream === "streaming" || !catalogSource.current)) {
           const catalog = await fetchVariables(nextStatus.source_id);
           if (stopped) return;
           catalogSource.current = nextStatus.source_id;
@@ -140,6 +144,13 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
           const envelopes = await fetchBuffer(meta.values_ref);
           if (stopped || choiceRef.current !== "on" || pausedRef.current) return;
           if (version !== generation.current) return;
+          if (meta.sample_clock === "probe") {
+            const count = meta.last_sample_index - meta.first_sample_index + 1;
+            const timed = await fetchTimes(meta.first_sample_index, count);
+            if (stopped || choiceRef.current !== "on" || pausedRef.current) return;
+            if (version !== generation.current) return;
+            meta.sample_times_ns = timed.times_ns;
+          }
           heldRef.current = {frame: meta, envelopes};
           paint(meta, envelopes, visibleRef.current, selectedRef.current[0]);
         }
@@ -250,20 +261,18 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
       if (!current.stream_id || current.stream !== "streaming") return;
       const next = await postStatus(`/api/v1/streams/${current.stream_id}/stop`);
       generation.current++;
-      if (next.source_id && next.source_id !== catalogSource.current) {
-        const catalog = await fetchVariables(next.source_id);
-        catalogSource.current = next.source_id;
-        variablesRef.current = catalog;
-        visibleRef.current = catalog.map(item => item.id);
-        setVariables(catalog);
-        setVisibleIds(catalog.map(item => item.id));
-      }
       try {
         if (!subscribedRef.current || pausedRef.current) return;
         const meta = await fetchFrame();
         if (!meta || meta.stream_id !== current.stream_id || sameFrame(heldRef.current?.frame, meta)) return;
         const envelopes = await fetchBuffer(meta.values_ref);
         if (!subscribedRef.current || pausedRef.current) return;
+        if (meta.sample_clock === "probe") {
+          const count = meta.last_sample_index - meta.first_sample_index + 1;
+          const timed = await fetchTimes(meta.first_sample_index, count);
+          if (!subscribedRef.current || pausedRef.current) return;
+          meta.sample_times_ns = timed.times_ns;
+        }
         heldRef.current = {frame: meta, envelopes};
         paint(meta, envelopes, visibleRef.current, selectedRef.current[0]);
       } finally {
