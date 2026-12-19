@@ -198,9 +198,24 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     const tiles = page.locator(".mcu-plot-stack > .plot-canvas");
     const captions = tiles.locator(".plot-caption span");
     const namesBefore = await captions.allTextContents();
-    await captions.first().dragTo(tiles.last());
+    const dragFirstToLast = async () => {
+      // Cross the drag threshold and enter the destination before releasing over it.
+      await captions.first().hover();
+      await page.mouse.down();
+      try {
+        const target = await tiles.last().boundingBox();
+        const x = target.x + target.width / 2;
+        const y = target.y + target.height / 2;
+        await page.mouse.move(x, y, {steps:12});
+        await page.mouse.move(x + 1, y);
+        await page.locator('.plot-canvas[data-reorder="true"]').last().waitFor({timeout:3000});
+      } finally {
+        await page.mouse.up();
+      }
+    };
+    await dragFirstToLast();
     await page.waitForFunction(name => document.querySelector(".plot-caption span")?.textContent === name, namesBefore[1]);
-    await captions.first().dragTo(tiles.last());
+    await dragFirstToLast();
     assert.deepEqual(await captions.allTextContents(), namesBefore);
     await page.getByLabel("多图布局").selectOption("row");
     const divider = page.locator(".plot-divider");
