@@ -126,15 +126,16 @@ export function Variables({project,sources,remove,addToPlot,rows,data,draggedCha
           {!item.offline && <input type="checkbox" aria-label={"显示 "+item.name} checked={!item.config.hidden}
             onChange={e=>edit([item.id],{hidden:!e.target.checked})}/>}
           <span className="mcu-swatch" style={{background:item.color}}/>
-          <button draggable title={item.original+" · "+item.unit} onDragStart={e=>{
+          <button draggable onMouseDown={event=>{
+            if (event.button === 0 && event.detail === 2) {
+              event.preventDefault();
+              setEditor({kind:"Properties",row:item});
+            }
+          }} title={item.original+" · "+item.unit} onDragStart={e=>{
             e.dataTransfer.setData("text/plain",item.id);e.dataTransfer.effectAllowed="copyMove";draggedChannel.current={
               source:item.id, ids:selected.has(item.id)?pickedRows.map(r=>r.id):[item.id]
             };
           }} onDragEnd={()=>{draggedChannel.current=null;}} onClick={e=>{
-            if (e.detail === 2) {
-              setEditor({kind:"Properties",row:item});
-              return;
-            }
             setPicked(selectVariables(shown.map(r=>r.id),picked,anchor.current,item.id,e.shiftKey,e.ctrlKey||e.metaKey));
             if (!e.shiftKey || !shown.some(r=>r.id===anchor.current)) anchor.current=item.id;
             if(!item.offline) focus(item.id,e.ctrlKey||e.metaKey);
