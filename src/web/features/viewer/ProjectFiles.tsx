@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from "react";
+import {readProjectFile} from "./mcuConfig";
 import {defaultTrace, newProject, readProject, type Project} from "./project";
 
 const draft = "servobuddy.viewer.v1";
@@ -122,12 +123,12 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
         }}>Quit</button>
       </div>
     </details>
-    <input type="file" hidden aria-label="打开工程文件" accept=".json" ref={file} onChange={async e=>{
+    <input type="file" hidden aria-label="打开工程文件" accept=".json,.cfg,.servo.json" ref={file} onChange={async e=>{
       const chosen=e.target.files?.[0]; e.target.value="";
       if (!chosen) return;
       try {
         if (chosen.size>8000000) throw new Error("工程文件过大");
-        open(readProject(await chosen.text()));
+        open(readProjectFile(chosen.name, await chosen.text()));
         saved.current = true;
       } catch (err) { setStatus("打开失败 · "+String(err)); }
     }}/>
