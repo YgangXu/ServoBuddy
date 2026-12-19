@@ -1,4 +1,4 @@
-import {initialPlotTree, type PlotTree} from "./plotTree";
+import {initialPlotTree, selectGroup, type PlotTree} from "./plotTree";
 
 export interface VariableConfig {
   alias?: string; unit?: string; color?: string; precision?: number;
@@ -64,6 +64,6 @@ export function readProject(text:string): Project {
   }
   const active = groups.find(g=>g.name===activeGroup);
   requireValid(active && str(selectedPlot) && (!selectedPlot || names.has(selectedPlot)));
-  return {version:1,name:p.name,tree:p.tree,layout:p.layout,linked:p.linked,refreshMs:p.refreshMs,
+  return {version:1,name:p.name,tree:selectGroup(p.tree, activeGroup),layout:p.layout,linked:p.linked,refreshMs:p.refreshMs,
     trigger:t,variables:p.variables,order:p.order,symbols:p.symbols};
 }

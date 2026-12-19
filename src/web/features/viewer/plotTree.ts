@@ -73,12 +73,15 @@ export function addGroup(tree: PlotTree): PlotTree {
     ...tree,
     groups: [...tree.groups, {name, plots: []}],
     activeGroup: name,
+    selectedPlot: "",
   };
 }
 
 export function selectGroup(tree: PlotTree, name: string): PlotTree {
-  if (!tree.groups.some(group => group.name === name)) return tree;
-  return {...tree, activeGroup: name};
+  const plots = tree.groups.find(group => group.name === name)?.plots;
+  if (!plots) return tree;
+  if (tree.activeGroup === name && plots.some(plot => plot.name === tree.selectedPlot)) return tree;
+  return {...tree, activeGroup: name, selectedPlot: firstPlot(tree.groups, name)};
 }
 
 export function selectPlot(tree: PlotTree, name: string): PlotTree {
@@ -99,9 +102,8 @@ export function setPlotVisible(tree: PlotTree, name: string, visible: boolean): 
 
 function firstPlot(groups: readonly ViewerGroup[], groupName: string): string {
   const group = groups.find(item => item.name === groupName);
-  return byName(group?.plots ?? [])[0]?.name
-    ?? byName(groups.flatMap(item => item.plots))[0]?.name
-    ?? "";
+  const plots = byName(group?.plots ?? []);
+  return (plots.find(plot => plot.visible) ?? plots[0])?.name ?? "";
 }
 
 export function deletePlot(tree: PlotTree, name: string): PlotTree {
@@ -192,7 +194,7 @@ export function deleteGroup(tree: PlotTree, name: string): PlotTree {
   let groups = tree.groups.filter(group => group.name !== name);
   if (groups.length === 0) groups = [{name: "new group0", plots: []}];
   const activeGroup = tree.activeGroup === name ? byName(groups)[0].name : tree.activeGroup;
-  const selectedStillThere = groups.some(group => group.plots.some(plot => plot.name === tree.selectedPlot));
+  const selectedStillThere = groups.some(group => group.name === activeGroup && group.plots.some(plot => plot.name === tree.selectedPlot));
   const selectedPlot = selectedStillThere ? tree.selectedPlot : firstPlot(groups, activeGroup);
   return {...tree, groups, activeGroup, selectedPlot};
 }

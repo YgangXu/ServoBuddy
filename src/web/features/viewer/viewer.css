@@ -369,7 +369,12 @@
   max-height: 72px; overflow: auto; border-top: 1px solid #d4e2f1;
 }
 
-.mcu-body:has(.vars) {grid-template-columns:clamp(335px,27vw,440px) minmax(0,1fr)}
+.mcu-body.var-layout {
+  grid-template-columns: min(60%, var(--var-sidebar, clamp(335px, 27vw, 440px))) 6px minmax(0, 1fr);
+}
+.viewer-splitter {cursor: col-resize; touch-action: none; user-select: none; background: #e1e8f0}
+.viewer-splitter:hover, .viewer-splitter:focus-visible, .viewer-splitter:active {background: #4687c7}
+.mcu-groups button[aria-expanded] {color: #52708e; min-width: 24px; padding-inline: 4px}
 .mcu-page .mcu-side {min-width:0}
 .vars {font-size:12px;color:#294663;min-width:0}
 .variable-scroller {overflow:auto;max-height:265px}

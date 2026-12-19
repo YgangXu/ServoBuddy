@@ -58,6 +58,17 @@ test("new plots join the active group under the next free name", () => {
   assert.deepEqual(visiblePlots(selectGroup(hidden, "new group0")).map(plot => plot.name), ["new plot0", "new plot1"]);
 });
 
+test("group selection cannot keep a plot from another group", () => {
+  const empty = addGroup(initialPlotTree());
+  assert.equal(empty.selectedPlot, "");
+  const populated = addPlot(empty);
+  const first = selectGroup(populated, "new group0");
+  assert.equal(first.selectedPlot, "new plot0");
+  assert.equal(deletePlot(first, "new plot0").selectedPlot, "");
+  assert.equal(deleteGroup(first, "new group0").selectedPlot, "new plot1");
+  assert.equal(selectGroup(populated, "new group1").selectedPlot, "new plot1");
+});
+
 test("deleting the last group restores new group0 and drops its plots", () => {
   const tree = deleteGroup(addGroup(initialPlotTree()), "new group0");
   assert.equal(tree.activeGroup, "new group1");
@@ -114,7 +125,19 @@ test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, as
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
     await page.goto(`${origin}/workbench/`);
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    const split = page.getByRole("separator", {name: "变量栏宽度"});
+    const before = (await split.boundingBox()).x;
+    await split.press("ArrowRight");
+    assert.ok((await split.boundingBox()).x > before);
+    await split.dblclick();
+    assert.equal((await split.boundingBox()).x, before);
+    const fold = page.getByRole("button", {name: "折叠或展开第 1 个图组"});
+    await fold.click();
+    assert.equal(await page.getByRole("button", {name: "new plot0"}).count(), 0);
+    await page.getByLabel("new plot0", {exact: true}).waitFor();
+    await fold.click();
     await page.getByRole("button", {name: "Add group"}).click();
+    assert.equal(await page.getByLabel("plot series", {exact: true}).count(), 0);
     await page.getByRole("button", {name: "new group1", pressed: true}).waitFor();
     await page.getByRole("button", {name: "Add plot"}).click();
     await page.getByRole("button", {name: "new plot1", pressed: true}).waitFor();

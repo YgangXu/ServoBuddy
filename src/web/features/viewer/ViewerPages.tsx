@@ -3,6 +3,7 @@ import {ProjectFiles,restoreDraft} from "./ProjectFiles";
 import {variableRows} from "./variableModel";
 import type {Project,VariableConfig} from "./project";
 import {useCapture} from "./useCapture";
+import {ViewerSplitter} from "./ViewerSplitter";
 import {CaptureBar} from "./CaptureBar";
 import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
 import {defaults, type Options} from "./plotData";
@@ -53,7 +54,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
 
   const rate = monitor.status ? `${monitor.status.rate_hz.toFixed(2)} Hz` : "— Hz";
   const selected = tree.groups.flatMap(group => group.plots).find(plot => plot.name === tree.selectedPlot);
-  const plotVariables = monitor.variables.filter(item => (
+  const plotVariables = !selected ? [] : monitor.variables.filter(item => (
     selected?.seriesIds == null
       ? monitor.visibleIds.includes(item.id)
       : selected.seriesIds.includes(item.id)
@@ -125,7 +126,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     <section className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
       <ViewerMenu sampling={rate} files={<ProjectFiles project={project} warning={warning}
         rename={name=>patch({name})} replace={replace}/>}/>
-      <div className="mcu-body">
+      <div className="mcu-body var-layout">
         <aside className="mcu-side">
           <button
             type="button"
@@ -210,8 +211,9 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
             </div>
           </PlotNavigator>
         </aside>
+        <ViewerSplitter />
         <PlotCanvas layout={project.layout} linked={project.linked} patch={patch}
-          controls={<CaptureBar
+          controls={<CaptureBar trigger={project.trigger} updateTrigger={trigger=>patch({trigger})}
           refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})} monitor={monitor} capture={capture} />} trigger={view?.hit}
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
