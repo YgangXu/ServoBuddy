@@ -396,6 +396,32 @@ ul.mcu-groups {
   background: rgba(23, 50, 77, 0.25);
 }
 
+.mcu-about {
+  text-align: center;
+}
+
+.mcu-about .about-name {
+  font-size: 1.2em;
+  margin: 8px 0;
+}
+
+.mcu-about .about-hash,
+.mcu-about .about-links {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
+
+.mcu-about .about-links a {
+  display: inline-block;
+  min-width: 100px;
+  padding: 4px 10px;
+  border: 1px solid #b7c6d6;
+  color: inherit;
+  text-decoration: none;
+}
+
 .plot-tools, .plot-fields {
   display: flex;
   align-items: center;

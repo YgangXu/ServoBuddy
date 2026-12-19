@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import os
 import re
+from pathlib import Path
 
 COOKIE = "sb_access"
 _COOKIE_MESSAGE = b"servobuddy-preview-access"
@@ -57,9 +58,43 @@ def set_cookie_header(password: str, *, secure: bool) -> str:
     return "; ".join(pieces)
 
 
+def _checkout_identity() -> tuple[str, str]:
+    """Read the local checkout when deploy env vars are unset. No shell."""
+    git = Path(__file__).resolve().parents[2] / ".git"
+    try:
+        head = (git / "HEAD").read_text(encoding="utf-8").strip()
+    except OSError:
+        return "", ""
+    branch = ""
+    commit = head
+    if head.startswith("ref:"):
+        ref = head[4:].strip()
+        if ref.startswith("refs/heads/"):
+            branch = ref[len("refs/heads/"):]
+        try:
+            commit = (git / ref).read_text(encoding="utf-8").strip()
+        except OSError:
+            commit = ""
+            try:
+                for line in (git / "packed-refs").read_text(encoding="utf-8").splitlines():
+                    parts = line.split()
+                    if len(parts) == 2 and parts[1] == ref:
+                        commit = parts[0]
+                        break
+            except OSError:
+                commit = ""
+    if not re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
+        commit = ""
+    return commit, branch
+
+
 def deployment_info() -> dict[str, str]:
     commit = os.environ.get("RENDER_GIT_COMMIT") or os.environ.get("SERVOBUDDY_GIT_COMMIT") or ""
     branch = os.environ.get("RENDER_GIT_BRANCH") or os.environ.get("SERVOBUDDY_GIT_BRANCH") or ""
+    if not commit or not branch:
+        checkout_commit, checkout_branch = _checkout_identity()
+        commit = commit or checkout_commit
+        branch = branch or checkout_branch
     if not re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
         commit = ""
     branch = re.sub(r"[^A-Za-z0-9._/-]", "", branch)[:80]

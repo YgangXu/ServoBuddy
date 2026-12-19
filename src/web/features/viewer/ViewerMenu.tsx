@@ -27,6 +27,25 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
   const aboutRef = useRef<HTMLDialogElement>(null);
   const acquisitionRef = useRef<HTMLDialogElement>(null);
   const preferencesRef = useRef<HTMLDialogElement>(null);
+  const [commit, setCommit] = useState("");
+  const [copied, setCopied] = useState(false);
+  function openAbout() {
+    setCopied(false);
+    aboutRef.current?.showModal();
+    fetch("/api/v1/health")
+      .then(response => response.ok ? response.json() : null)
+      .then(info => { if (typeof info?.commit === "string") setCommit(info.commit); })
+      .catch(() => {});
+  }
+  async function copyCommit() {
+    if (!commit) return;
+    try {
+      await navigator.clipboard.writeText(commit);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
 
   return (
     <div className="mcu-menu" ref={bar}>
@@ -50,7 +69,7 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
       <details>
         <summary>Help</summary>
         <div className="mcu-menu-panel">
-          <button type="button" disabled={locked} onClick={() => aboutRef.current?.showModal()}>About</button>
+          <button type="button" disabled={locked} onClick={openAbout}>About</button>
         </div>
       </details>
       <span className="mcu-sampling">sampling: {sampling}</span>
@@ -90,12 +109,22 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
           <button type="submit">Done</button>
         </form>
       </dialog>
-      <dialog className="mcu-dialog" ref={aboutRef}>
+      <dialog className="mcu-dialog mcu-about" ref={aboutRef} aria-label="About">
         <form method="dialog">
           <h2>About</h2>
+          <p className="about-name">ServoBuddy</p>
+          <p>version: 0.1.0</p>
+          <p className="about-hash">
+            <span>{commit || "—"}</span>
+            <button type="button" onClick={() => { void copyCommit(); }} disabled={!commit}>copy</button>
+          </p>
+          {copied && <p role="status">已复制</p>}
+          <p className="about-links">
+            <a href="https://github.com/YgangXu/ServoBuddy/releases" target="_blank" rel="noreferrer">Releases</a>
+          </p>
           {files && <p>Ctrl+O 打开工程 · Ctrl+S 下载工程 · 空格键启停仿真采集</p>}
           <p>Var Viewer 与 Trace Viewer 按 MCUViewer 1.1.0 的两页布局。分析是 ServoBuddy 自己的页面。</p>
-          <button type="submit">Done</button>
+          <button type="submit" className="mcu-done">Done</button>
         </form>
       </dialog>
     </div>

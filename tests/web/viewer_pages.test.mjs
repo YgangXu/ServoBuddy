@@ -103,6 +103,15 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     assert.equal(await page.getByRole("button",{name:"Preferences",exact:true}).count(), 1);
     assert.equal(await page.getByLabel("多图布局").count(), 0);
     await page.keyboard.press("Escape");
+    await page.getByText("Help", {exact: true}).click();
+    await page.getByRole("button", {name: "About"}).click();
+    const about = page.getByRole("dialog", {name: "About"});
+    await about.getByText("ServoBuddy", {exact: true}).waitFor();
+    assert.equal(await about.getByText("version: 0.1.0").count(), 1);
+    await about.getByRole("button", {name: "copy"}).waitFor();
+    assert.equal(await about.getByRole("link", {name: "Releases"}).getAttribute("href"), "https://github.com/YgangXu/ServoBuddy/releases");
+    await about.getByRole("button", {name: "Done"}).click();
+    await about.waitFor({state: "detached"});
     assert.equal(await page.getByLabel("曲线刷新周期").count(), 0);
     assert.equal(await page.getByRole("button",{name:"冻结窗口"}).count(), 0);
     assert.equal(await page.getByRole("button",{name:"开始录制"}).count(), 0);
