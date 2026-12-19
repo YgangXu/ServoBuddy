@@ -8,6 +8,8 @@ export interface MonitorVariable {
   name: string;
   unit: string;
   source: string;
+  address?: string;
+  type?: string;
 }
 
 export interface MonitorStatus {

@@ -91,7 +91,7 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     assert.equal(await settings.getByLabel("GDB command").isEnabled(), true);
     assert.equal(await settings.getByLabel("Log to file").isEnabled(), true);
     await settings.getByLabel("Debug probe S/N").waitFor();
-    assert.match(await settings.getByLabel("Debug probe S/N").innerText(), /No devices found/);
+    assert.match(await settings.getByLabel("Debug probe S/N").innerText(), /No debug probes found!/);
     await settings.getByRole("button",{name:"Done"}).click();
     await page.keyboard.press("Escape");
     await page.getByText("Options",{exact:true}).click();

@@ -207,6 +207,10 @@
   background: #d4890a;
 }
 
+.mcu-run.is-error {
+  background: #b42318;
+}
+
 .mcu-run.is-running {
   background: #2f9e62;
 }

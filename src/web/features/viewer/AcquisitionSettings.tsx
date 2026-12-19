@@ -94,7 +94,7 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
       <span className="acq-elf">
         <select aria-label="Debug probe S/N" disabled={locked} value={draft.probeSerial}
           onChange={event => commit({...draft, probeSerial: event.target.value})}>
-          <option value="">{devices.length ? "" : "No devices found"}</option>
+          <option value="">{devices.length ? "" : "No debug probes found!"}</option>
           {devices.map(serial => <option key={serial}>{serial}</option>)}
         </select>
         <button type="button" aria-label="刷新探针" disabled={locked} onClick={() => { void refreshDevices(); }}>@</button>
@@ -108,7 +108,7 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
             onChange={event => setDraft({...draft, targetName: event.target.value})}
             onBlur={() => commit(draft)} />
           <button type="button" aria-label="读取目标名" disabled={locked}
-            onClick={() => setTargetNote(draft.probeSerial ? "探针未连接，无法读取目标名" : "No devices found")}>...</button>
+            onClick={() => setTargetNote(draft.probeSerial ? "探针未连接，无法读取目标名" : "No debug probes found!")}>...</button>
         </span>
       </label>
       <label className="trace-field"><span>Mode:</span>
@@ -139,6 +139,6 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
     <h3>Advanced</h3>
     {field("GDB command:", draft.gdbCommand, "gdbCommand")}
     {targetNote && <p role="status">{targetNote}</p>}
-    <p className="acq-note">当前采集仍走仿真器。探针列表只做发现，不连接设备，也不读写目标。日志写到工作区内的 CSV。</p>
+    <p className="acq-note">未选探针时 STOPPED 仍启动仿真采集。选定序列号后，START 只读采样已有地址的变量。读取失败会停止，按钮显示错误。不写目标内存。日志写到工作区内的 CSV。</p>
   </div>;
 }

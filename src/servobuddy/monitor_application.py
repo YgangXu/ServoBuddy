@@ -11,6 +11,8 @@ from .analysis_workbench import AnalysisWorkbench
 from .data_engine import Simulator, Stream
 from .dataset import DatasetStore, _dataset_label
 from .display import DisplayHistory, FrameBuffers, WINDOW
+from .probe_source import ProbeSource, parse_sample_vars, reader_for, validate_probe
+from .var_value import transform_log
 
 MIN_RATE_HZ = 1
 MAX_RATE_HZ = 1_000_000
@@ -33,6 +35,7 @@ class MonitorApplication:
         self.max_points = WINDOW
         self.sample_log = None
         self.log_columns = []
+        self.log_views = []
         self.history = DisplayHistory()
         self.frames = FrameBuffers()
         self.commands = Lock()
@@ -48,6 +51,11 @@ class MonitorApplication:
         self.display.start()
 
     def variables(self):
+        if isinstance(self.source, ProbeSource):
+            return [{
+                "id": item["id"], "name": item["name"], "unit": item.get("unit") or "",
+                "source": self.source.probe_kind, "address": item["address_text"], "type": item["type"],
+            } for item in self.source.variables]
         return [{"id": id_, "name": name, "unit": unit, "source": "Simulator"}
                 for id_, name, unit in self.source.channels]
 
@@ -96,17 +104,46 @@ class MonitorApplication:
                 raise ValueError("采样率超出范围")
             if not MIN_POINTS <= points <= MAX_POINTS:
                 raise ValueError("Max points 超出范围")
-            log = self._open_log(options) if options.get("log") else None
+            self._restore_simulator()
+            try:
+                if options.get("probe") is not None:
+                    self._activate_probe(options)
+                log = self._open_log(options) if options.get("log") else None
+            except ValueError as exc:
+                self.error = str(exc)
+                self._restore_simulator()
+                raise
             period_ns = max(1, round(1_000_000_000 / rate))
             stream = Stream(self.source, self.project_id, period_ns=period_ns)
             self.history = DisplayHistory(points)
             self.batch_subscription = stream.subscribe_batches(capacity=8)
-            stream.start()
+            try:
+                stream.start()
+            except ValueError as exc:
+                self.error = str(exc)
+                if log:
+                    log.close()
+                self._restore_simulator()
+                raise
             self.stream = stream
             self.rate_hz = rate
             self.max_points = points
             self.sample_log = log
             self.error = None
+
+    def _activate_probe(self, options):
+        settings = validate_probe(options.get("probe"))
+        variables = parse_sample_vars(options.get("sample_vars"))
+        reader = reader_for(settings)
+        reader.open(settings)
+        self.source = ProbeSource(reader, variables, settings["kind"])
+
+    def _restore_simulator(self):
+        source = self.source
+        if isinstance(source, ProbeSource):
+            source.stop()
+        if not isinstance(self.source, Simulator):
+            self.source = Simulator()
 
     def _open_log(self, options):
         directory = options.get("log_directory") or "logs"
@@ -142,18 +179,43 @@ class MonitorApplication:
                     raise ValueError("日志序列无效")
                 parsed.append((name, index.get(channel_id)))
             self.log_columns = parsed
+        views = options.get("log_views")
+        if views is None:
+            self.log_views = []
+        else:
+            if not isinstance(views, list) or len(views) != len(self.log_columns):
+                handle.close()
+                raise ValueError("日志解释无效")
+            parsed_views = []
+            for item in views:
+                if not isinstance(item, dict):
+                    handle.close()
+                    raise ValueError("日志解释无效")
+                parsed_views.append({
+                    "id": item.get("id") if isinstance(item.get("id"), str) else "",
+                    "name": item.get("name") if isinstance(item.get("name"), str) else "",
+                    "type": item.get("type") if isinstance(item.get("type"), str) else "float",
+                    "config": item.get("config") if isinstance(item.get("config"), dict) else {},
+                })
+            self.log_views = parsed_views
         handle.write("time," + "".join(name + "," for name, _position in self.log_columns) + "\n")
         return handle
 
     def _stop_stream(self):
         with self.producer_lock:
             stream = self.stream
-            if not stream or stream.state != "streaming":
+            recording = None
+            end = 0
+            if stream and stream.state == "streaming":
+                recording, stream.recording = stream.recording, None
+                end = stream.next_index
+                stream.stop()
+            elif not stream and self.sample_log is None:
+                self._restore_simulator()
                 return
-            recording, stream.recording = stream.recording, None
-            end = stream.next_index
-            stream.stop()
             log, self.sample_log = self.sample_log, None
+            self.log_views = []
+            self._restore_simulator()
         if log:
             log.close()
         if recording:
@@ -205,11 +267,20 @@ class MonitorApplication:
                     stream.step(count)
                     self.display_ready.set()
                 except (OSError, ValueError) as exc:
-                    self.error = "Sampling stopped: " + (str(exc) if isinstance(exc, ValueError) else "storage failure")
+                    reader = getattr(self.source, "reader", None)
+                    detail = reader.error if reader and reader.error else (
+                        str(exc) if isinstance(exc, ValueError) else "storage failure"
+                    )
+                    self.error = detail if isinstance(self.source, ProbeSource) else "Sampling stopped: " + detail
                     try:
                         stream.stop()
                     except (OSError, ValueError):
                         pass
+                    log, self.sample_log = self.sample_log, None
+                    self.log_views = []
+                    self._restore_simulator()
+                    if log:
+                        log.close()
 
     def _display(self):
         while not self.shutdown_event.is_set():
@@ -234,9 +305,14 @@ class MonitorApplication:
                 log = self.sample_log
                 if log:
                     for _index, stamp, row in samples:
-                        values = "".join(
-                            (f"{float(row[position][0]):.6f}," if position is not None else ",")
+                        raw = [
+                            float(row[position][0]) if position is not None else None
                             for _name, position in self.log_columns
+                        ]
+                        shown = transform_log(self.log_views, raw) if self.log_views else raw
+                        values = "".join(
+                            (f"{float(value):.6f}," if value is not None else ",")
+                            for value in shown
                         )
                         log.write(f"{stamp / 1e9:.6f},{values}\n")
             if not subscription.frames.empty():

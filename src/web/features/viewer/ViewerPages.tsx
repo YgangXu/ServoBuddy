@@ -2,7 +2,7 @@ import {useState, useRef, useEffect, type DragEvent} from "react";
 import type {SymbolImportHandle} from "./SymbolImport";
 import {ProjectFiles,restoreDraft} from "./ProjectFiles";
 import {removeWatches,watchColumns} from "./watchList";
-import {foundAddress,sourceRows,variableRows} from "./variableModel";
+import {foundAddress,probeSampleVars,sourceRows,variableRows} from "./variableModel";
 import {transformColumns, transformSeries} from "./postprocess";
 import type {Project,VariableConfig} from "./project";
 import {useCapture} from "./useCapture";
@@ -177,8 +177,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           <CaptureBar monitor={monitor} capture={capture} />
           <button
             type="button"
-            className={`mcu-run ${streaming ? "is-running" : "is-stopped"}`}
-            data-viewer-action="run" aria-keyshortcuts="Space" title="空格键切换仿真采集"
+            className={`mcu-run ${streaming ? "is-running" : monitor.status?.error ? "is-error" : "is-stopped"}`}
+            data-viewer-action="run" aria-keyshortcuts="Space" title="空格键切换采集"
             disabled={monitor.busy}
             onClick={() => {
               if (streaming) monitor.stopAcquisition();
@@ -186,24 +186,43 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                 capture.reset();
                 const group = project.tree.groups.find(item => item.name === project.tree.activeGroup);
                 const byId = new Map(rows.map(item => [item.id, item]));
-                const logColumns = (group?.plots ?? []).flatMap(plot => {
+                const probe = Boolean(project.acquisition.probeSerial);
+                const probeIds = probe ? probeSampleVars(rows).map(item => item.id) : followIds;
+                const logged = (group?.plots ?? []).flatMap(plot => {
                   if (!plot.visible) return [];
-                  return (plot.seriesIds ?? followIds).flatMap(id => {
+                  return (plot.seriesIds ?? probeIds).flatMap(id => {
                     const row = byId.get(id);
-                    return row ? [{name: row.name, channel_id: row.offline ? "" : row.sourceId}] : [];
+                    return row ? [row] : [];
                   });
                 });
+                const logColumns = logged.map(row => ({
+                  name: row.name,
+                  channel_id: probe || !row.offline ? row.sourceId : "",
+                }));
                 monitor.startAcquisition({
                   rate_hz: project.acquisition.sampleHz,
                   max_points: project.acquisition.maxPoints,
                   log: project.acquisition.logToFile,
                   log_directory: project.acquisition.logDirectory || "logs",
                   log_columns: logColumns,
+                  log_views: logged.map(row => ({
+                    id: row.id, name: row.name, type: row.type, config: row.config,
+                  })),
+                  ...(probe ? {
+                    probe: {
+                      kind: project.acquisition.probe,
+                      serial: project.acquisition.probeSerial,
+                      swd_khz: project.acquisition.swdKHz,
+                      target: project.acquisition.targetName,
+                      mode: project.acquisition.probeMode,
+                    },
+                    sample_vars: probeSampleVars(rows),
+                  } : {}),
                 });
               }
             }}
           >
-            {streaming ? "RUNNING" : "STOPPED"}
+            {streaming ? "RUNNING" : `STOPPED${monitor.status?.error ? " " + monitor.status.error : ""}`}
           </button>
           <Variables locked={streaming} project={project} sources={sources} symbols={symbols} remove={ids=>setProject(p=>({...p,...removeWatches(p,ids,ids.flatMap(id=>{
             const row=rows.find(item=>item.id===id);

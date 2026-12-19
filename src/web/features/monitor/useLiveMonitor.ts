@@ -39,7 +39,13 @@ export interface LiveMonitor {
   startRecording: () => void;
   stopRecording: () => void;
   togglePaused: () => void;
-  startAcquisition: (settings?: {rate_hz: number; max_points: number; log?: boolean; log_directory?: string; log_columns?: {name: string; channel_id: string}[]}) => void;
+  startAcquisition: (settings?: {
+    rate_hz: number; max_points: number; log?: boolean; log_directory?: string;
+    log_columns?: {name: string; channel_id: string}[];
+    log_views?: {id: string; name: string; type: string; config: object}[];
+    probe?: {kind: string; serial: string; swd_khz: number; target: string; mode: string};
+    sample_vars?: {id: string; name: string; address: string; size: number; type: string}[];
+  }) => void;
   stopAcquisition: () => void;
   startDisplay: () => void;
   stopDisplay: () => void;
@@ -66,6 +72,7 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
   const selectedRef = useRef<string[]>([]);
   const variablesRef = useRef<MonitorVariable[]>([]);
   const generation = useRef(0);
+  const catalogSource = useRef("");
   const heldRef = useRef<{frame: LiveFrame; envelopes: EnvelopeChannel[]} | null>(null);
   pausedRef.current = paused;
   visibleRef.current = visibleIds;
@@ -117,9 +124,10 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
         const watching = choiceRef.current === "on";
         setLink(!watching ? "unsubscribed" : nextStatus.stream === "streaming" ? "live" : "idle");
         if (nextStatus.error) setNotice(nextStatus.error);
-        if (!variablesRef.current.length && nextStatus.source_id) {
+        if (nextStatus.source_id && nextStatus.source_id !== catalogSource.current) {
           const catalog = await fetchVariables(nextStatus.source_id);
           if (stopped) return;
+          catalogSource.current = nextStatus.source_id;
           variablesRef.current = catalog;
           visibleRef.current = catalog.map(item => item.id);
           setVariables(catalog);
@@ -211,24 +219,45 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
     startAcquisition: settings => run(async () => {
       const current = status || await fetchStatus();
       const source = `/api/v1/datasources/${current.source_id}`;
-      if (!current.connected) await postStatus(`${source}/connect`);
-      const next = await postStatus(`${source}/streams`, settings ?? {});
-      generation.current++;
-      heldRef.current = null;
-      setFrame(null);
-      setSeries([]);
-      choiceRef.current = "on";
-      subscribedRef.current = true;
-      pausedRef.current = false;
-      setSubscribed(true);
-      setPaused(false);
-      setStatus(next);
+      try {
+        if (!current.connected) await postStatus(`${source}/connect`);
+        const next = await postStatus(`${source}/streams`, settings ?? {});
+        generation.current++;
+        heldRef.current = null;
+        setFrame(null);
+        setSeries([]);
+        choiceRef.current = "on";
+        subscribedRef.current = true;
+        pausedRef.current = false;
+        setSubscribed(true);
+        setPaused(false);
+        setStatus(next);
+        if (next.source_id) {
+          const catalog = await fetchVariables(next.source_id);
+          catalogSource.current = next.source_id;
+          variablesRef.current = catalog;
+          visibleRef.current = catalog.map(item => item.id);
+          setVariables(catalog);
+          setVisibleIds(catalog.map(item => item.id));
+        }
+      } catch (error) {
+        setStatus(await fetchStatus());
+        throw error;
+      }
     }),
     stopAcquisition: () => run(async () => {
       const current = status || await fetchStatus();
       if (!current.stream_id || current.stream !== "streaming") return;
       const next = await postStatus(`/api/v1/streams/${current.stream_id}/stop`);
       generation.current++;
+      if (next.source_id && next.source_id !== catalogSource.current) {
+        const catalog = await fetchVariables(next.source_id);
+        catalogSource.current = next.source_id;
+        variablesRef.current = catalog;
+        visibleRef.current = catalog.map(item => item.id);
+        setVariables(catalog);
+        setVisibleIds(catalog.map(item => item.id));
+      }
       try {
         if (!subscribedRef.current || pausedRef.current) return;
         const meta = await fetchFrame();

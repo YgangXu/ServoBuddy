@@ -1,15 +1,21 @@
 import {symbolId} from "./symbolUpdate";
-import {sizeType} from "./postprocess";
+import {sizeType, typeSize} from "./postprocess";
 import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
 import type {Project,VariableConfig} from "./project";
 import {COLORS} from "@/services/api/samples";
 export {formatValue} from "./formatValue";
 
 export function sourceRows(monitor:LiveMonitor, project:Project) {
-
+  const live = new Set(monitor.variables.map(item => item.id));
   const rows=[
-    ...monitor.variables.map(v=>({...v,address:"—",type:"float",offline:false,found:false})),
-    ...project.symbols.map(s=>({id:symbolId(s),name:s.name,unit:"",source:"ELF",
+    ...monitor.variables.map(v=>({
+      ...v,
+      address:v.address || "—",
+      type:v.type || "float",
+      offline:false,
+      found:Boolean(v.address),
+    })),
+    ...project.symbols.filter(s=>!live.has(symbolId(s))).map(s=>({id:symbolId(s),name:s.name,unit:"",source:"ELF",
       address:s.address,type:s.type || sizeType(s.size),offline:true,found:s.found!==false})),
   ];
   return rows;
@@ -37,6 +43,28 @@ export function variableRows(sources: SourceRow[], project:Project) {
   }).filter(item=>!item.config.removed).sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity));
 }
 export type VariableRow=ReturnType<typeof variableRows>[number];
+
+export function probeSampleVars(rows: readonly VariableRow[]) {
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const chosen = new Map<string, {id:string; name:string; address:string; size:number; type:string}>();
+  const consider = (row: VariableRow) => {
+    const address = foundAddress(row);
+    if (!/^(?:0x[0-9a-fA-F]+|[0-9]+)$/.test(address)) return;
+    const source = byId.get(row.sourceId) ?? row;
+    if (chosen.has(source.id) || source.id.includes(",")) return;
+    chosen.set(source.id, {
+      id: source.id, name: source.name, address, size: typeSize(source.type), type: source.type,
+    });
+  };
+  for (const row of rows) consider(row);
+  for (const row of rows) {
+    const base = row.config.base;
+    if (!base || base === "1") continue;
+    const target = rows.find(item => item.name === base || item.id === base || item.original === base);
+    if (target) consider(target);
+  }
+  return [...chosen.values()];
+}
 
 export function foundAddress(item: {address:string; found?:boolean; config?: VariableConfig}) {
   if (item.config?.updateFromElf === false) {

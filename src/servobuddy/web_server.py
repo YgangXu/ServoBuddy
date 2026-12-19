@@ -379,7 +379,8 @@ class Handler(BaseHTTPRequestHandler):
             # Import registers raw bytes as base64 JSON; allow up to ~64 MiB decoded
             # (~89 MiB base64) plus a small JSON wrapper.
             large = path in (import_source_path,)
-            body = self.body(max_bytes=96 * 1024 * 1024 if large else 16384)
+            stream_start = path == f"{source}/streams"
+            body = self.body(max_bytes=96 * 1024 * 1024 if large else 512 * 1024 if stream_start else 16384)
             if path == "/api/v1/events/tickets":
                 project_id = body.get("project_id") or app.project_id
                 self.respond(200, server.issue_ticket(session, project_id))
