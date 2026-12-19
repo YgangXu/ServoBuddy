@@ -15,7 +15,8 @@ export function PlotTile({plot,index,children,free,selected,maximized,select,edi
   const ref=useRef<HTMLDivElement>(null);
   const [menu,setMenu]=useState(false);
   const [error,setError]=useState("");
-  const box=plot.box??{x:10+index*28,y:10+index*42,w:490,h:290};
+  // Keep both caption buttons exposed when the preceding tile is raised.
+  const box=plot.box??{x:10+index*104,y:10+index*42,w:490,h:290};
   function begin(event:PointerEvent<HTMLElement>,resize:boolean) {
     if(!free || event.button!==0 || (event.target as HTMLElement).closest("button")) return;
     event.preventDefault();
