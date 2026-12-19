@@ -159,7 +159,9 @@ class ProbeMonitorTests(unittest.TestCase):
         }), encoding="utf-8")
         os.environ["SERVOBUDDY_FAKE_PROBE"] = str(path)
         from servobuddy.probes import read_target_name
-        self.assertEqual(read_target_name("JLINK", "FAKEJ")["target"], "GD32G553")
+        named = read_target_name("JLINK", "FAKEJ")
+        self.assertEqual(named["target"], "GD32G553")
+        self.assertEqual(named["devices"], ["GD32G553"])
         self.app.connect()
         self.app.start_stream({
             "rate_hz": 40,

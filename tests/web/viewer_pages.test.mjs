@@ -109,6 +109,7 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     await page.locator(".curve-body canvas").first().focus();
     const [download] = await Promise.all([page.waitForEvent("download"),page.keyboard.press("Control+s")]);
     assert.match(download.suggestedFilename(),/\.servo\.json$/);
+    await page.locator(".curve-body canvas").first().focus();
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"),page.keyboard.press("Control+o")]);
     await chooser.setFiles([]);
     const search = page.getByRole("searchbox");
@@ -135,7 +136,8 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     await pages.getByRole("tab", {name: "Trace Viewer"}).click();
     assert.equal(await page.getByRole("region", {name: "Var Viewer"}).count(), 0);
     assert.equal(await page.getByRole("button", {name: "Add plot"}).count(), 0);
-    assert.ok(await page.getByLabel("trigger level").isDisabled());
+    assert.equal(await page.getByLabel("trigger level").isDisabled(), false);
+    assert.equal(await page.getByRole("button", {name: "STOPPED"}).isDisabled(), true);
     await page.getByLabel("core frequency").waitFor();
     await page.getByLabel("trace prescaler").waitFor();
     await page.getByText("frames total:", {exact: true}).waitFor();

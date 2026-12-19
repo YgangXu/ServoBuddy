@@ -270,7 +270,11 @@ class MonitorApplication:
                     try:
                         batch = self.source.read_hss_batch(stream.id, stream.period_ns)
                         if batch:
-                            stream.submit(batch)
+                            from dataclasses import replace
+                            for start in range(0, len(batch.rows), 1024):
+                                stream.submit(replace(
+                                    batch, first=batch.first + start, rows=batch.rows[start:start + 1024],
+                                ))
                             self._note_samples(len(batch.rows))
                             self.display_ready.set()
                     except (OSError, ValueError) as exc:

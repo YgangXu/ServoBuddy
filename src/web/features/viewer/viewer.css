@@ -849,6 +849,24 @@ ul.mcu-groups {padding: 4px}
 .mcu-page[aria-label="Trace Viewer"] .mcu-body {
   grid-template-columns: minmax(min(100%, 520px), 42%) minmax(0, 1fr);
 }
+.mcu-page[aria-label="Trace Viewer"] .mcu-plots {
+  overflow: auto;
+}
+.trace-plot {
+  margin: 0 0 8px;
+  min-width: 0;
+}
+.trace-plot figcaption {
+  font-size: 0.82rem;
+  padding: 2px 8px;
+}
+.trace-plot canvas {
+  display: block;
+  width: 100%;
+  height: 140px;
+  background: #fff;
+  border-top: 1px solid #d5dee8;
+}
 .var-layout .plot-tools > .plot-gesture-hint {color: var(--sb-muted); margin-left: auto}
 @container (max-width: 740px) {
   .var-layout .plot-tools > .plot-gesture-hint {display: none}

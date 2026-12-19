@@ -300,12 +300,27 @@ class OpenOcdReader:
 class JLinkReader:
     def __init__(self):
         self.proc = None
+        self.library = None
+        self.hss = False
+        self.variables = ()
+        self.empty = 0
+        self.threshold = 1
         self.error = ""
 
     def open(self, settings):
-        if settings.get("mode") == "HSS":
+        from .jlink_dll import connect, load_library
+        self.library = load_library()
+        if self.library is not None:
+            try:
+                connect(self.library, settings["serial"], settings["swd_khz"], settings.get("target") or "")
+            except ValueError as exc:
+                self.error = str(exc)
+                raise
             self.error = ""
             return
+        if settings.get("mode") == "HSS":
+            self.error = "J-Link library not installed"
+            raise ValueError(self.error)
         binary = shutil.which("JLinkExe") or shutil.which("JLinkExe.exe") or shutil.which("JLink")
         if not binary:
             self.error = "JLinkExe not installed"
@@ -323,6 +338,15 @@ class JLinkReader:
         self.error = ""
 
     def close(self):
+        if self.library is not None:
+            try:
+                if self.hss:
+                    self.library.JLINK_HSS_Stop()
+                self.library.JLINKARM_Close()
+            except OSError:
+                pass
+            self.hss = False
+            self.library = None
         if self.proc and self.proc.poll() is None and self.proc.stdin:
             try:
                 self.proc.stdin.write("exit\n")
@@ -333,25 +357,77 @@ class JLinkReader:
         self.proc = None
 
     def start_hss(self, variables, rate_hz):
-        library = _jlink_library()
-        if library is None:
+        from .jlink_dll import HSS_FLAG_TIMESTAMP_US, HssBlock
+        if self.library is None:
             self.error = "J-Link library not installed"
             raise ValueError(self.error)
-        try:
-            import ctypes
-            self.library = ctypes.CDLL(library)
-            start = self.library.JLINK_HSS_Start
-        except (OSError, AttributeError) as exc:
+        if len(variables) > 100:
+            self.error = "Too many memory variables specified!"
+            raise ValueError(self.error)
+        blocks = (HssBlock * len(variables))()
+        for index, item in enumerate(variables):
+            blocks[index].Addr = int(item["address"])
+            blocks[index].NumBytes = int(item["size"])
+        rate = max(1, int(rate_hz))
+        period_us = max(1, int(1_000_000 / rate))
+        result = self.library.JLINK_HSS_Start(blocks, len(variables), period_us, HSS_FLAG_TIMESTAMP_US)
+        self.threshold = max(1, int(1.0 / (1e-6 * rate) * 1_000_000))
+        self.empty = 0
+        self.variables = tuple(variables)
+        if result >= 0:
+            self.hss = True
+            self.error = ""
+            return
+        self.close()
+        if result == -3:
+            self.error = "Too many memory variables specified!"
+        elif result == -4:
+            self.error = "Target does not support HSS mode!"
+        else:
             self.error = "J-Link HSS is unavailable"
-            raise ValueError(self.error) from exc
-        self.error = "J-Link HSS is unavailable"
         raise ValueError(self.error)
 
     def read_hss(self, variables):
-        self.error = self.error or "Error reading HSS data!"
-        raise ValueError(self.error)
+        import ctypes
+        if not self.hss or self.library is None:
+            self.error = "Error reading HSS data!"
+            raise ValueError(self.error)
+        raw = ctypes.create_string_buffer(16384)
+        read_size = self.library.JLINK_HSS_Read(raw, 16384)
+        if read_size <= 0:
+            self.empty += 1
+            if self.empty > self.threshold:
+                self.error = "Error reading HSS data!"
+                raise ValueError(self.error)
+            return []
+        self.empty = 0
+        stride = 4 + sum(int(item["size"]) for item in variables)
+        if stride <= 4 or read_size > 16384:
+            self.error = "Error reading HSS data!"
+            raise ValueError(self.error)
+        entries = []
+        payload = raw.raw[:read_size]
+        for offset in range(0, read_size - stride + 1, stride):
+            entry = {}
+            cursor = offset + 4
+            for item in variables:
+                size = int(item["size"])
+                entry[int(item["address"])] = payload[cursor:cursor + size]
+                cursor += size
+            entries.append(entry)
+        if len(entries) > 2000:
+            self.error = "HSS FIFO overflow!"
+            raise ValueError(self.error)
+        return entries
 
     def read(self, address, size):
+        if self.library is not None:
+            import ctypes
+            payload = ctypes.create_string_buffer(size)
+            if self.library.JLINKARM_ReadMemEx(int(address), int(size), payload, 0) < 0:
+                self.error = "J-Link memory read failed"
+                raise ValueError(self.error)
+            return payload.raw[:size]
         if not self.proc or not self.proc.stdin or not self.proc.stdout or self.proc.poll() is not None:
             self.error = "Could not connect to the target!"
             raise ValueError(self.error)
@@ -370,15 +446,6 @@ class JLinkReader:
                     return int(token, 16).to_bytes(size, "little")
         self.error = "J-Link memory read failed"
         raise ValueError(self.error)
-
-
-def _jlink_library():
-    import ctypes.util
-    for name in ("jlinkarm", "libjlinkarm", "JLinkARM"):
-        found = ctypes.util.find_library(name)
-        if found:
-            return found
-    return None
 
 
 def reader_for(settings):
@@ -446,7 +513,7 @@ class ProbeSource:
         entries = self.reader.read_hss(self.variables)
         if not entries:
             return None
-        if len(entries) > 1024:
+        if len(entries) > 2000:
             self.reader.error = "HSS FIFO overflow!"
             raise ValueError(self.reader.error)
         first = self.index
