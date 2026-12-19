@@ -124,3 +124,16 @@ test("stopped Var Viewer exports the plot csv without writing a Dataset", {timeo
     await rm(workspace, {recursive: true, force: true});
   }
 });
+
+test("two watch names share one source column without duplicating reads",()=>{
+  const buffer=new ArrayBuffer(10);
+  const bytes=new DataView(buffer);
+  bytes.setFloat32(0,12.5,true);
+  bytes.setFloat32(5,7,true);
+  bytes.setUint8(9,1);
+  const csv=samplesToPlotCsv(buffer,[
+    {id:"watch:copy",sourceId:"speed",name:"rotor"},
+    {id:"speed",name:"speed"}
+  ],0,{t0_ns:0,period_ns:1000},["speed"]);
+  assert.equal(csv,"time [s],rotor,speed,\n0,12.5,12.5,\n");
+});

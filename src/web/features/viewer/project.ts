@@ -1,6 +1,7 @@
 import {initialPlotTree, selectGroup, type PlotTree} from "./plotTree";
 
 export interface VariableConfig {
+  sourceId?: string; removed?: boolean;
   alias?: string; unit?: string; color?: string; precision?: number;
   format?: "dec" | "hex" | "bin"; favorite?: boolean; group?: string; hidden?: boolean;
 }
@@ -40,6 +41,8 @@ export function readProject(text:string): Project {
   for (const [id,v] of Object.entries(p.variables)) {
     requireValid(str(id) && v && typeof v==="object" && !Array.isArray(v) && color(v.color) &&
       [v.unit,v.alias,v.group].every(x=>x===undefined || str(x)) && flag(v.favorite) && flag(v.hidden));
+    requireValid(flag(v.removed) && (v.sourceId === undefined ||
+      (/^watch:[0-9a-f-]{36}$/i.test(id) && str(v.sourceId) && !!v.sourceId && !v.sourceId.startsWith("watch:"))));
     requireValid(v.precision===undefined || (Number.isInteger(v.precision) && v.precision>=0 && v.precision<=10));
     requireValid(v.format===undefined || ["bin","hex","dec"].includes(v.format));
   }

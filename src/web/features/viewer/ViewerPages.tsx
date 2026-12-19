@@ -1,6 +1,7 @@
 import {useState, useRef, useEffect, type DragEvent} from "react";
 import {ProjectFiles,restoreDraft} from "./ProjectFiles";
-import {variableRows} from "./variableModel";
+import {removeWatches,watchColumns} from "./watchList";
+import {sourceRows,variableRows} from "./variableModel";
 import type {Project,VariableConfig} from "./project";
 import {useCapture} from "./useCapture";
 import {ViewerSplitter} from "./ViewerSplitter";
@@ -44,13 +45,15 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     return {...p,variables};
   });
   const source=useLiveMonitor(true,"all",refreshMs);
-  const rows=variableRows(source,project);
+  const sources=sourceRows(source,project);
+  const rows=variableRows(sources,project);
+  const byChannel = new Map(source.series.map(series=>[series.channelId,series]));
   const variables=rows.filter(r=>!r.offline);
   const catalog=new Map(variables.map(r=>[r.id,r]));
   const monitor={...source, variables,visibleIds:variables.filter(r=>!r.config.hidden).map(r=>r.id),
-    series:source.series.map(s=>{
-      const r=catalog.get(s.channelId||"");
-      return r ? {...s,name:r.name+(r.unit && r.unit!=="1"?" ("+r.unit+")":""),color:r.color}:s;
+    series:variables.flatMap(r=>{
+      const series=byChannel.get(r.sourceId);
+      return series ? [{...series,channelId:r.id,name:r.name+(r.unit && r.unit!=="1"?" ("+r.unit+")":""),color:r.color}] : [];
     })};
   const [editor, setEditor] = useState<EditTarget | null>(null);
   const [seriesMenu, setSeriesMenu] = useState<string | null>(null);
@@ -78,12 +81,13 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
       return updatePlot(current,name,{options:changeCurve(target.options ?? defaults,id,patch)});
     });
   }
-  const valueIds = variables.map(r=>r.id);
+  const valueIds = source.variables.map(r=>r.id);
   const markerKey=project.linked ? "" : tree.selectedPlot;
   const marks = markerOn[markerKey] ?? {x0: false, x1: false};
 
-  const capture = useCapture(monitor, valueIds);
-  const {view, columns} = capture;
+  const capture = useCapture(source, valueIds);
+  const {view} = capture;
+  const columns = {data:watchColumns(variables,capture.columns.data),error:capture.columns.error};
   const frame = view?.frame ?? monitor.frame;
   const live = streaming && !view;
   const follow = Boolean(monitor.subscribed && !monitor.paused && live);
@@ -175,7 +179,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           >
             {streaming ? "RUNNING" : "STOPPED"}
           </button>
-          <Variables addToPlot={selected ? ids => assignChannels(selected.name,ids) : undefined} rows={rows} data={columns.data} edit={editVariables} patch={patch} focus={monitor.selectChannel} draggedChannel={draggedChannel} />
+          <Variables sources={sources} remove={ids=>setProject(p=>({...p,...removeWatches(p,ids)}))}
+            addToPlot={selected ? ids => assignChannels(selected.name,ids) : undefined} rows={rows} data={columns.data} edit={editVariables} patch={patch} focus={(id,multi)=>{const row=catalog.get(id); if(row) source.selectChannel(row.sourceId,multi);}} draggedChannel={draggedChannel} />
           <PlotNavigator tree={tree} setTree={setTree} edit={openEditor} dropSeries={dropSeries}>
             <div className="stack">
               <label>
@@ -248,7 +253,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                   </li>
                 ))}
               </ul>
-              <PlotExport name={tree.selectedPlot} frame={frame} channels={statOptions} streaming={live} captured={view?.data} />
+              <PlotExport name={tree.selectedPlot} frame={frame} channels={statOptions} streaming={live} captured={view ? columns.data : undefined} />
             </div>
           </PlotNavigator>
         </aside>

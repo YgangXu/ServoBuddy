@@ -16,7 +16,7 @@ function downloadText(filename: string, contents: string) {
 interface Props {
   name: string;
   frame: DisplayFrame | null;
-  channels: readonly {name: string; id: string}[];
+  channels: readonly {name: string; id: string; sourceId?: string}[];
   streaming: boolean;
   captured?: ReadonlyMap<string, number[]>;
 }
@@ -42,8 +42,9 @@ export function PlotExport({name, frame, channels, streaming, captured}: Props) 
         downloadText(name + ".csv", plotCsv(time, series));
         return;
       }
-      const bytes = await readWindow(meta.first_sample_index, count, channels.map(item => item.id));
-      const csv = samplesToPlotCsv(bytes, channels, meta.first_sample_index, timeBaseFromFrame(meta));
+      const ids = [...new Set(channels.map(item=>item.sourceId ?? item.id))];
+      const bytes = await readWindow(meta.first_sample_index, count, ids);
+      const csv = samplesToPlotCsv(bytes, channels, meta.first_sample_index, timeBaseFromFrame(meta),ids);
       downloadText(`${name}.csv`, csv);
     } catch (error) {
       setExportError(error instanceof Error ? error.message : String(error));

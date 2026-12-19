@@ -4,10 +4,13 @@ import {useContext,useRef,useState} from "react";
 import type {Project,VariableConfig} from "./project";
 import {readObjects} from "@/features/firmware/elf";
 import {limits} from "./plotData";
-import {formatValue,type VariableRow} from "./variableModel";
+import {VariableEditor,type VariableEdit} from "./VariableEditor";
+import {formatValue,type SourceRow,type VariableRow} from "./variableModel";
 
 interface Props {
   rows:VariableRow[];
+  sources:SourceRow[];
+  remove:(ids:string[])=>void;
   data:ReadonlyMap<string,number[]>;
   draggedChannel:{current:ChannelDrag|null};
   addToPlot?: (ids:string[])=>void;
@@ -16,7 +19,8 @@ interface Props {
   focus:(id:string,multi:boolean)=>void;
 }
 
-export function Variables({addToPlot,rows,data,draggedChannel,patch,edit,focus}:Props) {
+export function Variables({sources,remove,addToPlot,rows,data,draggedChannel,patch,edit,focus}:Props) {
+  const [editor,setEditor] = useState<VariableEdit | null>(null);
   const highlight = useContext(ChannelHighlight);
   const anchor = useRef<string | undefined>(undefined);
   const [sort,setSort] = useState<"manual"|"asc"|"desc">("manual");
@@ -41,10 +45,26 @@ export function Variables({addToPlot,rows,data,draggedChannel,patch,edit,focus}:
   const start=Math.min(page,Math.max(0,Math.ceil(shown.length/50)-1))*50;
 
   return <section className="vars" onKeyDown={e=>{if(e.key==="Escape") setMenu(null);}}>
+    {editor && <VariableEditor request={editor} rows={rows} sources={sources} close={()=>setEditor(null)}
+      save={(id,config)=>{
+        edit([id],config); setPicked([id]); anchor.current=id;
+        if(editor.kind!=="Properties") {
+          setGroup(""); setStar(false); setQuery(config.alias ?? ""); setPage(0);
+        }
+      }}/>}
     {menu && current && <>
       <div className="var-dismiss" onPointerDown={()=>setMenu(null)} onContextMenu={e=>{e.preventDefault();setMenu(null);}}/>
       <div className="var-context" role="menu" aria-label="变量操作"
         style={{left:menu.x,top:menu.y}} onClick={()=>setMenu(null)}>
+        <button role="menuitem" onClick={()=>setEditor({kind:"New"})}>New</button>
+        <button role="menuitem" disabled={pickedRows.length!==1} onClick={()=>setEditor({kind:"Copy",row:current})}>Copy</button>
+        <button role="menuitem" onClick={()=>{
+          if (!window.confirm("从变量表和所有图中移除所选 "+pickedRows.length+" 个变量？采集通道和已录数据不会删除。")) return;
+          remove(pickedRows.map(r=>r.id));setPicked([]);anchor.current=undefined;
+          setGroup("");setQuery("");setStar(false);highlight.show();
+        }}>Delete</button>
+        <button role="menuitem" disabled={pickedRows.length!==1}
+          onClick={()=>setEditor({kind:"Properties",row:current})}>Properties</button>
         <button role="menuitem" autoFocus disabled={!addToPlot || !activeIds.length}
           onClick={()=>addToPlot?.(activeIds)}>添加到当前图 ({activeIds.length})</button>
         <button role="menuitem" onClick={()=>apply({hidden:false})}>显示所选</button>
@@ -55,6 +75,7 @@ export function Variables({addToPlot,rows,data,draggedChannel,patch,edit,focus}:
       </div>
     </>}
     <div className="var-head"><strong>Variables</strong>
+      <button disabled={!sources.length} onClick={()=>setEditor({kind:"New"})}>Add variable</button>
       <button onClick={()=>file.current?.click()}>导入 ELF</button>
       <input ref={file} type="file" hidden accept=".elf,.axf" aria-label="ELF 文件" onChange={async e=>{
         const f=e.target.files?.[0]; e.target.value="";
@@ -97,7 +118,7 @@ export function Variables({addToPlot,rows,data,draggedChannel,patch,edit,focus}:
           e.preventDefault();
           if (!selected.has(item.id)) {setPicked([item.id]);anchor.current=item.id;}
           setMenu({x:Math.max(0,Math.min(e.clientX,window.innerWidth-190)),
-            y:Math.max(0,Math.min(e.clientY,window.innerHeight-212))});
+            y:Math.max(0,Math.min(e.clientY,window.innerHeight-338))});
         }}
         onDragOver={e=>{if(sort==="manual" && draggedChannel.current) {e.preventDefault();e.dataTransfer.dropEffect="move";}}}
         onDrop={e=>{
@@ -113,7 +134,7 @@ export function Variables({addToPlot,rows,data,draggedChannel,patch,edit,focus}:
           {!item.offline && <input type="checkbox" aria-label={"显示 "+item.name} checked={!item.config.hidden}
             onChange={e=>edit([item.id],{hidden:!e.target.checked})}/>}
           <span className="mcu-swatch" style={{background:item.color}}/>
-          <button draggable title={item.original+" · "+item.unit} onDragStart={e=>{
+          <button draggable onDoubleClick={()=>setEditor({kind:"Properties",row:item})} title={item.original+" · "+item.unit} onDragStart={e=>{
             e.dataTransfer.setData("text/plain",item.id);e.dataTransfer.effectAllowed="copyMove";draggedChannel.current={
               source:item.id, ids:selected.has(item.id)?pickedRows.map(r=>r.id):[item.id]
             };

@@ -55,11 +55,14 @@ export function plotCsv(
 
 export function samplesToPlotCsv(
   buffer: ArrayBuffer,
-  channels: readonly {name: string}[],
+  channels: readonly {name: string; id?:string; sourceId?:string}[],
   first: number,
   timeBase: {t0_ns: number; period_ns: number},
+  sourceIds?: readonly string[],
 ): string {
-  const width = channels.length;
+  const width = sourceIds?.length ?? channels.length;
+  const indexes=channels.map((channel,i)=>sourceIds ? sourceIds.indexOf(channel.sourceId ?? channel.id ?? "") : i);
+  if (indexes.includes(-1)) throw new Error("导出通道与样本不匹配");
   if (width === 0) return plotCsv([], []);
   const stride = SAMPLE_STRIDE * width;
   if (buffer.byteLength % stride !== 0) throw new Error("样本长度与请求范围不一致");
@@ -77,7 +80,7 @@ export function samplesToPlotCsv(
     }
     if (!present) continue;
     time.push((timeBase.t0_ns + (first + row) * timeBase.period_ns) / 1e9);
-    values.forEach((value, column) => columns[column].values.push(value));
+    indexes.forEach((source, column) => columns[column].values.push(values[source]));
   }
   return plotCsv(time, columns);
 }

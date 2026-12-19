@@ -6,6 +6,7 @@
 import {digital} from "../../src/web/features/analysis/digitalInterval.ts";
 import {decodeColumns} from "../../src/web/features/monitor/decodeColumns.ts";
 import {pairs, switchMode, xyPath} from "../../src/web/features/viewer/plotData.ts";
+import {removeWatches,watchColumns} from "../../src/web/features/viewer/watchList.ts";
 import {newProject,readProject} from "../../src/web/features/viewer/project.ts";
 import {readObjects} from "../../src/web/features/firmware/elf.ts";
 import assert from "node:assert/strict";
@@ -64,6 +65,20 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     const speed = page.locator(".mcu-table tr").filter({hasText:"speed"});
     const color = () => speed.locator("[style]").first().evaluate(el => el.style.background);
     const before = await color();
+    const variableDialog = page.getByRole("dialog",{name:"Variable Edit"});
+    await speed.getByRole("button",{name:"speed",exact:true}).click({button:"right"});
+    await page.getByRole("menuitem",{name:"Copy",exact:true}).click();
+    await variableDialog.getByLabel("名称").fill("SpeedClone");
+    await variableDialog.getByRole("button",{name:"Done"}).click();
+    const clone = page.locator(".mcu-table").getByRole("button",{name:"SpeedClone",exact:true});
+    await clone.dblclick();
+    await variableDialog.getByLabel("分组").fill("Bench");
+    await variableDialog.getByRole("button",{name:"Done"}).click();
+    await clone.click({button:"right"});
+    page.once("dialog",prompt=>prompt.accept());
+    await page.getByRole("menuitem",{name:"Delete",exact:true}).click();
+    await clone.waitFor({state:"detached"});
+    await speed.waitFor();
     await filter.fill("speed");
     assert.equal(await color(), before);
     await filter.fill("");
@@ -296,4 +311,30 @@ test("switching plot types stores XY axes separately from time bounds", () => {
 test("XY lines never bridge a missing sample in either channel", () => {
   const path = xyPath([1,2,NaN,4,5,6],[2,3,4,5,NaN,7],n=>n,n=>n,true);
   assert.equal(path,"M1 2h0.01L2 3M4 5h0.01M6 7h0.01");
+});
+
+test("deleting a watch cleans plot bindings without deleting the source or its samples",()=>{
+  const id="watch:af119f16-0557-47de-9889-45e79241c944";
+  const p=newProject();
+  p.variables[id]={sourceId:"speed",alias:"RPM"};
+  p.order=["speed",id];
+  const plot=p.tree.groups[0].plots[0];
+  plot.seriesIds=["speed",id];
+  plot.options={mode:"XY",grid:true,xId:id,curves:[{id,hidden:true}]};
+  const samples=[1,2];
+  const mapped=watchColumns([{id,sourceId:"speed"},{id:"speed",sourceId:"speed"}],new Map([["speed",samples]]));
+  assert.equal(mapped.get(id),samples);
+  const loaded=readProject(JSON.stringify(p));
+  assert.equal(loaded.variables[id].sourceId,"speed");
+  const updated=removeWatches(loaded,[id]);
+  const result=updated.tree.groups[0].plots[0];
+  assert.deepEqual(result.seriesIds,["speed"]);
+  assert.equal(result.options.xId,"");
+  assert.deepEqual(result.options.curves,[]);
+  assert.deepEqual(updated.order,["speed"]);
+  assert.equal(updated.variables[id],undefined);
+  assert.deepEqual(plot.seriesIds,["speed",id]);
+  const removed=removeWatches(loaded,["speed"]);
+  assert.equal(removed.variables.speed.removed,true);
+  assert.equal(removed.variables[id].sourceId,"speed");
 });

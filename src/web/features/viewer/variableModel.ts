@@ -11,17 +11,33 @@ export function formatValue(value:number, config:VariableConfig) {
   return value.toFixed(config.precision??3);
 }
 
-export function variableRows(monitor:LiveMonitor, project:Project) {
-  const order=new Map(project.order.map((id,i)=>[id,i]));
+export function sourceRows(monitor:LiveMonitor, project:Project) {
+
   const rows=[
     ...monitor.variables.map(v=>({...v,address:"—",type:"f32",offline:false})),
     ...project.symbols.map(s=>({id:"elf:"+s.address+":"+s.name,name:s.name,unit:"",source:"ELF",
       address:s.address,type:s.size+" B",offline:true})),
   ];
+  return rows;
+}
+export type SourceRow = ReturnType<typeof sourceRows>[number];
+
+export function variableRows(sources: SourceRow[], project:Project) {
+  const order=new Map(project.order.map((id,i)=>[id,i]));
+  const catalog=new Map(sources.map(row=>[row.id,row]));
+  const rows=sources.map(item=>({...item,sourceId:item.id}));
+  for (const [id,config] of Object.entries(project.variables)) {
+    if (!config.sourceId) continue;
+    const source=catalog.get(config.sourceId);
+    rows.push(source ? {...source,id,sourceId:source.id} : {
+      id,sourceId:config.sourceId,name:config.sourceId,unit:"",source:"Unavailable",
+      address:"—",type:"—",offline:true,
+    });
+  }
   return rows.map((item,i)=>{
     const config=project.variables[item.id] ?? {};
     return {...item,original:item.name,name:config.alias||item.name,unit:config.unit??item.unit,
       color:config.color||COLORS[i%COLORS.length],config};
-  }).sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity));
+  }).filter(item=>!item.config.removed).sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity));
 }
 export type VariableRow=ReturnType<typeof variableRows>[number];

@@ -486,3 +486,10 @@
 .bar-track b {position:absolute; left:50%; transform:translate(-50%,-50%); white-space:nowrap;
   padding:1px 3px; background:#ffffffdf; border-radius:3px}
 .bar-chart .value-bar > span {height:24px; line-height:24px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+
+.variable-editor form {display:grid; gap:8px}
+.variable-editor label {display:grid; grid-template-columns:7em minmax(0,1fr); align-items:center}
+.variable-editor :is(input:not([type=color]),select) {box-sizing:border-box; width:100%}
+.variable-editor footer {display:flex; justify-content:flex-end; gap:6px}
+.variable-editor [role=alert] {color:#ab351c}
+.var-context {max-height:min(330px,95vh); overflow:auto}
