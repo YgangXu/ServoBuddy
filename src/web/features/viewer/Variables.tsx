@@ -122,16 +122,14 @@ export function Variables({project,sources,remove,addToPlot,rows,data,draggedCha
         }}>
         <td><input type="checkbox" aria-label={"选择 "+item.name} checked={selected.has(item.id)}
           onChange={e=>{anchor.current=item.id;setPicked(e.target.checked?[...picked,item.id]:picked.filter(id=>id!==item.id));}}/></td>
-        <td><span className="mcu-name">
+        <td onDoubleClick={event=>{
+          // Focusing a channel can reflow its name between clicks. Keep the cell as the target.
+          if (!(event.target instanceof HTMLInputElement)) setEditor({kind:"Properties",row:item});
+        }}><span className="mcu-name">
           {!item.offline && <input type="checkbox" aria-label={"显示 "+item.name} checked={!item.config.hidden}
             onChange={e=>edit([item.id],{hidden:!e.target.checked})}/>}
           <span className="mcu-swatch" style={{background:item.color}}/>
-          <button draggable onMouseDown={event=>{
-            if (event.button === 0 && event.detail === 2) {
-              event.preventDefault();
-              setEditor({kind:"Properties",row:item});
-            }
-          }} title={item.original+" · "+item.unit} onDragStart={e=>{
+          <button draggable title={item.original+" · "+item.unit} onDragStart={e=>{
             e.dataTransfer.setData("text/plain",item.id);e.dataTransfer.effectAllowed="copyMove";draggedChannel.current={
               source:item.id, ids:selected.has(item.id)?pickedRows.map(r=>r.id):[item.id]
             };
