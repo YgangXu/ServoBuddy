@@ -875,7 +875,7 @@ SSE 事件只作为状态变化提示，收到事件后按需查询权威资源�
 
 MCUViewer 1.1.0 只有两个顶层页面。ServoBuddy 按这两页各做一页，标签和分区用源码里的英文：
 
-- **Var Viewer**：菜单、STOPPED / RUNNING、变量表（Name / Address / Type）、Plots。没有 ELF 时地址显示 NOT FOUND!。仿真通道类型为 f32。Add plot 加进当前组并选中，Add group 新建组并把它变成当前组。名字按 `new plotN`、`new groupN` 全局递增。组和图按名称排序。取消可见性后，当前组的图区不再画这张图。游标、statistics 和 CSV 跟选中的那张图走。新建的图自己的序列是空的，第一张 `new plot0` 仍跟随画面上可见的通道。这些操作不改采集计划，也不拆分析页的 Chart Workspace。
+- **Var Viewer**：菜单、STOPPED / RUNNING、变量表（Name / Address / Type）、Plots。没有 ELF 时地址显示 NOT FOUND!。仿真通道类型为 f32。Add plot 加进当前组并选中，Add group 新建组并把它变成当前组。名字按 `new plotN`、`new groupN` 全局递增。组和图按名称排序。取消可见性后，当前组的图区不再画这张图。游标、statistics 和 CSV 跟选中的那张图走。新建的图自己的序列是空的，第一张 `new plot0` 仍跟随画面上可见的通道。把变量拖到图或序列列表上，这张图就改成自己的序列；右键序列可以 Delete var。Properties 打开 Plot Edit 或 Group Edit，改名时撞上已有名字会提示 Plot already exists! 或 Group already exists!。这些操作不改采集计划，也不拆分析页的 Chart Workspace。
 - **Trace Viewer**：同一菜单和启动按钮，加上 Settings、Indicators、Channels 和 Trace Plots。没有 SWO 探针时这些字段保持禁用，不生成假样本。电平触发只属于这一页。
 
 分析是 ServoBuddy 自己的页面，保留导入、资源树、Chart Workspace、属性检查器、工具库和底栏。以后增加的产品页面同样单独存在。默认打开 Var Viewer。File 菜单的 New / Open / Save 在项目配置接入前保持禁用，不把 Open 改成数据集导入。Var Viewer 的 Export plot to *.csv 在 STOPPED 之后把当前图缓冲里的原始样本写成 CSV：表头 `time [s]`，序列按名称排序，数值用 iostream 默认 6 位精度，行尾保留逗号，顺序从最旧样本到最新样本。缺样本的位置不写入。这个文件不创建、不修改 Dataset。RUNNING 时按钮不可用。同一块 Plots 区在 STOPPED 后提供 statistics：默认 OFF；选中一条序列后按 MCUViewer 1.1.0 的 AnalogResults 显示 t0、t1、t1-t0、min、max、mean、stddev。select range 用图上的区间；未选区间时统计整段缓冲，t0 和 t1 用这段的首尾样本时间。RUNNING 时 statistics 回到 OFF。
