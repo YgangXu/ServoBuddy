@@ -35,12 +35,24 @@ export function PlotNavigator({plotDrag,tree, setTree, dropSeries, edit, childre
   return <>
     <div className="plot-tree-head">
       <h2>Plots</h2>
-      <button type="button" onClick={() => { setTree(addPlot); setMenu(null); }}>
-        Add plot
-      </button>
-      <button type="button" onClick={() => { setTree(addGroup); setMenu(null); }}>
-        Add group
-      </button>
+      <div className="plot-add">
+        <button type="button" onClick={() => {
+          const next = addPlot(tree);
+          setTree(next);
+          setMenu(null);
+          edit("plot", next.selectedPlot);
+        }}>
+          Add plot
+        </button>
+        <button type="button" onClick={() => {
+          const next = addGroup(tree);
+          setTree(next);
+          setMenu(null);
+          edit("group", next.activeGroup);
+        }}>
+          Add group
+        </button>
+      </div>
     </div>
     <div className="mcu-plot-tree">
       <div className="mcu-groups" aria-label="plot groups">

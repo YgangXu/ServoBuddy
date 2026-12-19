@@ -1,4 +1,4 @@
-import {Fragment, useState, useEffect, useRef, type ReactNode, type DragEvent} from "react";
+import {Fragment, useState, useEffect, useRef, useImperativeHandle, forwardRef, type DragEvent} from "react";
 import {WaveformHost, type WaveformHostHandle} from "@/core/visualization/WaveformHost";
 import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
 import type {Columns} from "@/features/monitor/useColumns";
@@ -16,7 +16,6 @@ import type {Measurement} from "./useMeasurement";
 interface Props {
   moving: {current:string|null};
   formats: Project["variables"];
-  controls: ReactNode;
   layout:string; linked:boolean; patch:(p:Partial<Project>)=>void;
   catalog: ReadonlyMap<string,{address:string}>;
   monitor: Pick<LiveMonitor, "frame" | "series" | "visibleIds">;
@@ -33,7 +32,9 @@ interface Props {
   measurement: Pick<Measurement, "selectRange" | "setStatEdges">;
 }
 
-export function PlotCanvas({moving,formats,layout,linked,patch,controls, catalog, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
+export interface PlotCanvasHandle { fit: () => void }
+
+export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanvas({moving,formats,layout,linked,patch, catalog, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}, ref) {
   const {selectRange, setStatEdges} = measurement;
   const hostRef = useRef<WaveformHostHandle>(null);
   const all = canvasPlots(tree);
@@ -98,23 +99,11 @@ export function PlotCanvas({moving,formats,layout,linked,patch,controls, catalog
     && monitor.frame ? Math.abs(cursors.x1 - cursors.x0) *
       Math.abs(monitor.frame.time_end_ns - monitor.frame.time_start_ns) /
       Math.max(1, monitor.frame.last_sample_index - firstSample) / 1e9 : 0;
+  useImperativeHandle(ref, () => ({fit: () => hostRef.current?.fit()}), []);
   return (
     <section className="mcu-plots" aria-label="Plots">
-      {controls}
-      <div className="plot-tools">
-        <strong>Plots</strong>
-        <select aria-label="多图布局" value={layout} onChange={e => patch({layout:e.target.value})}>
-          <option value="stack">上下</option><option value="row">左右</option><option value="grid">网格</option><option value="free">自由</option>
-        </select>
-        <label><input type="checkbox" checked={linked} onChange={e=>patch({linked:e.target.checked})}/>时间轴与游标联动</label>
-        {selected && <button onClick={() => edit(selected.name)}>图形属性</button>}
-        {mode === "Curve" && <>
-          <button disabled={follow} onClick={() => hostRef.current?.fit()}>适应窗口</button>
-          <span className="plot-gesture-hint" title="刻度上滚轮缩放、拖动平移、双击复位该轴 · Shift + 左键框选时间段 · Esc 取消">滚轮缩放 · 拖动平移{stopped && " · 悬停读数"}</span>
-          {cursors.x0 != null && cursors.x1 != null && measuring &&
-            <output>Δt {numberText(cursorDelta)} s · 1/Δt {numberText(cursorDelta ? 1/cursorDelta : undefined)} Hz</output>}
-        </>}
-      </div>
+      {cursors.x0 != null && cursors.x1 != null && measuring &&
+        <output className="plot-delta">Δt {numberText(cursorDelta)} s · 1/Δt {numberText(cursorDelta ? 1/cursorDelta : undefined)} Hz</output>}
       {measuring && <div className="cursor-values" aria-label="游标测量">
         {columns.error || statOptions.map(item => {
           const column = columns.data.get(item.id);
@@ -179,4 +168,4 @@ export function PlotCanvas({moving,formats,layout,linked,patch,controls, catalog
       </div>
     </section>
   );
-}
+});

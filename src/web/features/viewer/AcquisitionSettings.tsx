@@ -17,21 +17,27 @@ export function AcquisitionSettings({monitor,symbols,...refresh}:RefreshProps & 
 }) {
   const {status,frame,link}=monitor;
   const quality=frame?.quality_summary;
-  return <div className="acq-info">
+  return <div className="acq-info acq-mcu">
+    <h3>General</h3>
+    <label className="trace-field"><span>*.elf file</span><input disabled value="" placeholder="未选择 *.elf" readOnly /></label>
+    <label className="trace-field"><span>Sampling [Hz]</span><output>{status ? status.rate_hz : "—"}</output></label>
+    <label className="trace-field"><span>显示周期</span><RefreshSelect {...refresh} label="设置显示周期"/></label>
+    <h3>Debug Probe</h3>
+    <label className="trace-field"><span>Debug probe</span>
+      <select aria-label="debug probe" disabled defaultValue="STLINK"><option>STLINK</option><option>JLINK</option></select>
+    </label>
+    <p className="acq-note">当前采集走仿真器，不连接探针。ELF 仅用于离线查看。</p>
     <fieldset><legend>Simulator</legend>
       <dl>
         <dt>数据源</dt><dd>{status?.source_id || "—"}</dd>
         <dt>连接</dt><dd>{link==="down" ? "服务连接中断" : !status ? "—" : status.connected ? "已连接" : "未连接"}</dd>
         <dt>采集状态</dt><dd>{status?.stream ?? "—"}</dd>
-        <dt>采样率</dt><dd>{status ? status.rate_hz + " Hz" : "—"}</dd>
         <dt>采集通道</dt><dd>{monitor.variables.length}</dd>
         <dt>录制状态</dt><dd>{status?.recording ?? "—"}</dd>
         <dt>离线 ELF 符号</dt><dd>{symbols}</dd>
       </dl>
-      <small>ELF 仅用于离线查看。当前不连接硬件探针。</small>
     </fieldset>
     <fieldset><legend>Display</legend>
-      <label>显示周期 <RefreshSelect {...refresh} label="设置显示周期"/></label>
       <dl>
         <dt>最近显示帧</dt><dd>{frame ? "#" + frame.first_sample_index + " – #" + frame.last_sample_index : "—"}</dd>
         <dt>显示缓冲淘汰样本</dt><dd>{status?.display?.evicted_samples ?? "—"}</dd>

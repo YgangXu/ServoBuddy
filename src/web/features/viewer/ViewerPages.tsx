@@ -6,7 +6,7 @@ import type {Project,VariableConfig} from "./project";
 import {useCapture} from "./useCapture";
 import {ViewerSplitter} from "./ViewerSplitter";
 import {AcquisitionSettings} from "./AcquisitionSettings";
-import {CaptureBar} from "./CaptureBar";
+import {CaptureBar, CaptureMenu} from "./CaptureBar";
 import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
 import {changeCurve, defaults, type CurveStyle, type Options} from "./plotData";
 import type {ChannelDrag} from "./variableSelection";
@@ -15,7 +15,7 @@ import {plotInGroup, updatePlot, addChannels, type PlotTree, removeSeries, renam
 import {useMeasurement} from "./useMeasurement";
 import {PlotEditor, type EditTarget} from "./PlotEditor";
 import {PlotNavigator} from "./PlotNavigator";
-import {PlotCanvas} from "./PlotCanvas";
+import {PlotCanvas, type PlotCanvasHandle} from "./PlotCanvas";
 import {StatisticsPanel} from "./StatisticsPanel";
 import {useViewerKeys} from "./useViewerKeys";
 import {ViewerMenu} from "./ViewerMenu";
@@ -133,6 +133,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     return null;
   };
 
+  const plotCanvas = useRef<PlotCanvasHandle>(null);
   const plotDrag = useRef<string | null>(null);
   const draggedChannel = useRef<ChannelDrag | null>(null);
   const assignChannels = (plotName: string, ids: string[], group?:string) => {
@@ -157,14 +158,26 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
 
   return (
     <section ref={viewer} className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
-      <ViewerMenu sampling={rate}
+      <ViewerMenu sampling={rate} locked={streaming}
         acquisition={<AcquisitionSettings monitor={source} symbols={project.symbols.length}
           refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})}/>}
+        tools={<CaptureMenu monitor={monitor} capture={capture}/>}
+        windowTools={<>
+          <div className="menu-row"><span>多图布局</span>
+            <select aria-label="多图布局" value={project.layout} onChange={e=>patch({layout:e.target.value})}>
+              <option value="stack">上下</option><option value="row">左右</option><option value="grid">网格</option><option value="free">自由</option>
+            </select>
+          </div>
+          <label className="menu-row"><input type="checkbox" checked={project.linked} onChange={e=>patch({linked:e.target.checked})}/>时间轴与游标联动</label>
+          {selected && <button type="button" onClick={() => openEditor("plot", selected.name)}>图形属性</button>}
+          {mode === "Curve" && <button type="button" disabled={follow} onClick={() => plotCanvas.current?.fit()}>适应窗口</button>}
+        </>}
         files={<ProjectFiles project={project} warning={warning}
         rename={name=>patch({name})} replace={replace}/>}/>
       <ChannelHighlightProvider>
       <div className="mcu-body var-layout">
         <aside className="mcu-side">
+          <CaptureBar monitor={monitor} capture={capture} />
           <button
             type="button"
             className={`mcu-run ${streaming ? "is-running" : "is-stopped"}`}
@@ -180,8 +193,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           >
             {streaming ? "RUNNING" : "STOPPED"}
           </button>
-          <Variables project={project} sources={sources} remove={ids=>setProject(p=>({...p,...removeWatches(p,ids)}))}
-            addToPlot={selected ? ids => assignChannels(selected.name,ids) : undefined} rows={rows} data={columns.data} edit={editVariables} patch={patch} focus={(id,multi)=>{const row=catalog.get(id); if(row) source.selectChannel(row.sourceId,multi);}} draggedChannel={draggedChannel} />
+          <Variables locked={streaming} project={project} sources={sources} remove={ids=>setProject(p=>({...p,...removeWatches(p,ids)}))}
+            addToPlot={selected ? ids => assignChannels(selected.name,ids) : undefined} rows={rows} edit={editVariables} patch={patch} focus={(id,multi)=>{const row=catalog.get(id); if(row) source.selectChannel(row.sourceId,multi);}} draggedChannel={draggedChannel} />
           <PlotNavigator plotDrag={plotDrag} tree={tree} setTree={setTree} edit={openEditor} dropSeries={dropSeries}>
             <div className="stack">
               <div className="plot-markers">
@@ -234,6 +247,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                     </>}
                     <button
                       type="button"
+                      className="mcu-series-name"
                       onContextMenu={event => {
                         event.preventDefault();
                         setSeriesMenu(item.id);
@@ -261,9 +275,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           </PlotNavigator>
         </aside>
         <ViewerSplitter />
-        <PlotCanvas moving={plotDrag} catalog={catalog} formats={project.variables} layout={project.layout} linked={project.linked} patch={patch}
-          controls={<CaptureBar
-          refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})} monitor={monitor} capture={capture} />}
+        <PlotCanvas ref={plotCanvas} moving={plotDrag} catalog={catalog} formats={project.variables} layout={project.layout} linked={project.linked} patch={patch}
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
           stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement} />

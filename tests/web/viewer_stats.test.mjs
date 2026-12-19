@@ -55,7 +55,11 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await preview.getByLabel("全选筛选结果").check();
     await preview.getByRole("button",{name:"取消"}).click();
     await preview.waitFor({state:"detached"});
-    assert.equal(await page.getByRole("button",{name:"更新符号地址"}).count(),0);
+    assert.equal(await page.getByRole("button",{name:"Update variable addresses"}).isDisabled(), true);
+    const openWindow = async () => {
+      const menu = page.locator(".mcu-menu details").filter({hasText:"Preferences"});
+      if (!await menu.evaluate(node => node.open)) await page.getByText("Window",{exact:true}).click();
+    };
     const statistics = page.getByLabel("statistics");
     await statistics.waitFor();
     assert.equal(await statistics.inputValue(), "");
@@ -64,6 +68,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     assert.equal(await statistics.isDisabled(), true);
     await page.getByLabel("plot series").getByText("current").waitFor();
     await page.locator(".mcu-plot-stack[data-last-sample]").waitFor();
+    await page.getByText("Options", {exact:true}).click();
     await page.getByRole("button", {name:"冻结窗口"}).click();
     await page.getByText("已冻结", {exact:true}).waitFor();
     assert.equal(await statistics.isEnabled(), true);
@@ -72,7 +77,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.getByRole("button", {name: "STOPPED"}).waitFor();
     const filter = page.locator(".mcu-side input[type='search']");
     const speed = page.locator(".mcu-table tr").filter({hasText:"speed"});
-    const color = () => speed.locator("[style]").first().evaluate(el => el.style.background);
+    const color = () => speed.getByLabel("颜色 speed").inputValue();
     const before = await color();
     const variableDialog = page.getByRole("dialog",{name:"Variable Edit"});
     await speed.getByRole("button",{name:"speed",exact:true}).click({button:"right"});
@@ -120,7 +125,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await panel.getByLabel("select range").uncheck();
     await page.getByLabel("x0 marker").check();
     await page.getByLabel("x1 marker").check();
-    await page.locator(".plot-tools output").waitFor();
+    await page.locator(".plot-delta").waitFor();
     await page.getByLabel("游标测量").getByText(/current.*Δ -?[0-9]/).waitFor();
     await canvas.hover();
     const hoverCard = page.getByLabel("悬停读数");
@@ -131,6 +136,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await canvas.hover();
     await page.mouse.wheel(0, -120);
     await page.waitForFunction(() => Number(document.querySelector(".curve-body canvas")?.dataset.zoom) > 1);
+    await openWindow();
     await page.getByRole("button", {name:"适应窗口"}).click();
     assert.equal(await canvas.getAttribute("data-zoom"), "1");
     const box = await canvas.boundingBox();
@@ -151,8 +157,10 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     assert.equal(await canvas.getAttribute("data-zoom"), "1");
     await dragTime(.75, .25);
     await page.waitForFunction(() => Math.abs(Number(document.querySelector(".curve-body canvas")?.dataset.zoom) - 2) < .05);
+    await openWindow();
     await page.getByRole("button", {name:"适应窗口"}).click();
     for (const mode of ["Bar", "Table", "XY", "Curve"]) {
+      await openWindow();
       await page.getByRole("button", {name:"图形属性"}).click();
       const dialog = page.getByRole("dialog", {name:"Plot Edit"});
       await dialog.getByLabel("图形类型").selectOption(mode);
@@ -192,6 +200,9 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
       if (mode === "Curve") await canvas.waitFor();
     }
     await page.getByRole("button", {name:"Add plot"}).click();
+    await page.getByRole("dialog", {name:"Plot Edit"}).getByRole("button", {name:"Done"}).click();
+    await page.getByRole("dialog", {name:"Plot Edit"}).waitFor({state:"hidden"});
+    await openWindow();
     await page.getByLabel("多图布局").selectOption("grid");
     const boxes = await page.locator(".mcu-plot-stack > .plot-canvas").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().x));
     assert.ok(boxes[1] > boxes[0]);
@@ -217,6 +228,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.waitForFunction(name => document.querySelector(".plot-caption span")?.textContent === name, namesBefore[1]);
     await dragFirstToLast();
     assert.deepEqual(await captions.allTextContents(), namesBefore);
+    await openWindow();
     await page.getByLabel("多图布局").selectOption("row");
     const divider = page.locator(".plot-divider");
     const widthBefore = (await tiles.first().boundingBox()).width;
@@ -229,8 +241,11 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     assert.ok(Math.abs((await tiles.first().boundingBox()).width - wider) < 1);
     await divider.dblclick();
     assert.ok(Math.abs((await tiles.first().boundingBox()).width - widthBefore) < 1);
-    await page.getByRole("button",{name:"speed",exact:true}).first().click();
-    await page.getByLabel("别名").fill("Rotor");
+    await page.locator(".mcu-table").getByRole("button",{name:"speed",exact:true}).dblclick();
+    await page.getByRole("dialog",{name:"Variable Edit"}).getByLabel("名称").fill("Rotor");
+    await page.getByRole("dialog",{name:"Variable Edit"}).getByRole("button",{name:"Done"}).click();
+    await page.getByRole("dialog",{name:"Variable Edit"}).waitFor({state:"hidden"});
+    await openWindow();
     await page.getByLabel("多图布局").selectOption("free");
     await page.getByLabel("时间轴与游标联动").check();
     await page.getByRole("button",{name:"图形菜单"}).last().click();
@@ -239,6 +254,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.getByText("File",{exact:true}).first().click();
     const [saved] = await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"Save",exact:true}).click()]);
     assert.match(saved.suggestedFilename(),/servo\.json$/);
+    await openWindow();
     await page.getByLabel("多图布局").selectOption("row");
     await page.getByLabel("打开工程文件").setInputFiles(await saved.path());
     await page.waitForFunction(()=>document.querySelector(".mcu-plot-stack")?.dataset.layout==="free");
