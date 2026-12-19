@@ -18,6 +18,7 @@ interface Props {
   onCursor?: (sampleIndex: number) => void;
   axisLabel?: (sampleIndex: number) => string;
   axisUnit?: "s";
+  sampleMarkers?: boolean;
   /** follow locks the latest window. inspect keeps zoom and pan. */
   view?: "fit" | "follow" | "inspect";
   /** Stopped MCUViewer curve: x0 and x1 drag lines instead of a click cursor. */
@@ -39,6 +40,7 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
   onCursor,
   axisLabel,
   axisUnit,
+  sampleMarkers = false,
   view = "fit",
   markers = false,
   onMarkers,
@@ -82,6 +84,7 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
       (index: number) => cursorRef.current?.(index),
       axisLabel || null,
       axisUnit || null,
+      sampleMarkers,
     );
     chart.onMarkers = markers => markersRef.current?.(markers);
     chart.onStatsRange = range => statsRef.current?.(range);
@@ -90,7 +93,7 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
       chart.close();
       chartRef.current = null;
     };
-  }, [axisLabel, axisUnit]);
+  }, [axisLabel, axisUnit, sampleMarkers]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -109,7 +112,7 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
     chart.setStats(stats && view === "inspect");
     // Follow and result updates fit the window. Inspect keeps the user's zoom.
     if (view !== "inspect") chart.fit();
-  }, [frame, series, highlight, axisLabel, axisUnit, view, markers, playhead, stats]);
+  }, [frame, series, highlight, axisLabel, axisUnit, sampleMarkers, view, markers, playhead, stats]);
 
   return (
     <canvas

@@ -42,13 +42,14 @@ class AmplitudeAxis {
 }
 
 export class Waveform {
-  constructor(canvas, onCursor, axisLabel = null, axisUnit = null) {
+  constructor(canvas, onCursor, axisLabel = null, axisUnit = null, sampleMarkers = false) {
     this.canvas = canvas;
     this.amplitude = new AmplitudeAxis();
     this.context = canvas.getContext("2d");
     this.onCursor = onCursor;
     this.axisLabel = axisLabel;
     this.axisUnit = axisUnit;
+    this.sampleMarkers = sampleMarkers;
     this.zoom = 1;
     this.offset = 0;
     this.cursor = null;
@@ -580,7 +581,7 @@ export class Waveform {
     }
     g.save();
     if (style?.dash==="true") g.setLineDash([6,4]);
-    drawTraces(g, projected.traces, x, y, Number(style?.width)||1.2);
+    drawTraces(g, projected.traces, x, y, Number(style?.width)||1.2, this.sampleMarkers);
     g.restore();
     if (this.statsX0 != null && this.statsX1 != null && this.frame) {
       const leftEdge = x(Math.min(this.statsX0, this.statsX1));

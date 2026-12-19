@@ -76,6 +76,14 @@ export function XYPlot({name,options,x,ys}: {name:string; options:Options; x:Row
         {tracks.map(({row,count})=><path key={row.channelId} data-pairs={count} stroke={row.color}
           strokeLinecap="round" strokeWidth={options.width??2.6} fill="none"
           d={xyPath(x.values,row.values,a=>255+(a-cx)*255/dx,b=>101-(b-cy)*101/dy,!!options.trajectory)}/>)}
+        {tracks.flatMap(({row}) => row.values.flatMap((value, index) => {
+          const axis = x.values[index];
+          if (!Number.isFinite(axis) || !Number.isFinite(value)) return [];
+          const px = 255 + (axis - cx) * 255 / dx;
+          const py = 101 - (value - cy) * 101 / dy;
+          if (!Number.isFinite(px) || !Number.isFinite(py)) return [];
+          return [<circle key={row.channelId + ":" + index} cx={px} cy={py} r={2} fill={row.color}/>];
+        }))}
       </svg>
       {valid && [0,1,2,3,4].map(i=><g key={i} fontSize="11" fill="#49617c">
         <text x="67" y={14+i*50.5} textAnchor="end">{numberText(cy+dy*(1-i/2))}</text>

@@ -20,6 +20,7 @@ export class Waveform {
     onCursor: (sampleIndex: number) => void,
     axisLabel?: ((sampleIndex: number) => string) | null,
     axisUnit?: "s" | null,
+    sampleMarkers?: boolean,
   );
   fit(): void;
   update(frame: unknown, series: unknown[]): void;

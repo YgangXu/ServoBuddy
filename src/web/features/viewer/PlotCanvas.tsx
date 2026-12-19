@@ -162,6 +162,7 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
                 frame={monitor.frame}
                 series={visible}
                 axisUnit="s"
+                sampleMarkers
                 view={follow ? "follow" : "inspect"}
                 markers={plot.name === tree.selectedPlot}
                 stats={plot.name === tree.selectedPlot && selectRange && !follow}
