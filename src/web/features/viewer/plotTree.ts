@@ -29,7 +29,7 @@ export interface PlotTree {
 
 export function initialPlotTree(): PlotTree {
   return {
-    groups: [{name: "new group0", plots: [{name: "new plot0", visible: true, seriesIds: null}]}],
+    groups: [{name: "new group0", plots: [{name: "new plot0", visible: true, seriesIds: []}]}],
     activeGroup: "new group0",
     selectedPlot: "new plot0",
   };

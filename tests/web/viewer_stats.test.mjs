@@ -74,10 +74,13 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     const statistics = page.getByLabel("statistics");
     await statistics.waitFor();
     assert.equal(await statistics.inputValue(), "");
+    const series = page.getByLabel("plot series");
+    await page.locator(".mcu-table").getByRole("button", {name: "speed", exact: true}).dragTo(series);
+    await page.locator(".mcu-table").getByRole("button", {name: "current", exact: true}).dragTo(series);
     await page.getByRole("button", {name: "STOPPED"}).click();
     await page.getByRole("button", {name: "RUNNING"}).waitFor();
     assert.equal(await statistics.isDisabled(), true);
-    await page.getByLabel("plot series").getByText("current").waitFor();
+    await series.getByText("current").waitFor();
     await page.locator(".mcu-plot-stack[data-last-sample]").waitFor();
     await page.getByRole("button", {name: "RUNNING"}).click();
     await page.getByRole("button", {name: "STOPPED"}).waitFor();

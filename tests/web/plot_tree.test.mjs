@@ -88,9 +88,12 @@ test("range selection follows filtered order; control toggles and block moves pr
 test("batch channel assignment keeps followed channels and deduplicates the new series", () => {
   const tree=addPlot(initialPlotTree());
   const result=addChannels(tree,"new plot0",["speed","current","speed"],["voltage","speed"]);
-  assert.deepEqual(result.groups[0].plots[0].seriesIds,["voltage","speed","current"]);
+  assert.deepEqual(result.groups[0].plots[0].seriesIds,["speed","current"]);
   assert.deepEqual(result.groups[0].plots[1].seriesIds,[]);
-  assert.equal(tree.groups[0].plots[0].seriesIds,null);
+  assert.deepEqual(tree.groups[0].plots[0].seriesIds,[]);
+  const legacy=initialPlotTree();
+  legacy.groups[0].plots[0].seriesIds=null;
+  assert.deepEqual(addChannels(legacy,"new plot0",["current"],["voltage","speed"]).groups[0].plots[0].seriesIds,["voltage","speed","current"]);
 });
 
 test("tables precede charts until a user arranges the tiles", () => {
@@ -119,7 +122,8 @@ test("plot assignments and checkbox visibility filter one shared frame independe
   const frame = [{channelId: "speed"}, {channelId: "current"}];
   const tree = addPlot(initialPlotTree());
   const [live, empty] = tree.groups[0].plots;
-  assert.deepEqual(seriesForPlot(live, frame, ["current"]), [frame[1]]);
+  assert.deepEqual(seriesForPlot(live, frame, ["current"]), []);
+  assert.deepEqual(seriesForPlot({...live, seriesIds: null}, frame, ["current"]), [frame[1]]);
   assert.deepEqual(seriesForPlot(empty, frame, ["current"]), []);
   const assigned = addSeries(tree, empty.name, "speed").groups[0].plots[1];
   assert.deepEqual(seriesForPlot(assigned, frame, ["current"]), [frame[0]]);
@@ -180,7 +184,11 @@ test("rename rejects a taken plot name and a drop adds one series", () => {
   const once = addSeries(empty, "new plot1", "speed");
   const twice = addSeries(once, "new plot1", "speed");
   assert.deepEqual(twice.groups[0].plots[1].seriesIds, ["speed"]);
-  const followed = addSeries(initialPlotTree(), "new plot0", "current", ["speed"]);
+  const blank = addSeries(initialPlotTree(), "new plot0", "current", ["speed"]);
+  assert.deepEqual(blank.groups[0].plots[0].seriesIds, ["current"]);
+  const legacy = initialPlotTree();
+  legacy.groups[0].plots[0].seriesIds = null;
+  const followed = addSeries(legacy, "new plot0", "current", ["speed"]);
   assert.deepEqual(followed.groups[0].plots[0].seriesIds, ["speed", "current"]);
   assert.deepEqual(removeSeries(followed, "new plot0", "speed").groups[0].plots[0].seriesIds, ["current"]);
 });
