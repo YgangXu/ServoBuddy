@@ -2,12 +2,13 @@ import {ChannelHighlight} from "./ChannelHighlight";
 import {moveVariables,selectVariables,type ChannelDrag} from "./variableSelection";
 import {useContext,useRef,useState} from "react";
 import type {Project,VariableConfig} from "./project";
-import {readObjects} from "@/features/firmware/elf";
+import {SymbolImport} from "./SymbolImport";
 import {limits} from "./plotData";
 import {VariableEditor,type VariableEdit} from "./VariableEditor";
 import {formatValue,type SourceRow,type VariableRow} from "./variableModel";
 
 interface Props {
+  project:Project;
   rows:VariableRow[];
   sources:SourceRow[];
   remove:(ids:string[])=>void;
@@ -19,7 +20,7 @@ interface Props {
   focus:(id:string,multi:boolean)=>void;
 }
 
-export function Variables({sources,remove,addToPlot,rows,data,draggedChannel,patch,edit,focus}:Props) {
+export function Variables({project,sources,remove,addToPlot,rows,data,draggedChannel,patch,edit,focus}:Props) {
   const [editor,setEditor] = useState<VariableEdit | null>(null);
   const highlight = useContext(ChannelHighlight);
   const anchor = useRef<string | undefined>(undefined);
@@ -29,8 +30,6 @@ export function Variables({sources,remove,addToPlot,rows,data,draggedChannel,pat
   const [group,setGroup]=useState("");
   const [star,setStar]=useState(false);
   const [picked,setPicked]=useState<string[]>([]);
-  const [message,setMessage]=useState("");
-  const file=useRef<HTMLInputElement>(null);
   const groups=[...new Set(rows.map(r=>r.config.group).filter(Boolean))];
   const shown=rows.filter(r=>(!star||r.config.favorite) && (!group||r.config.group===group) &&
     (r.name+" "+r.original+" "+r.address).toLowerCase().includes(query.trim().toLowerCase()));
@@ -76,23 +75,14 @@ export function Variables({sources,remove,addToPlot,rows,data,draggedChannel,pat
     </>}
     <div className="var-head"><strong>Variables</strong>
       <button disabled={!sources.length} onClick={()=>setEditor({kind:"New"})}>Add variable</button>
-      <button onClick={()=>file.current?.click()}>导入 ELF</button>
-      <input ref={file} type="file" hidden accept=".elf,.axf" aria-label="ELF 文件" onChange={async e=>{
-        const f=e.target.files?.[0]; e.target.value="";
-        if(!f) return;
-        try {
-          if(f.size>64*1024*1024) throw new Error("文件超过 64 MiB");
-          const symbols=readObjects(await f.arrayBuffer());
-          patch({symbols}); setPicked([]); setPage(0); setGroup(""); setQuery(""); setStar(false);
-          setMessage("离线符号 "+symbols.length+" 项"+(symbols.length===2000?"（显示上限）":""));
-        } catch(err) { setMessage(String(err)); }
+      <SymbolImport project={project} commit={changes=>{
+        patch(changes);setPicked([]);anchor.current=undefined;setPage(0);setGroup("");setQuery("");setStar(false);
       }}/>
       <button aria-pressed={star} title="仅收藏" onClick={()=>setStar(!star)}>★</button>
       <select aria-label="筛选变量组" value={group} onChange={e=>setGroup(e.target.value)}>
         <option value="">全部分组</option>{groups.map(g=><option key={g}>{g}</option>)}
       </select>
     </div>
-    {message && <small>{message}</small>}
     <input type="search" placeholder="搜索变量、别名、地址" aria-label="search" value={query}
       onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
     <div className="var-order">

@@ -179,7 +179,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           >
             {streaming ? "RUNNING" : "STOPPED"}
           </button>
-          <Variables sources={sources} remove={ids=>setProject(p=>({...p,...removeWatches(p,ids)}))}
+          <Variables project={project} sources={sources} remove={ids=>setProject(p=>({...p,...removeWatches(p,ids)}))}
             addToPlot={selected ? ids => assignChannels(selected.name,ids) : undefined} rows={rows} data={columns.data} edit={editVariables} patch={patch} focus={(id,multi)=>{const row=catalog.get(id); if(row) source.selectChannel(row.sourceId,multi);}} draggedChannel={draggedChannel} />
           <PlotNavigator tree={tree} setTree={setTree} edit={openEditor} dropSeries={dropSeries}>
             <div className="stack">

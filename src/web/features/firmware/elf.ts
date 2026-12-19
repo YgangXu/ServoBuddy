@@ -1,5 +1,9 @@
 /** Offline symbol metadata only. No probe, memory reads or executable loading. */
 export function readObjects(buffer:ArrayBuffer) {
+  return inspectObjects(buffer).objects;
+}
+
+export function inspectObjects(buffer:ArrayBuffer) {
   const d=new DataView(buffer);
   function check(ok:boolean) { if(!ok) throw new Error("ELF 格式错误或超出解析限制"); }
   check(d.byteLength>=52 && d.byteLength<=64*1024*1024 && d.getUint32(0)===0x7f454c46);
@@ -40,10 +44,10 @@ export function readObjects(buffer:ArrayBuffer) {
       const size=word(p+(wide?16:8));
       if(!Number.isSafeInteger(size) || !name || seen.has(address+":"+name)) continue;
       seen.add(address+":"+name);
+      if(objects.length>=2000) return {objects,truncated:true};
       objects.push({name,address,size});
-      if(objects.length>=2000) return objects;
     }
   }
   if(!objects.length) throw new Error("未找到已定义的对象符号，请使用含符号表的 ELF");
-  return objects;
+  return {objects,truncated:false};
 }

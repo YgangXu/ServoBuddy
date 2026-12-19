@@ -8,6 +8,7 @@ import {decodeColumns} from "../../src/web/features/monitor/decodeColumns.ts";
 import {pairs, switchMode, xyPath} from "../../src/web/features/viewer/plotData.ts";
 import {removeWatches,watchColumns} from "../../src/web/features/viewer/watchList.ts";
 import {newProject,readProject} from "../../src/web/features/viewer/project.ts";
+import {applySymbols,planSymbols,symbolId} from "../../src/web/features/viewer/symbolUpdate.ts";
 import {readObjects} from "../../src/web/features/firmware/elf.ts";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
@@ -47,6 +48,14 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
     await page.goto(`${origin}/workbench/`);
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    const elf = page.getByLabel("ELF 文件",{exact:true});
+    const preview = page.getByRole("dialog",{name:"ELF 符号预览"});
+    await elf.setInputFiles({name:"demo.elf",mimeType:"application/octet-stream",buffer:Buffer.from(elfFixture())});
+    await preview.getByRole("searchbox").fill("0x1000");
+    await preview.getByLabel("全选筛选结果").check();
+    await preview.getByRole("button",{name:"取消"}).click();
+    await preview.waitFor({state:"detached"});
+    assert.equal(await page.getByRole("button",{name:"更新符号地址"}).count(),0);
     const statistics = page.getByLabel("statistics");
     await statistics.waitFor();
     assert.equal(await statistics.inputValue(), "");
@@ -274,7 +283,7 @@ test("project version and bad axes fail closed without replacing defaults",()=>{
   assert.throws(()=>readProject(JSON.stringify(p)));
 });
 
-test("ELF32 object reader ignores undefined symbols and rejects truncated tables",()=>{
+function elfFixture(){
   const bytes=new Uint8Array(240), d=new DataView(bytes.buffer);
   bytes.set([127,69,76,70,1,1,1]);
   const word=(at,value)=>d.setUint32(at,value,true);
@@ -283,6 +292,11 @@ test("ELF32 object reader ignores undefined symbols and rejects truncated tables
   word(136,3);word(148,204);word(152,8);
   word(188,1);word(192,4096);word(196,4);bytes[200]=17;bytes[202]=1;
   bytes.set(new TextEncoder().encode("speed"),205);
+  return bytes;
+}
+
+test("ELF32 object reader ignores undefined symbols and rejects truncated tables",()=>{
+  const bytes=elfFixture();
   assert.deepEqual(readObjects(bytes.buffer),[{name:"speed",address:"0x1000",size:4}]);
   assert.throws(()=>readObjects(bytes.buffer.slice(0,193)));
 });
@@ -337,4 +351,40 @@ test("deleting a watch cleans plot bindings without deleting the source or its s
   const removed=removeWatches(loaded,["speed"]);
   assert.equal(removed.variables.speed.removed,true);
   assert.equal(removed.variables[id].sourceId,"speed");
+});
+
+test("confirmed offline moves retain aliases, watch references and order",()=>{
+  const project=newProject();
+  const before={name:"speed",address:"0x1000",size:4};
+  const after={...before,address:"0x2000"};
+  const watch="watch:af119f16-0557-47de-9889-45e79241c944";
+  project.symbols=[before];
+  project.order=["speed",symbolId(before),watch];
+  project.variables[symbolId(before)]={alias:"RPM",group:"offline"};
+  project.variables[watch]={sourceId:symbolId(before),alias:"backup"};
+  const plan=planSymbols(project,[after],true,false);
+  assert.equal(plan[0].allowed,true);
+  const next=readProject(JSON.stringify({...project,...applySymbols(project,plan)}));
+  assert.equal(next.variables[watch].sourceId,symbolId(after));
+  assert.equal(next.variables[symbolId(after)].alias,"RPM");
+  assert.equal(next.variables[symbolId(before)],undefined);
+  assert.deepEqual(next.order,["speed",symbolId(after),watch]);
+  assert.equal(project.symbols[0].address,"0x1000");
+  assert.equal(planSymbols(project,[after],false,false)[0].reason,"新增");
+  assert.equal(planSymbols(project,[before],false,false)[0].allowed,false);
+});
+
+test("missing, ambiguous, resized, truncated and conflicting symbols cannot replace existing metadata",()=>{
+  const project=newProject();
+  const before={name:"speed",address:"0x1000",size:4};
+  const after={...before,address:"0x2000"};
+  project.symbols=[before];
+  for (const [incoming,truncated] of [[[],false],[[after,{...after,address:"0x3000"}],false],
+    [[{...after,size:8}],false],[[after],true]]) {
+    const plan=planSymbols(project,incoming,true,truncated);
+    assert.equal(plan[0].allowed,false);
+    assert.deepEqual(applySymbols(project,plan).symbols,[before]);
+  }
+  project.variables[symbolId(after)]={alias:"reserved"};
+  assert.equal(planSymbols(project,[after],true,false)[0].allowed,false);
 });

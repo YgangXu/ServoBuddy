@@ -1,3 +1,4 @@
+import {symbolId} from "./symbolUpdate";
 import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
 import type {Project,VariableConfig} from "./project";
 import {COLORS} from "@/services/api/samples";
@@ -15,7 +16,7 @@ export function sourceRows(monitor:LiveMonitor, project:Project) {
 
   const rows=[
     ...monitor.variables.map(v=>({...v,address:"—",type:"f32",offline:false})),
-    ...project.symbols.map(s=>({id:"elf:"+s.address+":"+s.name,name:s.name,unit:"",source:"ELF",
+    ...project.symbols.map(s=>({id:symbolId(s),name:s.name,unit:"",source:"ELF",
       address:s.address,type:s.size+" B",offline:true})),
   ];
   return rows;
