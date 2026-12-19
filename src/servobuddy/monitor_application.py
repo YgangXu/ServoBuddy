@@ -63,8 +63,10 @@ class MonitorApplication:
                 "id": item["id"], "name": item["name"], "unit": item.get("unit") or "",
                 "source": self.source.probe_kind, "address": item["address_text"], "type": item["type"],
             } for item in self.source.variables]
-        return [{"id": id_, "name": name, "unit": unit, "source": "Simulator"}
-                for id_, name, unit in self.source.channels]
+        return [{
+            "id": id_, "name": name, "unit": unit, "source": "Simulator",
+            "address": "0x" + format(0x20001000 + index * 4, "x"), "type": "float",
+        } for index, (id_, name, unit) in enumerate(self.source.channels)]
 
     def status(self):
         stream = self.stream

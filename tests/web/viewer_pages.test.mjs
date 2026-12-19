@@ -64,6 +64,11 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     await page.getByRole("columnheader", {name: "Name"}).waitFor();
     await page.getByRole("columnheader", {name: "Address"}).waitFor();
     await page.getByRole("columnheader", {name: "Type"}).waitFor();
+    await page.getByRole("button", {name: "Add variable"}).click();
+    await page.getByRole("button", {name: "-new0"}).waitFor();
+    await page.getByRole("cell", {name: "0x20000000"}).waitFor();
+    await page.getByRole("cell", {name: "0x20001000"}).waitFor();
+    assert.equal(await page.getByText("NOT FOUND!").count(), 0);
     await page.getByRole("button", {name: "Add plot"}).waitFor();
     assert.equal(await page.getByLabel("分析工具库").count(), 0);
 

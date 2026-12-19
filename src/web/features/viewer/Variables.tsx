@@ -30,13 +30,23 @@ export function Variables({project,sources,remove,symbols,rows,draggedChannel,pa
     return prefix + index;
   }
   function addVariable(source:VariableRow | undefined, copy:boolean) {
-    const origin = source ?? rows.find(item => !item.offline) ?? rows[0];
-    if (!origin || rows.length >= 5000) return;
-    const alias = copy ? nextName(origin.name + "_copy_") : nextName("-new");
+    if (rows.length >= 5000) return;
     const id = "watch:" + crypto.randomUUID();
+    if (copy) {
+      if (!source) return;
+      const alias = nextName(source.name + "_copy_");
+      patch({
+        variables:{...project.variables,[id]:{...source.config, alias, sourceId:source.sourceId,
+          color:source.color, hidden:true, removed:undefined}},
+        order:[...project.order.filter(item => item !== id), id],
+      });
+      setPicked([id]);
+      return;
+    }
+    const alias = nextName("-new");
     patch({
-      variables:{...project.variables,[id]:{...(copy ? origin.config : {}), alias, sourceId:origin.sourceId,
-        color:copy ? origin.color : undefined, hidden:true, removed:undefined}},
+      variables:{...project.variables,[id]:{alias, sourceId:"manual", address:"0x20000000", baseType:"unknown",
+        trackedName:alias, updateFromElf:false, hidden:true}},
       order:[...project.order.filter(item => item !== id), id],
     });
     setPicked([id]);
@@ -72,7 +82,7 @@ export function Variables({project,sources,remove,symbols,rows,draggedChannel,pa
       <div className="var-dismiss" onPointerDown={()=>setMenu(null)} onContextMenu={e=>{e.preventDefault();setMenu(null);}}/>
       <div className="var-context" role="menu" aria-label="变量操作"
         style={{left:menu.x,top:menu.y}} onClick={()=>setMenu(null)}>
-        <button role="menuitem" onClick={()=>addVariable(current,false)}>New</button>
+        <button role="menuitem" onClick={()=>addVariable(undefined,false)}>New</button>
         <button role="menuitem" disabled={pickedRows.length!==1} onClick={()=>addVariable(current,true)}>Copy</button>
         <button role="menuitem" onClick={()=>{
           remove(pickedRows.map(r=>r.id));setPicked([]);anchor.current=undefined;
@@ -86,7 +96,7 @@ export function Variables({project,sources,remove,symbols,rows,draggedChannel,pa
       <span className="var-help" title="Select your *.elf file in the Options->Acqusition Settings to import or update the variables.">?</span>
     </div>
     <div className="var-actions">
-      <button disabled={!sources.length} onClick={()=>addVariable(undefined,false)}>Add variable</button>
+      <button onClick={()=>addVariable(undefined,false)}>Add variable</button>
       <SymbolImport ref={symbols} project={project} refreshOnElf={refreshOnElf} stopOnElf={stopOnElf} onElfChange={onElfChange}
         commit={changes=>{
         patch(changes);setPicked([]);anchor.current=undefined;setPage(0);setQuery("");

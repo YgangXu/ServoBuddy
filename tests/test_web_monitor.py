@@ -248,8 +248,9 @@ class LocalHTTPMonitorTests(unittest.TestCase):
         datasets = f"/api/v1/projects/{status['project_id']}/datasets"
         variables = self.json(source + "/variables")
         self.assertEqual(
-            [(item["name"], item["unit"], item["source"]) for item in variables],
-            [("speed", "rad/s", "Simulator"), ("current", "A", "Simulator")],
+            [(item["name"], item["unit"], item["source"], item["address"], item["type"]) for item in variables],
+            [("speed", "rad/s", "Simulator", "0x20001000", "float"),
+             ("current", "A", "Simulator", "0x20001004", "float")],
         )
         self.assertNotIn("elf", json.dumps(variables).lower())
         rejected = self.json(datasets, "POST", {"channel_ids": ["speed"]}, expected=422)
