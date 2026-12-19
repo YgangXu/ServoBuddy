@@ -1,0 +1,126 @@
+"""MCUViewer 1.1.0 sample interpretation used by the acquisition log."""
+
+import struct
+
+
+def _type_size(kind):
+    if kind in ("uint8_t", "int8_t"):
+        return 1
+    if kind in ("uint16_t", "int16_t"):
+        return 2
+    return 4
+
+
+def _source_type(kind):
+    return "float" if kind == "f32" else kind
+
+
+def _mask(config):
+    text = str(config.get("mask") or "0xFFFFFFFF")
+    text = text[2:] if text[:2].lower() == "0x" else text
+    try:
+        return int(text, 16) & 0xFFFFFFFF
+    except ValueError:
+        return 0xFFFFFFFF
+
+
+def _to_raw(value, kind):
+    kind = _source_type(kind)
+    if kind == "float":
+        return struct.unpack("<I", struct.pack("<f", float(value)))[0]
+    width = _type_size(kind)
+    truncated = int(value)
+    if width == 1:
+        return truncated & 0xFF
+    if width == 2:
+        return truncated & 0xFFFF
+    return truncated & 0xFFFFFFFF
+
+
+def _from_raw(raw, kind):
+    kind = _source_type(kind)
+    raw &= 0xFFFFFFFF
+    if kind == "float":
+        return struct.unpack("<f", struct.pack("<I", raw))[0]
+    if kind == "int8_t":
+        value = raw & 0xFF
+        return value - 256 if value >= 128 else value
+    if kind == "int16_t":
+        value = raw & 0xFFFF
+        return value - 65536 if value >= 32768 else value
+    if kind == "int32_t":
+        return raw - 0x100000000 if raw >= 0x80000000 else raw
+    width = _type_size(kind)
+    if width == 1:
+        return raw & 0xFF
+    if width == 2:
+        return raw & 0xFFFF
+    return raw
+
+
+def _signed_raw(raw, kind):
+    width = _type_size(_source_type(kind))
+    if width == 1:
+        value = raw & 0xFF
+        return value - 256 if value >= 128 else value
+    if width == 2:
+        value = raw & 0xFFFF
+        return value - 65536 if value >= 32768 else value
+    raw &= 0xFFFFFFFF
+    return raw - 0x100000000 if raw >= 0x80000000 else raw
+
+
+def _passthrough(view):
+    config = view.get("config") or {}
+    kind = _source_type(config.get("baseType") or view.get("type") or "")
+    shift = int(config.get("shift") or 0)
+    high = config.get("highLevel")
+    return (
+        shift == 0
+        and _mask(config) == 0xFFFFFFFF
+        and (not high or high == "-")
+        and (kind == "float" or kind == _source_type(view.get("type") or ""))
+    )
+
+
+def _base_number(config, bases):
+    text = str(config.get("base") or "1")
+    if text in bases:
+        return bases[text]
+    try:
+        numeric = float(text)
+    except ValueError:
+        return 1
+    return numeric if numeric != 0 else 1
+
+
+def transform_sample(value, view, bases=None):
+    bases = bases or {}
+    if not isinstance(value, (int, float)) or value != value:
+        return value
+    if _passthrough(view):
+        return value
+    config = view.get("config") or {}
+    kind = config.get("baseType") or view.get("type") or "uint32_t"
+    shift = max(0, min(63, int(config.get("shift") or 0))) & 31
+    raw = ((_to_raw(value, view.get("type") or kind) & 0xFFFFFFFF) >> shift) & _mask(config)
+    high = config.get("highLevel")
+    if high in ("signed fixed point", "unsigned fixed point"):
+        bits = max(0, min(_type_size(kind) * 8 - 1, int(config.get("fractionalBits") or 15)))
+        integer = _signed_raw(raw, kind) if high == "signed fixed point" else raw & 0xFFFFFFFF
+        return (integer / (1 << bits)) * _base_number(config, bases)
+    return _from_raw(raw, kind)
+
+
+def transform_log(views, values):
+    """Two-pass interpretation so a fractional base can name another logged series."""
+    first = [transform_sample(value, view) if value is not None else None for view, value in zip(views, values)]
+    bases = {}
+    for view, value in zip(views, first):
+        if isinstance(value, (int, float)) and value == value:
+            bases[view.get("name") or ""] = value
+            bases[view.get("id") or ""] = value
+    return [
+        None if value is None else transform_sample(value, view, bases)
+        for view, value in zip(views, values)
+    ]

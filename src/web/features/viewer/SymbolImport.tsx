@@ -1,120 +1,205 @@
-import {useEffect,useMemo,useRef,useState} from "react";
+import {forwardRef,useEffect,useImperativeHandle,useMemo,useRef,useState} from "react";
 import type {Project,SymbolInfo} from "./project";
-import {applySymbols,planSymbols,type SymbolChange} from "./symbolUpdate";
+import {applySymbols,planSymbols,symbolId} from "./symbolUpdate";
+import {inspectObjects} from "../firmware/elf";
+import {HelpMark} from "./HelpMark";
+import {loadElf, saveElf} from "./elfCache";
 
 interface Props {
   project:Project;
   commit:(changes:Partial<Project>)=>void;
+  refreshOnElf?:boolean;
+  stopOnElf?:boolean;
+  onElfChange?:()=>void;
 }
-type Preview = {file:string; update:boolean; truncated:boolean; changes:SymbolChange[]};
+export interface SymbolImportHandle {choose:()=>void}
 
-export function SymbolImport({project,commit}:Props) {
+export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function SymbolImport({
+  project,commit,refreshOnElf,stopOnElf,onElfChange,
+}, ref) {
   const file=useRef<HTMLInputElement>(null);
-  const updating=useRef(false);
+  const chosen=useRef<File | null>(null);
+  const handle=useRef<FileSystemFileHandle | null>(null);
+  const stamp=useRef(0);
   const worker=useRef<Worker | null>(null);
   const sequence=useRef(0);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
-  const [preview,setPreview]=useState<Preview>();
+  const [open,setOpen]=useState(false);
+  const [objects,setObjects]=useState<SymbolInfo[]>([]);
+  const [stale,setStale]=useState(false);
+  const [spin,setSpin]=useState(0);
+  useImperativeHandle(ref, () => ({choose: () => { void chooseFile(); }}));
+  async function chooseFile() {
+    const picker = (window as Window & {showOpenFilePicker?: (options: unknown) => Promise<FileSystemFileHandle[]>}).showOpenFilePicker;
+    if (!picker) { file.current?.click(); return; }
+    try {
+      const [picked] = await picker({types:[{description:"ELF", accept:{"application/octet-stream":[".elf",".axf"]}}]});
+      await accept(await picked.getFile(), picked);
+    } catch (error) {
+      if ((error as {name?: string}).name !== "AbortError") setStatus(String(error));
+    }
+  }
+  async function accept(input: File, picked?: FileSystemFileHandle) {
+    chosen.current = input;
+    handle.current = picked ?? null;
+    stamp.current = input.lastModified;
+    commit({elfName: input.name});
+    try { await saveElf(input.name, await input.arrayBuffer(), picked); }
+    catch { setStatus("无法记住 *.elf，重新打开工程后需要再选一次"); }
+    if (open) void refreshList();
+  }
+  useEffect(() => {
+    if (chosen.current || !project.elfName) return;
+    let cancel = false;
+    void loadElf(project.elfName).then(async stored => {
+      if (cancel || !stored || chosen.current) return;
+      if (stored.handle) {
+        try {
+          const permission = await (stored.handle as FileSystemFileHandle & {queryPermission?: (desc: {mode: "read"}) => Promise<PermissionState>}).queryPermission?.({mode:"read"});
+          if (permission === "granted") {
+            const latest = await stored.handle.getFile();
+            chosen.current = latest;
+            handle.current = stored.handle;
+            stamp.current = latest.lastModified;
+            return;
+          }
+        } catch { /* fall back to the saved bytes */ }
+      }
+      chosen.current = new File([stored.data], stored.name);
+      stamp.current = chosen.current.lastModified;
+    }).catch(() => undefined);
+    return () => { cancel = true; };
+  }, [project.elfName]);
   function abort() {
     sequence.current++;
     worker.current?.terminate();
     worker.current=null;
   }
   useEffect(()=>()=>abort(),[]);
-  async function inspect(input:File) {
+  async function parse(input:File) {
     const id=++sequence.current;
     setStatus(""); setBusy(true);
-    function fail(message:string) {
-      if (id!==sequence.current) return;
-      abort(); setBusy(false); setStatus(message);
-    }
     try {
       if (input.size>64*1024*1024) throw new Error("文件超过 64 MiB");
       const data=await input.arrayBuffer();
-      if (id!==sequence.current) return;
-      const task=new Worker(new URL("../firmware/elfPreview.worker.ts",import.meta.url),{type:"module"});
-      worker.current=task;
-      task.onerror=()=>fail("无法读取符号表，原工程未修改。");
-      task.onmessageerror=()=>fail("符号预览失败，原工程未修改。");
-      task.onmessage=({data:result}:MessageEvent<{objects:SymbolInfo[];truncated:boolean;error?:string}>)=>{
-        if (id!==sequence.current) return;
-        if (result.error) return fail(result.error);
-        const update=updating.current;
-        const changes=planSymbols(project,result.objects,update,result.truncated);
-        abort(); setBusy(false);
-        setPreview({file:input.name,update,truncated:result.truncated,changes});
-      };
-      task.postMessage(data,[data]);
-    } catch(error) {fail(String(error));}
+      if (id!==sequence.current) return null;
+      const result=inspectObjects(data);
+      abort(); setBusy(false);
+      return result;
+    } catch (error) {
+      if (id===sequence.current) { abort(); setBusy(false); setStatus(String(error)); }
+      return null;
+    }
   }
+  async function refreshList() {
+    if (!chosen.current) { void chooseFile(); return; }
+    const result = await parse(chosen.current);
+    if (result) setObjects(result.objects);
+  }
+  async function updateAddresses() {
+    if (!chosen.current) { setStatus("请先选择 *.elf"); return; }
+    const result = await parse(chosen.current);
+    if (!result) return;
+    const changes = planSymbols(project, result.objects, true, result.truncated).filter(item => item.allowed);
+    commit({...applySymbols(project, changes), elfName: chosen.current.name});
+    setStale(false);
+    setStatus("已更新 " + changes.length + " 个地址");
+  }
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void (async () => {
+        if (handle.current) {
+          try {
+            const latest = await handle.current.getFile();
+            if (latest.lastModified === stamp.current) return;
+            chosen.current = latest;
+            stamp.current = latest.lastModified;
+            void saveElf(latest.name, await latest.arrayBuffer(), handle.current);
+          } catch { return; }
+        } else {
+          const current = chosen.current;
+          if (!current || current.lastModified === stamp.current) return;
+          stamp.current = current.lastModified;
+        }
+        setStale(true);
+        if (stopOnElf) onElfChange?.();
+        if (refreshOnElf) void updateAddresses();
+      })();
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [refreshOnElf, stopOnElf, project]);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = window.setInterval(() => setSpin(value => value + 1), 50);
+    return () => window.clearInterval(timer);
+  }, [busy]);
+  const mark = busy ? " " + "|/-\\"[spin & 3] : "";
+  const elfReady = Boolean(project.elfName);
   return <>
-    <button disabled={busy} onClick={()=>{updating.current=false;file.current?.click();}}>Import variables from *.elf</button>
-    <button disabled={busy || !project.symbols.length} onClick={()=>{updating.current=true;file.current?.click();}}>Update variable addresses</button>
+    <button disabled={busy || !elfReady} onClick={() => { setOpen(true); void refreshList(); }}>Import variables from *.elf</button>
+    <button disabled={busy || !elfReady} onClick={() => { void updateAddresses(); }}>
+      {stale && !refreshOnElf ? "Click to reload *.elf changes!" : "Update variable addresses" + mark}
+    </button>
     <input ref={file} type="file" hidden accept=".elf,.axf" aria-label="ELF 文件" onChange={e=>{
       const input=e.target.files?.[0]; e.target.value="";
-      if (input) void inspect(input);
+      if (!input) return;
+      void accept(input);
     }}/>
-    {busy && <button onClick={()=>{abort();setBusy(false);}}>取消解析</button>}
+    {busy && <small role="status">Refresh</small>}
     {status && <small role="status">{status}</small>}
-    {preview && <SymbolPreview preview={preview} dismiss={()=>setPreview(undefined)} apply={items=>{
-      commit(applySymbols(project,items));
-      setStatus((preview.update?"已更新 ":"已导入 ")+items.length+" 个离线符号");
-    }}/>}
+    {open && <ImportVariables objects={objects} project={project} busy={busy} mark={mark} refresh={() => { void refreshList(); }}
+      dismiss={() => setOpen(false)} apply={selected => {
+        const existing = new Set(project.symbols.map(item => item.name));
+        const skipped = selected.filter(item => existing.has(item.name)).map(item => item.name);
+        const additions = selected.filter(item => !existing.has(item.name));
+        if (project.symbols.length + additions.length > 2000) throw new Error("工程最多保存 2000 个符号");
+        commit({symbols: project.symbols.concat(additions), elfName: chosen.current?.name ?? project.elfName});
+        if (skipped.length) setStatus("The following variables were already imported: " + skipped.join(", "));
+        else setStatus("已导入 " + additions.length + " 个离线符号");
+      }}/>}
   </>;
-}
+});
 
-function SymbolPreview({preview,dismiss,apply}:{
-  preview:Preview; dismiss:()=>void; apply:(items:SymbolChange[])=>void;
+function ImportVariables({objects, project, busy, mark, refresh, dismiss, apply}:{
+  objects:SymbolInfo[]; project:Project; busy:boolean; mark:string; refresh:()=>void; dismiss:()=>void;
+  apply:(items:SymbolInfo[])=>void;
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [query,setQuery]=useState("");
-  const [page,setPage]=useState(0);
+  const [selected,setSelected]=useState<ReadonlySet<string>>(new Set());
   const [error,setError]=useState("");
-  const [selected,setSelected]=useState(new Set<SymbolChange>());
   useEffect(()=>{dialog.current?.showModal();},[]);
   const term=query.toLowerCase().trim();
-  const filtered=useMemo(()=>preview.changes.filter(({before,after,reason})=>
-    [before?.name,after?.name,before?.address,after?.address,reason].some(v=>v?.toLowerCase().includes(term))),[preview,term]);
-  const eligible=filtered.filter(item=>item.allowed);
-  const all=eligible.length>0 && eligible.every(item=>selected.has(item));
-  function toggle(items:SymbolChange[],checked:boolean) {
-    const next=new Set(selected);
-    for(const item of items) checked ? next.add(item) : next.delete(item);
-    setSelected(next);setError("");
+  const filtered=useMemo(()=>objects.filter(item=>item.name.toLowerCase().includes(term)),[objects,term]);
+  function toggle(name:string, additive:boolean) {
+    setSelected(current => {
+      const next = additive ? new Set(current) : new Set<string>();
+      if (additive && next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
   }
-  return <dialog className="mcu-dialog symbol-preview" ref={dialog} aria-label="ELF 符号预览" onClose={dismiss}>
-    <h2>{preview.update?"更新离线符号地址":"导入离线符号"} · {preview.file}</h2>
-    <p>仅供离线查看，不验证设备 Build ID，不读取设备。
-      {preview.update && "仅更新勾选行。未匹配项保留旧文件的记录。"}</p>
-    {preview.truncated && <p role="alert">符号超过 2000 个，仅预览前 2000 个，已禁用地址更新。</p>}
-    <input type="search" aria-label="搜索 ELF 符号" placeholder="名称、地址或状态" value={query}
-      onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
+  return <dialog className="mcu-dialog symbol-preview" ref={dialog} aria-label="Import Variables" onClose={dismiss}>
+    <h2>Import Variables</h2>
+    <button type="button" disabled={busy} onClick={refresh}>{"Refresh" + mark}</button>
+    <label>search <input aria-label="search" value={query} onChange={e=>setQuery(e.target.value)} />
+      <HelpMark text="Import feature is still in Beta. If you're unable to find your variable on the list please open an issue on GitHub (remember to attach your *.elf file)."/>
+    </label>
     <div className="axis-results"><table>
-      <thead><tr><th><input type="checkbox" aria-label="全选筛选结果" checked={all}
-        disabled={!eligible.length} onChange={e=>toggle(eligible,e.target.checked)}/></th>
-        <th>Name</th>{preview.update && <th>原地址</th>}<th>文件地址</th><th>字节</th><th>状态</th></tr></thead>
-      <tbody>{filtered.slice(page*50,page*50+50).map(item=>{
-        const {before,after}=item;
-        const name=before?.name ?? after?.name;
-        return <tr key={name+":"+(before??after)?.address} data-active={selected.has(item)}>
-          <td><input aria-label={"选择符号 "+name+" "+(before??after)?.address} type="checkbox"
-            checked={selected.has(item)} disabled={!item.allowed} onChange={e=>toggle([item],e.target.checked)}/></td>
-          <td>{name}</td>{preview.update && <td>{before?.address}</td>}
-          <td>{after?.address ?? "—"}</td><td>{after?.size ?? before?.size}</td><td>{item.reason}</td>
-        </tr>;
-      })}</tbody>
+      <thead><tr><th>Name</th><th>Address</th></tr></thead>
+      <tbody>{filtered.map(item =>
+        <tr key={symbolId(item)} data-active={selected.has(item.name)}
+          onClick={event => toggle(item.name, event.ctrlKey || event.metaKey)}>
+          <td>{item.name}</td><td>{item.address}</td>
+        </tr>)}</tbody>
     </table></div>
     {error && <p role="alert">{error}</p>}
-    <footer>
-      <button disabled={!page} onClick={()=>setPage(page-1)}>上一页</button>
-      {page+1} / {Math.max(1,Math.ceil(filtered.length/50))} · {filtered.length} 项
-      <button disabled={(page+1)*50>=filtered.length} onClick={()=>setPage(page+1)}>下一页</button>
-      <button onClick={()=>dialog.current?.close()}>取消</button>
-      <button disabled={!selected.size} onClick={()=>{
-        try {apply(Array.from(selected));dialog.current?.close();}
-        catch(err){setError(String(err));}
-      }}>应用所选 ({selected.size})</button>
-    </footer>
+    <button type="button" onClick={() => {
+      try {
+        apply(objects.filter(item => selected.has(item.name)));
+      } catch (err) { setError(String(err)); }
+    }}>Import ({selected.size})</button>
+    <button type="button" onClick={() => dialog.current?.close()}>Done</button>
   </dialog>;
 }

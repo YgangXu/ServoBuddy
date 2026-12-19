@@ -1,53 +1,153 @@
-import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
+import {useEffect, useState} from "react";
+import {fetchProbes, fetchTargetName} from "@/features/monitor/api";
+import {clampAcquisition, type Acquisition} from "./project";
+import {HelpMark} from "./HelpMark";
 
-interface RefreshProps {
-  refreshMs: number;
-  setRefreshMs: (ms:number) => void;
-}
-
-export function RefreshSelect({refreshMs,setRefreshMs,label}:RefreshProps & {label:string}) {
+export function RefreshSelect({refreshMs,setRefreshMs,label}:{
+  refreshMs:number; setRefreshMs:(ms:number)=>void; label:string;
+}) {
   return <select aria-label={label} title="仅调整显示刷新，不改变采样率" value={refreshMs}
     onChange={e=>setRefreshMs(Number(e.target.value))}>
     {[50,100,200,500].map(ms => <option key={ms} value={ms}>刷新 {ms} ms</option>)}
   </select>;
 }
 
-export function AcquisitionSettings({monitor,symbols,...refresh}:RefreshProps & {
-  monitor:Pick<LiveMonitor,"status"|"link"|"frame"|"variables">; symbols:number;
+export function AcquisitionSettings({acquisition, elfName, chooseElf, change, locked}:{
+  acquisition:Acquisition; elfName:string; chooseElf:()=>void;
+  change:(next:Acquisition)=>void; locked?:boolean;
 }) {
-  const {status,frame,link}=monitor;
-  const quality=frame?.quality_summary;
+  const [devices, setDevices] = useState<string[]>([]);
+  const [targetNote, setTargetNote] = useState("");
+  const [draft, setDraft] = useState(acquisition);
+  useEffect(() => { setDraft(acquisition); }, [acquisition]);
+  function commit(next: Acquisition) {
+    const clamped = clampAcquisition(next);
+    setDraft(clamped);
+    change(clamped);
+  }
+  async function refreshDevices(kind: Acquisition["probe"] = draft.probe) {
+    try {
+      const listed = await fetchProbes(kind);
+      setDevices(listed.devices);
+      if (listed.devices.length && !listed.devices.includes(draft.probeSerial)) {
+        commit({...draft, probe: kind, probeSerial: listed.devices[0]});
+      }
+    } catch {
+      setDevices([]);
+    }
+  }
+  useEffect(() => { void refreshDevices(draft.probe); }, [draft.probe]);
+  const field = (label: string, value: string, key: keyof Acquisition, numeric = false) =>
+    <label className="trace-field"><span>{label}</span>
+      <input aria-label={label} disabled={locked} value={value}
+        onChange={event => setDraft({...draft, [key]: numeric ? Number(event.target.value) : event.target.value})}
+        onBlur={() => commit(draft)} />
+    </label>;
   return <div className="acq-info acq-mcu">
     <h3>General</h3>
-    <label className="trace-field"><span>*.elf file</span><input disabled value="" placeholder="未选择 *.elf" readOnly /></label>
-    <label className="trace-field"><span>Sampling [Hz]</span><output>{status ? status.rate_hz : "—"}</output></label>
-    <label className="trace-field"><span>显示周期</span><RefreshSelect {...refresh} label="设置显示周期"/></label>
-    <h3>Debug Probe</h3>
-    <label className="trace-field"><span>Debug probe</span>
-      <select aria-label="debug probe" disabled defaultValue="STLINK"><option>STLINK</option><option>JLINK</option></select>
+    <label className="trace-field"><span>*.elf file:</span>
+      <span className="acq-elf">
+        <input aria-label="*.elf file" readOnly value={elfName} placeholder="" />
+        <button type="button" aria-label="选择 *.elf" disabled={locked} onClick={chooseElf}>...</button>
+      </span>
     </label>
-    <p className="acq-note">当前采集走仿真器，不连接探针。ELF 仅用于离线查看。</p>
-    <fieldset><legend>Simulator</legend>
-      <dl>
-        <dt>数据源</dt><dd>{status?.source_id || "—"}</dd>
-        <dt>连接</dt><dd>{link==="down" ? "服务连接中断" : !status ? "—" : status.connected ? "已连接" : "未连接"}</dd>
-        <dt>采集状态</dt><dd>{status?.stream ?? "—"}</dd>
-        <dt>采集通道</dt><dd>{monitor.variables.length}</dd>
-        <dt>录制状态</dt><dd>{status?.recording ?? "—"}</dd>
-        <dt>离线 ELF 符号</dt><dd>{symbols}</dd>
-      </dl>
-    </fieldset>
-    <fieldset><legend>Display</legend>
-      <dl>
-        <dt>最近显示帧</dt><dd>{frame ? "#" + frame.first_sample_index + " – #" + frame.last_sample_index : "—"}</dd>
-        <dt>显示缓冲淘汰样本</dt><dd>{status?.display?.evicted_samples ?? "—"}</dd>
-        <dt>显示丢弃批次</dt><dd>{status?.display?.dropped_batches ?? "—"}</dd>
-        <dt>帧内缺失</dt><dd>{quality?.missing_count ?? "—"}</dd>
-        <dt>帧内饱和</dt><dd>{quality?.saturated_count ?? "—"}</dd>
-        <dt>帧内时钟不确定</dt><dd>{quality?.clock_uncertain_count ?? "—"}</dd>
-      </dl>
-      <small>显示缓冲计数独立于录制。— 表示暂无数据。</small>
-    </fieldset>
-    {status?.error && <p role="alert">{status.error}</p>}
+    <label className="trace-field"><span>Refresh vars on *.elf change:</span>
+      <input type="checkbox" aria-label="Refresh vars on *.elf change" disabled={locked}
+        checked={draft.refreshOnElf} onChange={event => commit({...draft, refreshOnElf: event.target.checked})} />
+    </label>
+    <label className="trace-field"><span>Stop on *.elf change:</span>
+      <input type="checkbox" aria-label="Stop on *.elf change" disabled={locked}
+        checked={draft.stopOnElf} onChange={event => commit({...draft, stopOnElf: event.target.checked})} />
+    </label>
+    <label className="trace-field"><span>Sampling [Hz]:</span>
+      <span className="acq-elf">
+        <input aria-label="Sampling [Hz]:" disabled={locked} value={String(draft.sampleHz)}
+          onChange={event => setDraft({...draft, sampleHz: Number(event.target.value)})}
+          onBlur={() => commit(draft)} />
+        <HelpMark text="Maximum sampling frequency. Depending on the used debug probe it can be reached or not."/>
+      </span>
+    </label>
+    <label className="trace-field"><span>Max points:</span>
+      <span className="acq-elf">
+        <input aria-label="Max points:" disabled={locked} value={String(draft.maxPoints)}
+          onChange={event => setDraft({...draft, maxPoints: Number(event.target.value)})}
+          onBlur={() => commit(draft)} />
+        <HelpMark text="Max points used for a single series after which the oldest points will be overwritten."/>
+      </span>
+    </label>
+    <label className="trace-field"><span>Max view points:</span>
+      <span className="acq-elf">
+        <input aria-label="Max view points:" disabled={locked} value={String(draft.maxViewPoints)}
+          onChange={event => setDraft({...draft, maxViewPoints: Number(event.target.value)})}
+          onBlur={() => commit(draft)} />
+        <HelpMark text="Max points used for a single series that will be shown in the viewport without scroling."/>
+      </span>
+    </label>
+    <h3>Debug Probe <HelpMark text="Select the debug probe type and the serial number of the probe to unlock the START button."/></h3>
+    <label className="trace-field"><span>Debug probe:</span>
+      <select aria-label="Debug probe" disabled={locked} value={draft.probe}
+        onChange={event => commit({...draft, probe: event.target.value as Acquisition["probe"], probeSerial: ""})}>
+        <option>STLINK</option><option>JLINK</option>
+      </select>
+    </label>
+    <label className="trace-field"><span>Debug probe S/N:</span>
+      <span className="acq-elf">
+        <select aria-label="Debug probe S/N" disabled={locked} value={draft.probeSerial}
+          onChange={event => commit({...draft, probeSerial: event.target.value})}>
+          <option value="">{devices.length ? "" : "No debug probes found!"}</option>
+          {devices.map(serial => <option key={serial}>{serial}</option>)}
+        </select>
+        <button type="button" aria-label="刷新探针" disabled={locked} onClick={() => { void refreshDevices(); }}>@</button>
+      </span>
+    </label>
+    {field("SWD speed [kHz]:", String(draft.swdKHz), "swdKHz", true)}
+    {draft.probe === "JLINK" && <>
+      <label className="trace-field"><span>Target name:</span>
+        <span className="acq-elf">
+          <input aria-label="Target name" disabled={locked} value={draft.targetName}
+            onChange={event => setDraft({...draft, targetName: event.target.value})}
+            onBlur={() => commit(draft)} />
+          <button type="button" aria-label="读取目标名" disabled={locked}
+            onClick={() => {
+              if (!draft.probeSerial) {
+                setTargetNote("No debug probes found!");
+                return;
+              }
+              void fetchTargetName(draft.probeSerial).then(result => {
+                setTargetNote("");
+                commit({...draft, targetName: result.target});
+              }).catch(error => setTargetNote(error instanceof Error ? error.message : "Could not read target name"));
+            }}>...</button>
+        </span>
+      </label>
+      <label className="trace-field"><span>Mode:</span>
+        <select aria-label="Mode" disabled={locked} value={draft.probeMode}
+          onChange={event => commit({...draft, probeMode: event.target.value as Acquisition["probeMode"]})}>
+          <option>NORMAL</option><option>HSS</option>
+        </select>
+        <HelpMark text="Select normal or high speed sampling (HSS) mode"/>
+      </label>
+    </>}
+    <h3>Logging <HelpMark text="Log all registered variables values to a selected log directory. File is created automatically and overwritten on each start."/></h3>
+    <label className="trace-field"><span>Log to file:</span>
+      <input type="checkbox" aria-label="Log to file" disabled={locked}
+        checked={draft.logToFile} onChange={event => commit({...draft, logToFile: event.target.checked})} />
+    </label>
+    <label className="trace-field"><span>Logfile directory:</span>
+      <span className="acq-elf">
+        <input aria-label="Logfile directory" disabled={locked || !draft.logToFile} value={draft.logDirectory}
+          onChange={event => setDraft({...draft, logDirectory: event.target.value})}
+          onBlur={() => commit(draft)} />
+        <button type="button" aria-label="选择日志目录" disabled={locked || !draft.logToFile}
+          onClick={() => {
+            const next = window.prompt("Logfile directory", draft.logDirectory || "logs");
+            if (next != null) commit({...draft, logDirectory: next.trim()});
+          }}>...</button>
+      </span>
+    </label>
+    <h3>Advanced</h3>
+    {field("GDB command:", draft.gdbCommand, "gdbCommand")}
+    {targetNote && <p role="status">{targetNote}</p>}
+    <p className="acq-note">未选探针时 STOPPED 仍启动仿真采集。选定序列号后，START 只读采样已有地址的变量。读取失败会停止，按钮显示错误。不写目标内存。日志写到工作区内的 CSV。</p>
   </div>;
 }

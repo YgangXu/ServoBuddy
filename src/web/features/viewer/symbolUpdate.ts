@@ -22,15 +22,19 @@ export function planSymbols(project:Project, incoming:SymbolInfo[], update:boole
   const old = groupNames(project.symbols), next = groupNames(incoming);
   return project.symbols.map(before=>{
     const matches = next.get(before.name) ?? [];
-    const after = matches.find(s=>s.address===before.address) ?? (matches.length===1 ? matches[0] : undefined);
+    let after = matches.find(s=>s.address===before.address) ?? (matches.length===1 ? matches[0] : undefined);
     let reason = "地址变化";
     if (truncated) reason="符号表不完整";
-    else if (!matches.length) reason="缺失";
+    else if (!matches.length) {
+      reason="缺失";
+      after={...before,found:false};
+    }
     else if (matches.length!==1 || old.get(before.name)?.length!==1) reason="重名";
     else if (!after || after.size!==before.size) reason="大小变化";
-    else if (after.address===before.address) reason="未变化";
+    else if (after.address===before.address && (after.type||"")===(before.type||"") && after.size===before.size && before.found!==false) reason="未变化";
+    else if (after.address===before.address) reason="类型变化";
     else if (Object.hasOwn(project.variables,symbolId(after))) reason="目标已有配置";
-    return {before,after,reason,allowed:reason==="地址变化"};
+    return {before,after,reason,allowed:reason==="地址变化" || reason==="类型变化" || reason==="缺失"};
   });
 }
 
@@ -43,10 +47,16 @@ export function applySymbols(project:Project, changes:SymbolChange[]): Partial<P
     if (item.before) moved.set(symbolId(item.before),item.after);
     else additions.push(item.after);
   }
-  const symbols=project.symbols.map(s=>moved.get(symbolId(s)) ?? s).concat(additions);
+  const frozen = (id:string) => project.variables[id]?.updateFromElf === false;
+  const symbols=project.symbols.flatMap(s=>{
+    const next=moved.get(symbolId(s));
+    if (next && frozen(symbolId(s))) return symbolId(next)===symbolId(s) ? [s] : [s, next];
+    return [next ?? s];
+  }).concat(additions);
   if (symbols.length>2000) throw new Error("工程最多保存 2000 个符号，请减少选择。");
   if (new Set(symbols.map(symbolId)).size!==symbols.length) throw new Error("重复符号，未应用更新。");
   function mapped(id:string) {
+    if (frozen(id)) return id;
     const replacement=moved.get(id);
     return replacement ? symbolId(replacement) : id;
   }

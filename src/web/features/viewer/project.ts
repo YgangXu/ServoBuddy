@@ -4,16 +4,44 @@ export interface VariableConfig {
   sourceId?: string; removed?: boolean;
   alias?: string; unit?: string; color?: string; precision?: number;
   format?: "dec" | "hex" | "bin"; favorite?: boolean; group?: string; hidden?: boolean;
+  trackedName?: string; updateFromElf?: boolean; address?: string; baseType?: string;
+  shift?: number; mask?: string; highLevel?: "-" | "signed fixed point" | "unsigned fixed point";
+  fractionalBits?: number; base?: string;
 }
-export interface SymbolInfo {name:string; address:string; size:number}
+export interface Acquisition {
+  sampleHz: number; maxPoints: number; maxViewPoints: number;
+  refreshOnElf: boolean; stopOnElf: boolean;
+  probe: "STLINK" | "JLINK"; probeSerial: string; swdKHz: number;
+  targetName: string; probeMode: "NORMAL" | "HSS";
+  logToFile: boolean; logDirectory: string; gdbCommand: string;
+}
+export interface SymbolInfo {name:string; address:string; size:number; type?:string; found?:boolean}
 export interface Project {
   version:1; name:string; tree:PlotTree; layout:string; linked:boolean; refreshMs:number;
   trigger:{channel:string; edge:"rising"|"falling"; level:string; post:number};
-  variables:Record<string,VariableConfig>; order:string[]; symbols:SymbolInfo[];
+  variables:Record<string,VariableConfig>; order:string[]; symbols:SymbolInfo[]; elfName:string;
+  acquisition: Acquisition;
+}
+export function defaultAcquisition(): Acquisition {
+  return {sampleHz:1000, maxPoints:2048, maxViewPoints:2048, refreshOnElf:false, stopOnElf:false,
+    probe:"STLINK", probeSerial:"", swdKHz:100, targetName:"", probeMode:"NORMAL",
+    logToFile:false, logDirectory:"", gdbCommand:"gdb"};
+}
+export function clampAcquisition(value: Acquisition): Acquisition {
+  const sampleHz = Math.min(1_000_000, Math.max(1, Math.round(value.sampleHz) || 1));
+  const maxPoints = Math.min(20_000, Math.max(100, Math.round(value.maxPoints) || 100));
+  const maxViewPoints = Math.min(maxPoints, Math.max(100, Math.round(value.maxViewPoints) || 100));
+  const swdKHz = Math.max(1, Math.round(value.swdKHz) || 1);
+  return {...value, sampleHz, maxPoints, maxViewPoints, swdKHz,
+    gdbCommand: value.gdbCommand.slice(0, 128) || "gdb",
+    logDirectory: value.logDirectory.slice(0, 512),
+    targetName: value.targetName.slice(0, 128),
+    probeSerial: value.probeSerial.slice(0, 128)};
 }
 export function newProject(name = "Servo_Demo"): Project {
   return {version:1,name,tree:initialPlotTree(),layout:"stack",linked:false,refreshMs:100,
-    trigger:{channel:"",edge:"rising",level:"0",post:256},variables:{},order:[],symbols:[]};
+    trigger:{channel:"",edge:"rising",level:"0",post:256},variables:{},order:[],symbols:[],elfName:"",
+    acquisition:defaultAcquisition()};
 }
 
 function requireValid(test: unknown): asserts test {
@@ -45,9 +73,30 @@ export function readProject(text:string): Project {
       (/^watch:[0-9a-f-]{36}$/i.test(id) && str(v.sourceId) && !!v.sourceId && !v.sourceId.startsWith("watch:"))));
     requireValid(v.precision===undefined || (Number.isInteger(v.precision) && v.precision>=0 && v.precision<=10));
     requireValid(v.format===undefined || ["bin","hex","dec"].includes(v.format));
+    requireValid(v.trackedName===undefined || str(v.trackedName));
+    requireValid(flag(v.updateFromElf));
+    requireValid(v.address===undefined || (str(v.address) && (/^0x[0-9a-f]{1,16}$/i.test(v.address) || v.address==="")));
+    requireValid(v.baseType===undefined || ["unknown","uint8_t","int8_t","uint16_t","int16_t","uint32_t","int32_t","float","f32"].includes(v.baseType));
+    requireValid(v.shift===undefined || (Number.isInteger(v.shift) && v.shift>=0 && v.shift<=63));
+    requireValid(v.mask===undefined || (str(v.mask) && /^0x[0-9a-f]{1,8}$/i.test(v.mask)));
+    requireValid(v.highLevel===undefined || ["-","signed fixed point","unsigned fixed point"].includes(v.highLevel));
+    requireValid(v.fractionalBits===undefined || (Number.isInteger(v.fractionalBits) && v.fractionalBits>=0 && v.fractionalBits<=63));
+    requireValid(v.base===undefined || str(v.base));
   }
+  const acquisition = p.acquisition ?? defaultAcquisition();
+  requireValid(acquisition && Number.isInteger(acquisition.sampleHz) && acquisition.sampleHz>=1 && acquisition.sampleHz<=1_000_000);
+  requireValid(Number.isInteger(acquisition.maxPoints) && acquisition.maxPoints>=100 && acquisition.maxPoints<=20_000);
+  requireValid(Number.isInteger(acquisition.maxViewPoints) && acquisition.maxViewPoints>=100 && acquisition.maxViewPoints<=acquisition.maxPoints);
+  requireValid(typeof acquisition.refreshOnElf==="boolean" && typeof acquisition.stopOnElf==="boolean");
+  requireValid(["STLINK","JLINK"].includes(acquisition.probe) && str(acquisition.probeSerial));
+  requireValid(Number.isInteger(acquisition.swdKHz) && acquisition.swdKHz>=1);
+  requireValid(str(acquisition.targetName) && ["NORMAL","HSS"].includes(acquisition.probeMode));
+  requireValid(typeof acquisition.logToFile==="boolean" && str(acquisition.logDirectory) && str(acquisition.gdbCommand));
   requireValid(Array.isArray(p.symbols) && p.symbols.length <= 2000 && p.symbols.every(s =>
-    s && str(s.name) && str(s.address) && /^0x[0-9a-f]{1,16}$/i.test(s.address) && Number.isSafeInteger(s.size) && s.size>=0));
+    s && str(s.name) && str(s.address) && /^0x[0-9a-f]{1,16}$/i.test(s.address) && Number.isSafeInteger(s.size) && s.size>=0 &&
+    (s.type===undefined || ["unknown","uint8_t","int8_t","uint16_t","int16_t","uint32_t","int32_t","float"].includes(s.type)) &&
+    flag(s.found)));
+  requireValid(p.elfName === undefined || str(p.elfName));
   const {groups,activeGroup,selectedPlot} = p.tree;
   requireValid(Array.isArray(groups) && groups.length <= 100 && ids(groups.map(g=>g.name)));
   const names = new Set<string>();
@@ -102,5 +151,6 @@ export function readProject(text:string): Project {
   const active = groups.find(g=>g.name===activeGroup);
   requireValid(active && str(selectedPlot) && (!selectedPlot || names.has(selectedPlot)));
   return {version:1,name:p.name,tree:selectGroup(p.tree, activeGroup),layout:p.layout,linked:p.linked,refreshMs:p.refreshMs,
-    trigger:t,variables:p.variables,order:p.order,symbols:p.symbols};
+    trigger:t,variables:p.variables,order:p.order,symbols:p.symbols,elfName:p.elfName ?? "",
+    acquisition:{...defaultAcquisition(), ...acquisition}};
 }

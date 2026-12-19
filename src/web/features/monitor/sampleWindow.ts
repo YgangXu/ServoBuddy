@@ -1,7 +1,7 @@
 import {getAuthToken} from "@/services/api/client";
 
 export async function readWindow(first: number, count: number, ids: string[], signal?: AbortSignal) {
-  if (!ids.length || count < 1 || count > 2048) throw new Error("超出监视窗口");
+  if (!ids.length || count < 1 || count > 20000) throw new Error("超出监视窗口");
   const query = new URLSearchParams({
     from_sample_index: String(first), sample_count: String(count), channel_ids: ids.join(","),
   });

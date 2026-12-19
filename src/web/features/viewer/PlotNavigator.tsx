@@ -1,5 +1,5 @@
 import {useRef, useState, type ReactNode, type Dispatch, type SetStateAction, type DragEvent} from "react";
-import {plotInGroup, sharePlot, addGroup, addPlot, deleteGroup, deletePlot, orderedGroups, selectGroup, selectPlot, setPlotVisible, type PlotTree} from "./plotTree";
+import {sharePlot, addGroup, addPlot, deleteGroup, deletePlot, orderedGroups, selectGroup, selectPlot, setPlotVisible, type PlotTree} from "./plotTree";
 
 interface Props {
   children: ReactNode;
@@ -11,7 +11,7 @@ interface Props {
 }
 
 export function PlotNavigator({plotDrag,tree, setTree, dropSeries, edit, children}: Props) {
-  const [menu, setMenu] = useState<{kind: "group" | "plot"; name: string} | null>(null);
+  const [menu, setMenu] = useState<{kind: "group" | "plot"; name: string; x: number; y: number; nest: boolean} | null>(null);
   const groups = orderedGroups(tree);
   const treeDrag = useRef<string|null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -19,6 +19,11 @@ export function PlotNavigator({plotDrag,tree, setTree, dropSeries, edit, childre
     setTree(current=>sharePlot(current,name,target));
     setCollapsed(old=>{const next=new Set(old);next.delete(target);return next;});
     setMenu(null);
+  }
+  function openMenu(kind: "group" | "plot", name: string, event: {clientX: number; clientY: number}) {
+    setMenu({kind, name, nest: false,
+      x: Math.max(0, Math.min(event.clientX, window.innerWidth - 190)),
+      y: Math.max(0, Math.min(event.clientY, window.innerHeight - 180))});
   }
   function toggle(name: string) {
     setCollapsed(previous => {
@@ -86,7 +91,7 @@ export function PlotNavigator({plotDrag,tree, setTree, dropSeries, edit, childre
               onContextMenu={event => {
                 event.preventDefault();
                 setTree(current => selectGroup(current, group.name));
-                setMenu({kind: "group", name: group.name});
+                openMenu("group", group.name, event);
               }}
             >
               {group.name}
@@ -119,7 +124,7 @@ export function PlotNavigator({plotDrag,tree, setTree, dropSeries, edit, childre
                       onContextMenu={event => {
                         event.preventDefault();
                         setTree(current => selectPlot(current, plot.name, group.name));
-                        setMenu({kind: "plot", name: plot.name});
+                        openMenu("plot", plot.name, event);
                       }}
                     >
                       {plot.name}{plot.shared && <span aria-hidden="true"> ↗</span>}
@@ -130,37 +135,31 @@ export function PlotNavigator({plotDrag,tree, setTree, dropSeries, edit, childre
             </ul>}
           </div>
         ))}
-        {menu ? (
-          <div className="mcu-menu" role="menu" aria-label={menu.kind === "group" ? "group menu" : "plot menu"}>
-            {menu.kind === "group" ? (
-              <button type="button" role="menuitem" onClick={() => { setTree(current => addGroup(selectGroup(current, menu.name))); setMenu(null); }}>
-                New group
-              </button>
-            ) : null}
-            <button type="button" role="menuitem" onClick={() => { setTree(current => addPlot(current, menu.name && menu.kind === "group" ? menu.name : current.activeGroup)); setMenu(null); }}>
-              New plot
-            </button>
-            {menu.kind==="plot" && groups.some(g=>!g.plots.some(p=>p.name===menu.name)) &&
-              <select aria-label="共享到图组" value="" onChange={event=>share(menu.name,event.target.value)}>
-                <option disabled value="">共享到图组…</option>
-                {groups.filter(g=>!g.plots.some(p=>p.name===menu.name)).map(g=>
-                  <option key={g.name} value={g.name}>{g.name}</option>)}
-              </select>}
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setTree(current => (menu.kind === "group" ? deleteGroup(current, menu.name) : deletePlot(current, menu.name)));
-                setMenu(null);
-              }}
-            >
-              {menu.kind === "group" ? "Delete group" : plotInGroup(tree,menu.name)?.shared ? "从当前组移除" : "Delete plot"}
-            </button>
-            <button type="button" role="menuitem" onClick={() => openEditor(menu.kind, menu.name)}>
-              Properties
-            </button>
+        {menu ? <>
+          <div className="var-dismiss" onPointerDown={() => setMenu(null)} onContextMenu={event => { event.preventDefault(); setMenu(null); }} />
+          <div className="var-context" role="menu" aria-label={menu.kind === "group" ? "group menu" : "plot menu"}
+            style={{left: menu.x, top: menu.y}}>
+            <div className="var-nest" onMouseEnter={() => setMenu({...menu, nest: true})}>
+              <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={menu.nest}
+                onClick={() => setMenu({...menu, nest: true})}>New</button>
+              {menu.nest ? <div className="var-flyout" role="menu" aria-label="New">
+                {menu.kind === "group" ? <button type="button" role="menuitem" onClick={() => {
+                  const next = addGroup(tree);
+                  setTree(next); setMenu(null); edit("group", next.activeGroup);
+                }}>Group</button> : null}
+                <button type="button" role="menuitem" onClick={() => {
+                  const next = addPlot(tree, menu.kind === "group" ? menu.name : tree.activeGroup);
+                  setTree(next); setMenu(null); edit("plot", next.selectedPlot);
+                }}>Plot</button>
+              </div> : null}
+            </div>
+            <button type="button" role="menuitem" onClick={() => {
+              setTree(current => (menu.kind === "group" ? deleteGroup(current, menu.name) : deletePlot(current, menu.name)));
+              setMenu(null);
+            }}>{menu.kind === "group" ? "Delete group" : "Delete plot"}</button>
+            <button type="button" role="menuitem" onClick={() => openEditor(menu.kind, menu.name)}>Properties</button>
           </div>
-        ) : null}
+        </> : null}
       </div>
       {tree.selectedPlot && children}
     </div>

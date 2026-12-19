@@ -1,5 +1,7 @@
 """Application use cases for a single local Monitor workspace."""
 
+import time
+from pathlib import Path
 from queue import Empty
 from threading import Event, Lock, Thread
 from uuid import NAMESPACE_URL, uuid5
@@ -9,6 +11,14 @@ from .analysis_workbench import AnalysisWorkbench
 from .data_engine import Simulator, Stream
 from .dataset import DatasetStore, _dataset_label
 from .display import DisplayHistory, FrameBuffers, WINDOW
+from .probe_source import ProbeSource, parse_sample_vars, reader_for, validate_probe
+from .sampling_rate import MovingAverage
+from .var_value import transform_log
+
+MIN_RATE_HZ = 1
+MAX_RATE_HZ = 1_000_000
+MIN_POINTS = 100
+MAX_POINTS = 20_000
 
 
 class MonitorApplication:
@@ -22,6 +32,15 @@ class MonitorApplication:
         self.source = Simulator()
         self.connected = False
         self.stream = None
+        self.rate_hz = 1000
+        self.sampling_hz = 0.0
+        self.period_filter = MovingAverage(1000)
+        self.sample_clock = 0.0
+        self.last_period = 0.0
+        self.max_points = WINDOW
+        self.sample_log = None
+        self.log_columns = []
+        self.log_views = []
         self.history = DisplayHistory()
         self.frames = FrameBuffers()
         self.commands = Lock()
@@ -37,6 +56,11 @@ class MonitorApplication:
         self.display.start()
 
     def variables(self):
+        if isinstance(self.source, ProbeSource):
+            return [{
+                "id": item["id"], "name": item["name"], "unit": item.get("unit") or "",
+                "source": self.source.probe_kind, "address": item["address_text"], "type": item["type"],
+            } for item in self.source.variables]
         return [{"id": id_, "name": name, "unit": unit, "source": "Simulator"}
                 for id_, name, unit in self.source.channels]
 
@@ -46,7 +70,9 @@ class MonitorApplication:
         return {
             "project_id": self.project_id, "source_id": self.source.id,
             "connected": self.connected, "stream_id": stream.id if stream else None,
-            "stream": stream.state if stream else "stopped", "rate_hz": 1000,
+            "stream": stream.state if stream else "stopped", "rate_hz": self.rate_hz,
+            "sampling_hz": self.sampling_hz,
+            "max_points": self.max_points,
             "recording": ("incomplete" if queue.failure else "recording") if queue else "idle",
             "dataset_id": queue.writer.dataset_id if queue else None,
             "dataset_label": (
@@ -66,27 +92,143 @@ class MonitorApplication:
             self._stop_stream()
             self.connected = False
 
-    def start_stream(self):
+    def start_stream(self, options=None):
+        options = options or {}
         with self.commands, self.producer_lock:
             if not self.connected:
                 raise ValueError("请先连接模拟器")
             if self.stream and self.stream.state == "streaming":
                 return
-            stream = Stream(self.source, self.project_id)
-            self.history = DisplayHistory()
+            rate = options.get("rate_hz", self.rate_hz)
+            points = options.get("max_points", self.max_points)
+            if not isinstance(rate, (int, float)) or isinstance(rate, bool):
+                raise ValueError("采样率无效")
+            if not isinstance(points, int) or isinstance(points, bool):
+                raise ValueError("Max points 无效")
+            rate = int(rate)
+            if not MIN_RATE_HZ <= rate <= MAX_RATE_HZ:
+                raise ValueError("采样率超出范围")
+            if not MIN_POINTS <= points <= MAX_POINTS:
+                raise ValueError("Max points 超出范围")
+            self.rate_hz = rate
+            self._restore_simulator()
+            try:
+                if options.get("probe") is not None:
+                    self._activate_probe(options)
+                log = self._open_log(options) if options.get("log") else None
+            except ValueError as exc:
+                self.error = str(exc)
+                self._restore_simulator()
+                raise
+            period_ns = max(1, round(1_000_000_000 / rate))
+            stream = Stream(self.source, self.project_id, period_ns=period_ns)
+            self.history = DisplayHistory(points)
             self.batch_subscription = stream.subscribe_batches(capacity=8)
-            stream.start()
+            try:
+                stream.start()
+            except ValueError as exc:
+                self.error = str(exc)
+                if log:
+                    log.close()
+                self._restore_simulator()
+                raise
             self.stream = stream
+            self.rate_hz = rate
+            self.max_points = points
+            self.sample_log = log
             self.error = None
+            self.period_filter = MovingAverage(1000)
+            self.sample_clock = time.monotonic()
+            self.last_period = 0.0
+            self.sampling_hz = 0.0
+
+    def _activate_probe(self, options):
+        settings = validate_probe(options.get("probe"))
+        variables = parse_sample_vars(options.get("sample_vars"))
+        reader = reader_for(settings)
+        reader.open(settings)
+        self.source = ProbeSource(reader, variables, settings["kind"], settings["mode"], self.rate_hz)
+
+    def _restore_simulator(self):
+        source = self.source
+        if isinstance(source, ProbeSource):
+            source.stop()
+        if not isinstance(self.source, Simulator):
+            self.source = Simulator()
+
+    def _open_log(self, options):
+        directory = options.get("log_directory") or "logs"
+        if not isinstance(directory, str) or not directory.strip() or len(directory) > 512:
+            raise ValueError("日志目录无效")
+        root = self.store.workspace
+        target = (root / directory).resolve() if not Path(directory).is_absolute() else Path(directory).resolve()
+        if target != root and root not in target.parents:
+            raise ValueError("日志目录必须位于工作区内")
+        target.mkdir(parents=True, exist_ok=True)
+        path = target / "logfile.csv"
+        handle = path.open("w", encoding="utf-8", newline="")
+        columns = options.get("log_columns")
+        index = {}
+        for position, (channel_id, channel_name, _unit) in enumerate(self.source.channels):
+            index[channel_id] = position
+            index[channel_name] = position
+        if columns is None:
+            self.log_columns = [(name, position) for position, (_id, name, _unit) in enumerate(self.source.channels)]
+        else:
+            if not isinstance(columns, list) or len(columns) > 500:
+                handle.close()
+                raise ValueError("日志序列无效")
+            parsed = []
+            for item in columns:
+                if not isinstance(item, dict):
+                    handle.close()
+                    raise ValueError("日志序列无效")
+                name = item.get("name")
+                channel_id = item.get("channel_id") or ""
+                if not isinstance(name, str) or not name.strip() or len(name) > 128 or not isinstance(channel_id, str):
+                    handle.close()
+                    raise ValueError("日志序列无效")
+                parsed.append((name, index.get(channel_id)))
+            self.log_columns = parsed
+        views = options.get("log_views")
+        if views is None:
+            self.log_views = []
+        else:
+            if not isinstance(views, list) or len(views) != len(self.log_columns):
+                handle.close()
+                raise ValueError("日志解释无效")
+            parsed_views = []
+            for item in views:
+                if not isinstance(item, dict):
+                    handle.close()
+                    raise ValueError("日志解释无效")
+                parsed_views.append({
+                    "id": item.get("id") if isinstance(item.get("id"), str) else "",
+                    "name": item.get("name") if isinstance(item.get("name"), str) else "",
+                    "type": item.get("type") if isinstance(item.get("type"), str) else "float",
+                    "config": item.get("config") if isinstance(item.get("config"), dict) else {},
+                })
+            self.log_views = parsed_views
+        handle.write("time," + "".join(name + "," for name, _position in self.log_columns) + "\n")
+        return handle
 
     def _stop_stream(self):
         with self.producer_lock:
             stream = self.stream
-            if not stream or stream.state != "streaming":
+            recording = None
+            end = 0
+            if stream and stream.state == "streaming":
+                recording, stream.recording = stream.recording, None
+                end = stream.next_index
+                stream.stop()
+            elif not stream and self.sample_log is None:
+                self._restore_simulator()
                 return
-            recording, stream.recording = stream.recording, None
-            end = stream.next_index
-            stream.stop()
+            log, self.sample_log = self.sample_log, None
+            self.log_views = []
+            self._restore_simulator()
+        if log:
+            log.close()
         if recording:
             recording.finish(end)
 
@@ -115,20 +257,65 @@ class MonitorApplication:
             return recording.finish(end)
 
     def _sample(self):
+        last = time.monotonic()
+        credit = 0.0
         while not self.shutdown_event.wait(0.016):
             with self.producer_lock:
                 stream = self.stream
                 if not stream or stream.state != "streaming":
+                    last = time.monotonic()
+                    credit = 0.0
                     continue
+                if isinstance(self.source, ProbeSource) and self.source.mode == "HSS":
+                    try:
+                        batch = self.source.read_hss_batch(stream.id, stream.period_ns)
+                        if batch:
+                            stream.submit(batch)
+                            self._note_samples(len(batch.rows))
+                            self.display_ready.set()
+                    except (OSError, ValueError) as exc:
+                        self._sampling_failed(stream, exc)
+                    continue
+                now = time.monotonic()
+                credit += (now - last) * self.rate_hz
+                last = now
+                count = int(credit)
+                if count < 1:
+                    continue
+                credit -= count
+                count = min(count, max(1, self.rate_hz))
                 try:
-                    stream.step(16)
+                    stream.step(count)
+                    self._note_samples(count)
                     self.display_ready.set()
                 except (OSError, ValueError) as exc:
-                    self.error = "Sampling stopped: " + (str(exc) if isinstance(exc, ValueError) else "storage failure")
-                    try:
-                        stream.stop()
-                    except (OSError, ValueError):
-                        pass
+                    self._sampling_failed(stream, exc)
+
+    def _note_samples(self, count):
+        now = time.monotonic()
+        period = now - self.sample_clock
+        delta = (period - self.last_period) / max(1, count)
+        self.last_period = period
+        average = 0.0
+        for _ in range(max(1, count)):
+            average = self.period_filter.filter(delta)
+        self.sampling_hz = (1.0 / average) if average > 0 else 0.0
+
+    def _sampling_failed(self, stream, exc):
+        reader = getattr(self.source, "reader", None)
+        detail = reader.error if reader and reader.error else (
+            str(exc) if isinstance(exc, ValueError) else "storage failure"
+        )
+        self.error = detail if isinstance(self.source, ProbeSource) else "Sampling stopped: " + detail
+        try:
+            stream.stop()
+        except (OSError, ValueError):
+            pass
+        log, self.sample_log = self.sample_log, None
+        self.log_views = []
+        self._restore_simulator()
+        if log:
+            log.close()
 
     def _display(self):
         while not self.shutdown_event.is_set():
@@ -145,10 +332,24 @@ class MonitorApplication:
                     batch = subscription.frames.get_nowait()
                 except Empty:
                     break
-                history.append([
+                samples = [
                     (index, stream.t0_ns + index * stream.period_ns, row)
                     for index, row in enumerate(batch.rows, batch.first)
-                ])
+                ]
+                history.append(samples)
+                log = self.sample_log
+                if log:
+                    for _index, stamp, row in samples:
+                        raw = [
+                            float(row[position][0]) if position is not None else None
+                            for _name, position in self.log_columns
+                        ]
+                        shown = transform_log(self.log_views, raw) if self.log_views else raw
+                        values = "".join(
+                            (f"{float(value):.6f}," if value is not None else ",")
+                            for value in shown
+                        )
+                        log.write(f"{stamp / 1e9:.6f},{values}\n")
             if not subscription.frames.empty():
                 self.display_ready.set()
 
@@ -163,8 +364,8 @@ class MonitorApplication:
         return self.history.exact(index)
 
     def live_samples(self, first, count, channel_ids):
-        """Raw values still held in the display history. Bounded by WINDOW."""
-        if not 1 <= count <= WINDOW:
+        """Raw values still held in the display history. Bounded by the ring."""
+        if not 1 <= count <= self.history.capacity:
             raise ValueError("统计窗口超出支持范围")
         available = [channel[0] for channel in self.source.channels]
         channels = channel_ids.split(",") if channel_ids else available

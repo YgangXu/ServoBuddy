@@ -1,12 +1,14 @@
 import {useState, useRef, useEffect, type DragEvent} from "react";
+import type {SymbolImportHandle} from "./SymbolImport";
 import {ProjectFiles,restoreDraft} from "./ProjectFiles";
 import {removeWatches,watchColumns} from "./watchList";
-import {sourceRows,variableRows} from "./variableModel";
+import {foundAddress,probeSampleVars,sourceRows,variableRows} from "./variableModel";
+import {transformColumns, transformSeries} from "./postprocess";
 import type {Project,VariableConfig} from "./project";
 import {useCapture} from "./useCapture";
 import {ViewerSplitter} from "./ViewerSplitter";
 import {AcquisitionSettings} from "./AcquisitionSettings";
-import {CaptureBar, CaptureMenu} from "./CaptureBar";
+import {CaptureBar} from "./CaptureBar";
 import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
 import {changeCurve, defaults, type CurveStyle, type Options} from "./plotData";
 import type {ChannelDrag} from "./variableSelection";
@@ -48,19 +50,24 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   const sources=sourceRows(source,project);
   const rows=variableRows(sources,project);
   const byChannel = new Map(source.series.map(series=>[series.channelId,series]));
-  const variables=rows.filter(r=>!r.offline);
-  const catalog=new Map(variables.map(r=>[r.id,r]));
-  const monitor={...source, variables,visibleIds:variables.filter(r=>!r.config.hidden).map(r=>r.id),
-    series:variables.flatMap(r=>{
-      const series=byChannel.get(r.sourceId);
-      return series ? [{...series,channelId:r.id,name:r.name+(r.unit && r.unit!=="1"?" ("+r.unit+")":""),color:r.color}] : [];
-    })};
+  const sampled=rows.filter(r=>!r.offline);
+  const variables=rows;
+  const catalog=new Map(rows.map(r=>[r.id,{...r,address:foundAddress(r)}]));
+  const followIds=sampled.filter(r=>!r.config.hidden).map(r=>r.id);
+  const monitor={...source, variables,visibleIds:followIds,
+    series:[
+      ...transformSeries(sampled, sampled.flatMap(r=>{
+        const series=byChannel.get(r.sourceId);
+        return series ? [{...series,channelId:r.id,name:r.name+(r.unit && r.unit!=="1"?" ("+r.unit+")":""),color:r.color}] : [];
+      })),
+      ...rows.filter(r=>r.offline).map(r=>({channelId:r.id,name:r.name,color:r.color,points:[]})),
+    ]};
   const [editor, setEditor] = useState<EditTarget | null>(null);
   const [seriesMenu, setSeriesMenu] = useState<string | null>(null);
   const [markerOn, setMarkerOn] = useState<Record<string, {x0: boolean; x1: boolean}>>({});
   const streaming = monitor.status?.stream === "streaming";
 
-  const rate = monitor.status ? `${monitor.status.rate_hz.toFixed(2)} Hz` : "— Hz";
+  const rate = monitor.status ? `${(monitor.status.sampling_hz ?? 0).toFixed(2)} Hz` : "— Hz";
   const selected = plotInGroup(tree,tree.selectedPlot);
   const plotVariables = !selected ? [] : monitor.variables.filter(item => (
     selected?.seriesIds == null
@@ -82,12 +89,12 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     });
   }
   const valueIds = source.variables.map(r=>r.id);
-  const markerKey=project.linked ? "" : tree.selectedPlot;
+  const markerKey=tree.selectedPlot;
   const marks = markerOn[markerKey] ?? {x0: false, x1: false};
 
   const capture = useCapture(source, valueIds);
   const {view} = capture;
-  const columns = {data:watchColumns(variables,capture.columns.data),error:capture.columns.error};
+  const columns = {data:transformColumns(sampled, watchColumns(sampled,capture.columns.data)),error:capture.columns.error};
   const frame = view?.frame ?? monitor.frame;
   const live = streaming && !view;
   const follow = Boolean(monitor.subscribed && !monitor.paused && live);
@@ -134,10 +141,11 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   };
 
   const plotCanvas = useRef<PlotCanvasHandle>(null);
+  const symbols = useRef<SymbolImportHandle>(null);
   const plotDrag = useRef<string | null>(null);
   const draggedChannel = useRef<ChannelDrag | null>(null);
   const assignChannels = (plotName: string, ids: string[], group?:string) => {
-    const available = new Set(monitor.variables.map(item => item.id));
+    const available = new Set(rows.map(item => item.id));
     const channels = ids.filter(id => available.has(id));
     if (!plotName || !channels.length) return;
     setSeriesMenu(null);
@@ -159,19 +167,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   return (
     <section ref={viewer} className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
       <ViewerMenu sampling={rate} locked={streaming}
-        acquisition={<AcquisitionSettings monitor={source} symbols={project.symbols.length}
-          refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})}/>}
-        tools={<CaptureMenu monitor={monitor} capture={capture}/>}
-        windowTools={<>
-          <div className="menu-row"><span>多图布局</span>
-            <select aria-label="多图布局" value={project.layout} onChange={e=>patch({layout:e.target.value})}>
-              <option value="stack">上下</option><option value="row">左右</option><option value="grid">网格</option><option value="free">自由</option>
-            </select>
-          </div>
-          <label className="menu-row"><input type="checkbox" checked={project.linked} onChange={e=>patch({linked:e.target.checked})}/>时间轴与游标联动</label>
-          {selected && <button type="button" onClick={() => openEditor("plot", selected.name)}>图形属性</button>}
-          {mode === "Curve" && <button type="button" disabled={follow} onClick={() => plotCanvas.current?.fit()}>适应窗口</button>}
-        </>}
+        acquisition={<AcquisitionSettings acquisition={project.acquisition} elfName={project.elfName} locked={streaming}
+          change={acquisition=>patch({acquisition})} chooseElf={() => symbols.current?.choose()}/>}
         files={<ProjectFiles project={project} warning={warning}
         rename={name=>patch({name})} replace={replace}/>}/>
       <ChannelHighlightProvider>
@@ -180,21 +177,61 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           <CaptureBar monitor={monitor} capture={capture} />
           <button
             type="button"
-            className={`mcu-run ${streaming ? "is-running" : "is-stopped"}`}
-            data-viewer-action="run" aria-keyshortcuts="Space" title="空格键切换仿真采集"
+            className={`mcu-run ${streaming ? "is-running" : monitor.status?.error ? "is-error" : "is-stopped"}`}
+            data-viewer-action="run" aria-keyshortcuts="Space" title="空格键切换采集"
             disabled={monitor.busy}
             onClick={() => {
               if (streaming) monitor.stopAcquisition();
               else {
                 capture.reset();
-                monitor.startAcquisition();
+                const group = project.tree.groups.find(item => item.name === project.tree.activeGroup);
+                const byId = new Map(rows.map(item => [item.id, item]));
+                const probe = Boolean(project.acquisition.probeSerial);
+                const probeIds = probe ? probeSampleVars(rows).map(item => item.id) : followIds;
+                const logged = (group?.plots ?? []).flatMap(plot => {
+                  if (!plot.visible) return [];
+                  return (plot.seriesIds ?? probeIds).flatMap(id => {
+                    const row = byId.get(id);
+                    return row ? [row] : [];
+                  });
+                });
+                const logColumns = logged.map(row => ({
+                  name: row.name,
+                  channel_id: probe || !row.offline ? row.sourceId : "",
+                }));
+                monitor.startAcquisition({
+                  rate_hz: project.acquisition.sampleHz,
+                  max_points: project.acquisition.maxPoints,
+                  log: project.acquisition.logToFile,
+                  log_directory: project.acquisition.logDirectory || "logs",
+                  log_columns: logColumns,
+                  log_views: logged.map(row => ({
+                    id: row.id, name: row.name, type: row.type, config: row.config,
+                  })),
+                  ...(probe ? {
+                    probe: {
+                      kind: project.acquisition.probe,
+                      serial: project.acquisition.probeSerial,
+                      swd_khz: project.acquisition.swdKHz,
+                      target: project.acquisition.targetName,
+                      mode: project.acquisition.probeMode,
+                    },
+                    sample_vars: probeSampleVars(rows),
+                  } : {}),
+                });
               }
             }}
           >
-            {streaming ? "RUNNING" : "STOPPED"}
+            {streaming ? "RUNNING" : `STOPPED${monitor.status?.error ? " " + monitor.status.error : ""}`}
           </button>
-          <Variables locked={streaming} project={project} sources={sources} remove={ids=>setProject(p=>({...p,...removeWatches(p,ids)}))}
-            addToPlot={selected ? ids => assignChannels(selected.name,ids) : undefined} rows={rows} edit={editVariables} patch={patch} focus={(id,multi)=>{const row=catalog.get(id); if(row) source.selectChannel(row.sourceId,multi);}} draggedChannel={draggedChannel} />
+          <Variables locked={streaming} project={project} sources={sources} symbols={symbols} remove={ids=>setProject(p=>({...p,...removeWatches(p,ids,ids.flatMap(id=>{
+            const row=rows.find(item=>item.id===id);
+            return row ? [row.name,row.original] : [];
+          }))}))}
+            refreshOnElf={project.acquisition.refreshOnElf} stopOnElf={project.acquisition.stopOnElf}
+            onElfChange={() => { if (streaming) monitor.stopAcquisition(); }}
+            rows={rows} edit={editVariables} patch={patch} focus={(id,multi)=>{const row=catalog.get(id); if(row) source.selectChannel(row.sourceId,multi);}} draggedChannel={draggedChannel} />
+          <div className="plots-block">
           <PlotNavigator plotDrag={plotDrag} tree={tree} setTree={setTree} edit={openEditor} dropSeries={dropSeries}>
             <div className="stack">
               <div className="plot-markers">
@@ -270,15 +307,18 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                   </li>
                 ))}
               </ul>
-              <PlotExport name={tree.selectedPlot} frame={frame} channels={statOptions} streaming={live} captured={view ? columns.data : undefined} />
+              <PlotExport name={tree.selectedPlot} frame={frame} channels={statOptions.filter(item => !item.offline)} streaming={live}
+                captured={view ? columns.data : undefined} views={sampled} />
             </div>
           </PlotNavigator>
+          </div>
         </aside>
         <ViewerSplitter />
-        <PlotCanvas ref={plotCanvas} moving={plotDrag} catalog={catalog} formats={project.variables} layout={project.layout} linked={project.linked} patch={patch}
+        <PlotCanvas ref={plotCanvas} moving={plotDrag} catalog={catalog} formats={project.variables} layout="stack" linked={false} patch={patch}
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
-          stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement} />
+          stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement}
+          maxViewPoints={project.acquisition.maxViewPoints} rateHz={(monitor.status?.sampling_hz || monitor.status?.rate_hz) ?? project.acquisition.sampleHz} />
       </div>
       </ChannelHighlightProvider>
       {editor && <PlotEditor editor={editor} channels={variables} save={save} close={() => setEditor(null)} />}

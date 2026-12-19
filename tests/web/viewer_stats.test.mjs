@@ -9,7 +9,10 @@ import {pairs, switchMode, xyPath} from "../../src/web/features/viewer/plotData.
 import {removeWatches,watchColumns} from "../../src/web/features/viewer/watchList.ts";
 import {newProject,readProject} from "../../src/web/features/viewer/project.ts";
 import {applySymbols,planSymbols,symbolId} from "../../src/web/features/viewer/symbolUpdate.ts";
+import {transformSample,transformColumns} from "../../src/web/features/viewer/postprocess.ts";
+import {formatValue} from "../../src/web/features/viewer/formatValue.ts";
 import {readObjects} from "../../src/web/features/firmware/elf.ts";
+import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {mkdtemp, rm} from "node:fs/promises";
@@ -49,17 +52,24 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.goto(`${origin}/workbench/`);
     await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
     const elf = page.getByLabel("ELF 文件",{exact:true});
-    const preview = page.getByRole("dialog",{name:"ELF 符号预览"});
-    await elf.setInputFiles({name:"demo.elf",mimeType:"application/octet-stream",buffer:Buffer.from(elfFixture())});
-    await preview.getByRole("searchbox").fill("0x1000");
-    await preview.getByLabel("全选筛选结果").check();
-    await preview.getByRole("button",{name:"取消"}).click();
-    await preview.waitFor({state:"detached"});
+    const preview = page.getByRole("dialog",{name:"Import Variables"});
+    assert.equal(await page.getByRole("button",{name:"Import variables from *.elf"}).isDisabled(), true);
     assert.equal(await page.getByRole("button",{name:"Update variable addresses"}).isDisabled(), true);
-    const openWindow = async () => {
-      const menu = page.locator(".mcu-menu details").filter({hasText:"Preferences"});
-      if (!await menu.evaluate(node => node.open)) await page.getByText("Window",{exact:true}).click();
-    };
+    await page.getByText("Options",{exact:true}).click();
+    await page.getByRole("button",{name:"Acquisition settings..."}).click();
+    await elf.setInputFiles({name:"demo.elf",mimeType:"application/octet-stream",buffer:Buffer.from(elfFixture())});
+    await page.waitForFunction(() => document.querySelector('[aria-label="*.elf file"]')?.value === "demo.elf");
+    await page.getByRole("dialog",{name:"Acquisition Settings"}).getByRole("button",{name:"Done"}).click();
+    assert.equal(await page.getByRole("button",{name:"Import variables from *.elf"}).isEnabled(), true);
+    assert.equal(await page.getByRole("button",{name:"Update variable addresses"}).isEnabled(), true);
+    await page.getByRole("button",{name:"Import variables from *.elf"}).click();
+    await preview.getByRole("button",{name:"Refresh"}).waitFor();
+    await preview.getByLabel("search").fill("speed");
+    await preview.getByRole("cell",{name:"speed",exact:true}).waitFor();
+    await preview.getByRole("columnheader",{name:"Address"}).waitFor();
+    await preview.getByRole("button",{name:"Done"}).click();
+    await preview.waitFor({state:"detached"});
+    assert.equal(await page.getByRole("button",{name:"Update variable addresses"}).isEnabled(), true);
     const statistics = page.getByLabel("statistics");
     await statistics.waitFor();
     assert.equal(await statistics.inputValue(), "");
@@ -68,13 +78,9 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     assert.equal(await statistics.isDisabled(), true);
     await page.getByLabel("plot series").getByText("current").waitFor();
     await page.locator(".mcu-plot-stack[data-last-sample]").waitFor();
-    await page.getByText("Options", {exact:true}).click();
-    await page.getByRole("button", {name:"冻结窗口"}).click();
-    await page.getByText("已冻结", {exact:true}).waitFor();
-    assert.equal(await statistics.isEnabled(), true);
-    await page.getByRole("button", {name:"恢复实时"}).click();
     await page.getByRole("button", {name: "RUNNING"}).click();
     await page.getByRole("button", {name: "STOPPED"}).waitFor();
+    assert.equal(await statistics.isEnabled(), true);
     const filter = page.locator(".mcu-side input[type='search']");
     const speed = page.locator(".mcu-table tr").filter({hasText:"speed"});
     const color = () => speed.getByLabel("颜色 speed").inputValue();
@@ -82,18 +88,17 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     const variableDialog = page.getByRole("dialog",{name:"Variable Edit"});
     await speed.getByRole("button",{name:"speed",exact:true}).click({button:"right"});
     await page.getByRole("menuitem",{name:"Copy",exact:true}).click();
-    await variableDialog.getByLabel("名称").fill("SpeedClone");
-    await variableDialog.getByRole("button",{name:"Done"}).click();
-    await page.locator("dialog.variable-editor").waitFor({state:"detached"});
-    const clone = page.locator(".mcu-table").getByRole("button",{name:"SpeedClone",exact:true});
+    const clone = page.locator(".mcu-table").getByRole("button",{name:"speed_copy_0",exact:true});
+    await clone.waitFor();
     await clone.dblclick();
-    await variableDialog.getByLabel("分组").fill("Bench");
+    await variableDialog.getByLabel("name", {exact:true}).fill("SpeedClone");
     await variableDialog.getByRole("button",{name:"Done"}).click();
     await page.locator("dialog.variable-editor").waitFor({state:"detached"});
-    await clone.click({button:"right"});
-    page.once("dialog",prompt=>prompt.accept());
+    const renamed = page.locator(".mcu-table").getByRole("button",{name:"SpeedClone",exact:true});
+    await renamed.waitFor();
+    await renamed.click({button:"right"});
     await page.getByRole("menuitem",{name:"Delete",exact:true}).click();
-    await clone.waitFor({state:"detached"});
+    await renamed.waitFor({state:"detached"});
     await speed.waitFor();
     await filter.fill("speed");
     assert.equal(await color(), before);
@@ -136,9 +141,8 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await canvas.hover();
     await page.mouse.wheel(0, -120);
     await page.waitForFunction(() => Number(document.querySelector(".curve-body canvas")?.dataset.zoom) > 1);
-    await openWindow();
-    await page.getByRole("button", {name:"适应窗口"}).click();
-    assert.equal(await canvas.getAttribute("data-zoom"), "1");
+    await canvas.dblclick();
+    await page.waitForFunction(() => document.querySelector(".curve-body canvas")?.dataset.zoom === "1");
     const box = await canvas.boundingBox();
     const marker = await canvas.getAttribute("data-marker-x0");
     assert.ok(marker && Number.isInteger(Number(marker)));
@@ -157,22 +161,18 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     assert.equal(await canvas.getAttribute("data-zoom"), "1");
     await dragTime(.75, .25);
     await page.waitForFunction(() => Math.abs(Number(document.querySelector(".curve-body canvas")?.dataset.zoom) - 2) < .05);
-    await openWindow();
-    await page.getByRole("button", {name:"适应窗口"}).click();
+    await canvas.dblclick();
     for (const mode of ["Bar", "Table", "XY", "Curve"]) {
-      await openWindow();
-      await page.getByRole("button", {name:"图形属性"}).click();
+      await page.locator(".plot-caption span").filter({hasText:"new plot0"}).dblclick();
       const dialog = page.getByRole("dialog", {name:"Plot Edit"});
-      await dialog.getByLabel("图形类型").selectOption(mode);
-      if (mode === "Bar") await dialog.getByLabel("自动量程").uncheck();
+      await dialog.getByLabel("type").selectOption(mode);
       if (mode === "XY") {
         await dialog.getByRole("button",{name:"select...",exact:true}).click();
-        const picker = page.getByRole("dialog",{name:"Select Variable"});
+        const picker = page.getByRole("dialog",{name:"Select Variables"});
         await picker.getByRole("searchbox").fill("CURRENT");
         await picker.getByRole("button",{name:"current",exact:true}).dblclick();
         await picker.waitFor({state:"hidden"});
-        assert.equal(await dialog.getByLabel("X 轴").evaluate(el=>el.selectedOptions[0].textContent),"current");
-        await dialog.getByLabel("连接轨迹").check();
+        assert.equal(await dialog.getByLabel("X-axis variable").inputValue(),"current");
       }
       await dialog.getByRole("button", {name:"Done"}).click();
       await dialog.waitFor({state:"hidden"});
@@ -202,68 +202,24 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.getByRole("button", {name:"Add plot"}).click();
     await page.getByRole("dialog", {name:"Plot Edit"}).getByRole("button", {name:"Done"}).click();
     await page.getByRole("dialog", {name:"Plot Edit"}).waitFor({state:"hidden"});
-    await openWindow();
-    await page.getByLabel("多图布局").selectOption("grid");
-    const boxes = await page.locator(".mcu-plot-stack > .plot-canvas").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().x));
-    assert.ok(boxes[1] > boxes[0]);
     const tiles = page.locator(".mcu-plot-stack > .plot-canvas");
-    const captions = tiles.locator(".plot-caption span");
-    const namesBefore = await captions.allTextContents();
-    const dragFirstToLast = async () => {
-      // Cross the drag threshold and enter the destination before releasing over it.
-      await captions.first().hover();
-      await page.mouse.down();
-      try {
-        const target = await tiles.last().boundingBox();
-        const x = target.x + target.width / 2;
-        const y = target.y + target.height / 2;
-        await page.mouse.move(x, y, {steps:12});
-        await page.mouse.move(x + 1, y);
-        await page.locator('.plot-canvas[data-reorder="true"]').last().waitFor({timeout:3000});
-      } finally {
-        await page.mouse.up();
-      }
-    };
-    await dragFirstToLast();
-    await page.waitForFunction(name => document.querySelector(".plot-caption span")?.textContent === name, namesBefore[1]);
-    await dragFirstToLast();
-    assert.deepEqual(await captions.allTextContents(), namesBefore);
-    await openWindow();
-    await page.getByLabel("多图布局").selectOption("row");
-    const divider = page.locator(".plot-divider");
-    const widthBefore = (await tiles.first().boundingBox()).width;
-    await divider.press("ArrowRight");
-    const wider = (await tiles.first().boundingBox()).width;
-    assert.ok(wider > widthBefore);
-    await tiles.first().getByRole("button",{name:"最大化"}).click();
-    assert.equal(await tiles.count(), 1);
-    await tiles.first().getByRole("button",{name:"还原"}).click();
-    assert.ok(Math.abs((await tiles.first().boundingBox()).width - wider) < 1);
-    await divider.dblclick();
-    assert.ok(Math.abs((await tiles.first().boundingBox()).width - widthBefore) < 1);
+    assert.equal(await tiles.count(), 2);
+    const stacked = await tiles.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().y));
+    assert.ok(stacked[1] > stacked[0]);
+    assert.equal(await page.locator(".mcu-plot-stack").getAttribute("data-layout"), "stack");
+    assert.equal(await page.getByRole("button",{name:"最大化"}).count(), 0);
+    assert.equal(await page.getByRole("button",{name:"图形菜单"}).count(), 0);
     await page.locator(".mcu-table").getByRole("button",{name:"speed",exact:true}).dblclick();
-    await page.getByRole("dialog",{name:"Variable Edit"}).getByLabel("名称").fill("Rotor");
+    await page.getByRole("dialog",{name:"Variable Edit"}).getByLabel("name", {exact:true}).fill("Rotor");
     await page.getByRole("dialog",{name:"Variable Edit"}).getByRole("button",{name:"Done"}).click();
     await page.getByRole("dialog",{name:"Variable Edit"}).waitFor({state:"hidden"});
-    await openWindow();
-    await page.getByLabel("多图布局").selectOption("free");
-    await page.getByLabel("时间轴与游标联动").check();
-    await page.getByRole("button",{name:"图形菜单"}).last().click();
-    const [image]=await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"导出 PNG"}).click()]);
-    assert.match(image.suggestedFilename(),/\.png$/);
     await page.getByText("File",{exact:true}).first().click();
     const [saved] = await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"Save",exact:true}).click()]);
     assert.match(saved.suggestedFilename(),/servo\.json$/);
-    await openWindow();
-    await page.getByLabel("多图布局").selectOption("row");
     await page.getByLabel("打开工程文件").setInputFiles(await saved.path());
-    await page.waitForFunction(()=>document.querySelector(".mcu-plot-stack")?.dataset.layout==="free");
-    assert.equal(await page.getByLabel("触发阈值").count(), 0);
-    assert.equal(await page.getByLabel("时间轴与游标联动").isChecked(),true);
     await page.locator(".mcu-table").getByText("Rotor",{exact:true}).waitFor();
-    await page.getByRole("button",{name:"图形菜单"}).last().click();
-    await page.getByRole("button",{name:"复制图形"}).click();
-    assert.equal(await page.locator(".mcu-plot-stack > .plot-canvas").count(),3);
+    assert.equal(await page.locator(".mcu-plot-stack").getAttribute("data-layout"), "stack");
+    assert.equal(await tiles.count(), 2);
   } finally {
     await browser?.close();
     await stopServer(server);
@@ -334,6 +290,27 @@ test("ELF32 object reader ignores undefined symbols and rejects truncated tables
   assert.throws(()=>readObjects(bytes.buffer.slice(0,193)));
 });
 
+test("DWARF import keeps MCUViewer types and expands struct members",()=>{
+  const bytes = Buffer.from(readFileSync(new URL("./dwarf_demo.b64", import.meta.url), "utf8"), "base64");
+  const objects = readObjects(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  const picked = Object.fromEntries(objects.filter(item => ["mode","torque","motor.speed","motor.current","motor.flags"].includes(item.name)).map(item => [item.name, item]));
+  assert.equal(picked.mode.type, "uint8_t");
+  assert.equal(picked.torque.type, "int16_t");
+  assert.equal(picked["motor.speed"].type, "int32_t");
+  assert.equal(picked["motor.current"].type, "float");
+  assert.equal(picked["motor.flags"].type, "uint16_t");
+  assert.equal(picked["motor.current"].address, "0x404014");
+  assert.equal(picked["motor.flags"].size, 2);
+});
+
+test("table values follow MCUViewer dec hex and bin strings",()=>{
+  assert.equal(formatValue(2.5, {}, "float"), "2.500000");
+  assert.equal(formatValue(-2, {format:"hex"}, "int32_t"), "0xfffffffffffffffe");
+  assert.equal(formatValue(255, {format:"hex"}, "uint8_t"), "0xff");
+  assert.equal(formatValue(5, {format:"bin"}, "uint8_t"), "0b00000101");
+  assert.equal(formatValue(-2, {}, "int16_t"), "-2");
+});
+
 test("switching plot types stores XY axes separately from time bounds", () => {
   const curve = {mode:"Curve", grid:true, xId:"", xRange:[0,5], width:1.5};
   const xy = switchMode(curve,"XY");
@@ -384,6 +361,10 @@ test("deleting a watch cleans plot bindings without deleting the source or its s
   const removed=removeWatches(loaded,["speed"]);
   assert.equal(removed.variables.speed.removed,true);
   assert.equal(removed.variables[id].sourceId,"speed");
+  loaded.variables.current = {trackedName:"speed", base:"speed"};
+  const repaired = removeWatches(loaded, ["speed"], ["speed"]);
+  assert.equal(repaired.variables.current.trackedName, undefined);
+  assert.equal(repaired.variables.current.base, "1");
 });
 
 test("confirmed offline moves retain aliases, watch references and order",()=>{
@@ -407,12 +388,16 @@ test("confirmed offline moves retain aliases, watch references and order",()=>{
   assert.equal(planSymbols(project,[before],false,false)[0].allowed,false);
 });
 
-test("missing, ambiguous, resized, truncated and conflicting symbols cannot replace existing metadata",()=>{
+test("missing symbols become not found; ambiguous, resized, truncated and conflicting symbols stay",()=>{
   const project=newProject();
   const before={name:"speed",address:"0x1000",size:4};
   const after={...before,address:"0x2000"};
   project.symbols=[before];
-  for (const [incoming,truncated] of [[[],false],[[after,{...after,address:"0x3000"}],false],
+  const missing=planSymbols(project,[],true,false);
+  assert.equal(missing[0].allowed,true);
+  assert.equal(missing[0].reason,"缺失");
+  assert.deepEqual(applySymbols(project,missing).symbols,[{...before,found:false}]);
+  for (const [incoming,truncated] of [[[after,{...after,address:"0x3000"}],false],
     [[{...after,size:8}],false],[[after],true]]) {
     const plan=planSymbols(project,incoming,true,truncated);
     assert.equal(plan[0].allowed,false);
@@ -420,4 +405,33 @@ test("missing, ambiguous, resized, truncated and conflicting symbols cannot repl
   }
   project.variables[symbolId(after)]={alias:"reserved"};
   assert.equal(planSymbols(project,[after],true,false)[0].allowed,false);
+});
+
+test("MCUViewer postprocessing shifts, masks and interprets fixed-point samples", () => {
+  const row = {id:"speed", name:"speed", type:"float", config:{}};
+  assert.equal(transformSample(1.5, row), 1.5);
+  const shifted = transformSample(16, {id:"n", name:"n", type:"uint32_t", config:{shift:4, mask:"0x0000000F", baseType:"uint32_t"}});
+  assert.equal(shifted, 1);
+  const frac = transformSample(0x00018000, {id:"q", name:"q", type:"int32_t",
+    config:{baseType:"int32_t", highLevel:"signed fixed point", fractionalBits:15, base:"2"}});
+  assert.equal(frac, 6);
+  const columns = transformColumns(
+    [{id:"q", name:"q", type:"int32_t", config:{baseType:"int32_t", highLevel:"unsigned fixed point", fractionalBits:1, base:"speed"}},
+     {id:"speed", name:"speed", type:"float", config:{}}],
+    new Map([["q",[2]],["speed",[4]]]),
+  );
+  assert.equal(columns.get("q")[0], 4);
+});
+
+test("update from elf off keeps the previous address when the symbol moves", () => {
+  const project = newProject();
+  const before = {name:"speed", address:"0x1000", size:4};
+  const after = {...before, address:"0x2000"};
+  project.symbols = [before];
+  project.variables[symbolId(before)] = {updateFromElf:false, address:"0x1000"};
+  const plan = planSymbols(project, [after], true, false);
+  const next = applySymbols(project, plan);
+  assert.deepEqual(next.symbols, [before, after]);
+  assert.equal(next.variables[symbolId(before)].address, "0x1000");
+  assert.equal(next.variables[symbolId(after)], undefined);
 });

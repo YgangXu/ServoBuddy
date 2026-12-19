@@ -207,6 +207,10 @@
   background: #d4890a;
 }
 
+.mcu-run.is-error {
+  background: #b42318;
+}
+
 .mcu-run.is-running {
   background: #2f9e62;
 }
@@ -544,7 +548,31 @@ ul.mcu-groups {
 .axis-results tbody tr:hover {background:#e6f2ff;cursor:pointer}
 .axis-results button {border:0;background:transparent;text-align:left;color:inherit;width:100%}
 
-.mcu-page[aria-label="Var Viewer"] .mcu-dialog[data-simulator=true] {width:min(680px,94vw)}
+.mcu-page[aria-label="Var Viewer"] .mcu-dialog[data-simulator=true] {
+  width: min(950px, 94vw);
+  min-height: min(600px, 85vh);
+}
+.mcu-page[aria-label="Var Viewer"] .mcu-dialog.variable-editor {
+  width: min(800px, 94vw);
+  min-height: min(500px, 85vh);
+}
+.mcu-page[aria-label="Var Viewer"] .mcu-dialog.symbol-preview {
+  width: min(500px, 94vw);
+  min-height: min(500px, 85vh);
+}
+.mcu-page[aria-label="Var Viewer"] .mcu-dialog.symbol-preview[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.symbol-preview h2 {margin: 0}
+.symbol-preview > button {width: 100%}
+.symbol-preview label {display: flex; align-items: center; gap: 8px}
+.symbol-preview label input {flex: 1; min-width: 0}
+.symbol-preview .axis-results {flex: 1 1 auto; min-height: 280px; max-height: none}
+.mcu-done {width: 100%; margin-top: 10px}
+.acq-mcu .trace-field {grid-template-columns: 16.5rem minmax(0, 1fr)}
+.mcu-page[aria-label="Var Viewer"] .mcu-dialog .acq-mcu .acq-elf select {min-width: 12rem}
 .acq-info {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr)); gap:10px; margin-bottom:12px}
 .acq-mcu {grid-template-columns: minmax(0, 1fr)}
 .acq-mcu h3 {margin: 8px 0 2px; text-align: center; font-size: 13px}
@@ -566,12 +594,25 @@ ul.mcu-groups {
   padding:1px 3px; background:#ffffffdf; border-radius:3px}
 .bar-chart .value-bar > span {height:24px; line-height:24px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
 
-.variable-editor form {display:grid; gap:8px}
-.variable-editor label {display:grid; grid-template-columns:7em minmax(0,1fr); align-items:center}
+.variable-editor {display:grid; gap:8px}
+.variable-editor h2 {text-align:center}
+.variable-editor h3 {margin:8px 0 2px; text-align:center; font-size:13px; border-top:1px solid #d5dee8; padding-top:8px}
+.variable-editor label {display:grid; grid-template-columns:12em minmax(0,1fr); align-items:center; gap:8px}
+.mcu-page[aria-label="Var Viewer"] .mcu-dialog.variable-editor .acq-elf button {
+  width: auto; min-width: 4.4rem; padding: 0 8px;
+}
 .variable-editor :is(input:not([type=color]),select) {box-sizing:border-box; width:100%}
 .variable-editor footer {display:flex; justify-content:flex-end; gap:6px}
 .variable-editor [role=alert] {color:#ab351c}
-.var-context {max-height:min(330px,95vh); overflow:auto}
+.var-dismiss {position:fixed; inset:0; z-index:1000}
+.var-context {position:fixed; z-index:1001; display:grid; gap:2px; width:180px; padding:4px;
+  background:#fff; border:1px solid #b7cadd; border-radius:5px; box-shadow:0 5px 16px #16305224;
+  max-height:min(330px,95vh); overflow:visible}
+.var-nest {position:relative}
+.var-flyout {position:absolute; left:100%; top:0; display:grid; gap:2px; width:120px; padding:4px;
+  background:#fff; border:1px solid #b7cadd; border-radius:5px}
+.vars .var-context button {text-align:left; padding:6px; border:0}
+.var-context button[data-nest=true] {padding-left: 18px}
 
 .mcu-groups button[draggable=true] {cursor:grab}
 .mcu-groups button[data-accept-plot=true] {background:#d7edff; outline:2px solid #337fca}
@@ -586,7 +627,24 @@ ul.mcu-groups {
   container-type: inline-size;
   padding: 8px;
   color: #294663;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
+.var-layout .plots-block {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.var-layout .plots-block .mcu-plot-tree {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.acq-elf {display: flex; gap: 4px; align-items: center}
+.acq-elf input, .acq-elf select {flex: 1; min-width: 0}
+.acq-elf button {flex: none; width: 35px}
+.acq-elf button.acq-wide {width: auto; min-width: 4.4rem}
 .var-layout .mcu-run {height: 50px; border-radius: 4px}
 .plot-tree-head, .var-layout .var-head {
   display: grid;
@@ -634,9 +692,15 @@ ul.mcu-groups {
 .plot-tree-head {margin-top: 10px; border-top: 1px solid var(--sb-line)}
 .var-layout .mcu-plot-tree {
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  align-items: start;
+  align-items: stretch;
   gap: 8px;
   font-size: .94em;
+  min-height: 0;
+}
+.var-layout .mcu-plot-tree > .mcu-groups,
+.var-layout .mcu-plot-tree > .stack {
+  min-height: 0;
+  height: 100%;
 }
 .var-layout .mcu-groups {min-width: 0; padding: 4px; background: #f7f9fc}
 .var-layout .mcu-groups ul {list-style: none; padding-left: 14px}
@@ -670,6 +734,11 @@ ul.mcu-groups {padding: 4px}
   line-height: 14px;
   text-align: center;
 }
+.acq-elf .var-help, h3 .var-help, .variable-editor .var-help, .symbol-preview .var-help {
+  position: static;
+  display: inline-block;
+  flex: 0 0 auto;
+}
 .vars input[type=color] {
   width: 16px;
   height: 16px;
@@ -692,10 +761,13 @@ ul.mcu-groups {padding: 4px}
 .mcu-stats-window strong {display: block; text-align: center; margin-bottom: 4px}
 .mcu-stats-window label {display: flex; justify-content: space-between; align-items: center; gap: 8px}
 .plot-delta {display: block; padding: 4px 10px; color: #075fb9; font-variant-numeric: tabular-nums}
+.var-layout .plots-block .stack {flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column}
+.var-layout .mcu-series {flex: 1 1 auto; min-height: 80px}
 .var-layout .mcu-series {
   border: 1px solid #e1e8f0;
   min-height: 110px;
-  max-height: 180px;
+  max-height: none;
+  flex: 1 1 auto;
   overflow: auto;
   padding: 2px 4px;
   background: #fff;

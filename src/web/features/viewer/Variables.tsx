@@ -1,10 +1,10 @@
 import {ChannelHighlight} from "./ChannelHighlight";
 import {moveVariables,selectVariables,type ChannelDrag} from "./variableSelection";
-import {useContext,useRef,useState} from "react";
+import {useContext,useRef,useState,type Ref} from "react";
 import type {Project,VariableConfig} from "./project";
-import {SymbolImport} from "./SymbolImport";
+import {SymbolImport,type SymbolImportHandle} from "./SymbolImport";
 import {VariableEditor,type VariableEdit} from "./VariableEditor";
-import type {SourceRow,VariableRow} from "./variableModel";
+import {foundAddress,type SourceRow,type VariableRow} from "./variableModel";
 
 interface Props {
   project:Project;
@@ -12,14 +12,35 @@ interface Props {
   sources:SourceRow[];
   remove:(ids:string[])=>void;
   draggedChannel:{current:ChannelDrag|null};
-  addToPlot?: (ids:string[])=>void;
+  symbols?: Ref<SymbolImportHandle>;
   patch:(change:Partial<Project>)=>void;
   edit:(ids:string[],change:VariableConfig)=>void;
   focus:(id:string,multi:boolean)=>void;
   locked?:boolean;
+  refreshOnElf?:boolean;
+  stopOnElf?:boolean;
+  onElfChange?:()=>void;
 }
 
-export function Variables({project,sources,remove,addToPlot,rows,draggedChannel,patch,edit,focus,locked=false}:Props) {
+export function Variables({project,sources,remove,symbols,rows,draggedChannel,patch,edit,focus,locked=false,refreshOnElf,stopOnElf,onElfChange}:Props) {
+  function nextName(prefix:string) {
+    const names = new Set(rows.map(item => item.name));
+    let index = 0;
+    while (names.has(prefix + index)) index++;
+    return prefix + index;
+  }
+  function addVariable(source:VariableRow | undefined, copy:boolean) {
+    const origin = source ?? rows.find(item => !item.offline) ?? rows[0];
+    if (!origin || rows.length >= 5000) return;
+    const alias = copy ? nextName(origin.name + "_copy_") : nextName("-new");
+    const id = "watch:" + crypto.randomUUID();
+    patch({
+      variables:{...project.variables,[id]:{...(copy ? origin.config : {}), alias, sourceId:origin.sourceId,
+        color:copy ? origin.color : undefined, hidden:true, removed:undefined}},
+      order:[...project.order.filter(item => item !== id), id],
+    });
+    setPicked([id]);
+  }
   const [editor,setEditor] = useState<VariableEdit | null>(null);
   const highlight = useContext(ChannelHighlight);
   const anchor = useRef<string | undefined>(undefined);
@@ -33,7 +54,7 @@ export function Variables({project,sources,remove,addToPlot,rows,draggedChannel,
   const current=pickedRows.find(r=>r.id===picked[0]) ?? pickedRows[0];
   const [page,setPage]=useState(0);
   const start=Math.min(page,Math.max(0,Math.ceil(shown.length/50)-1))*50;
-  const address=(item:VariableRow)=>!item.address || item.address==="—" ? "NOT FOUND!" : item.address;
+  const address=(item:VariableRow)=>foundAddress(item);
 
   function choose(item:VariableRow, event:{shiftKey:boolean;ctrlKey:boolean;metaKey:boolean}) {
     setPicked(selectVariables(shown.map(r=>r.id),picked,anchor.current,item.id,event.shiftKey,event.ctrlKey||event.metaKey));
@@ -43,39 +64,31 @@ export function Variables({project,sources,remove,addToPlot,rows,draggedChannel,
 
   return <section className="vars" onKeyDown={e=>{if(e.key==="Escape") setMenu(null);}}>
     <fieldset className="vars-lock" disabled={locked}>
-    {editor && <VariableEditor key={editor.kind} request={editor} rows={rows} sources={sources} close={()=>setEditor(null)}
+    {editor && <VariableEditor request={editor} rows={rows} sources={sources} close={()=>setEditor(null)}
       save={(id,config)=>{
         edit([id],config); setPicked([id]); anchor.current=id;
-        if(editor.kind!=="Properties") {
-          setQuery(config.alias ?? ""); setPage(0);
-        }
       }}/>}
     {menu && current && <>
       <div className="var-dismiss" onPointerDown={()=>setMenu(null)} onContextMenu={e=>{e.preventDefault();setMenu(null);}}/>
       <div className="var-context" role="menu" aria-label="变量操作"
         style={{left:menu.x,top:menu.y}} onClick={()=>setMenu(null)}>
-        <button role="menuitem" onClick={()=>setEditor({kind:"New"})}>New</button>
-        <button role="menuitem" disabled={pickedRows.length!==1} onClick={()=>setEditor({kind:"Copy",row:current})}>Copy</button>
+        <button role="menuitem" onClick={()=>addVariable(current,false)}>New</button>
+        <button role="menuitem" disabled={pickedRows.length!==1} onClick={()=>addVariable(current,true)}>Copy</button>
         <button role="menuitem" onClick={()=>{
-          if (!window.confirm("从变量表和所有图中移除所选 "+pickedRows.length+" 个变量？采集通道和已录数据不会删除。")) return;
           remove(pickedRows.map(r=>r.id));setPicked([]);anchor.current=undefined;
           setQuery("");highlight.show();
         }}>Delete</button>
         <button role="menuitem" disabled={pickedRows.length!==1}
           onClick={()=>setEditor({kind:"Properties",row:current})}>Properties</button>
-        <button role="menuitem" autoFocus disabled={!addToPlot || !activeIds.length}
-          onClick={()=>addToPlot?.(activeIds)}>添加到当前图 ({activeIds.length})</button>
-        <button role="menuitem" onClick={()=>edit(pickedRows.map(item=>item.id),{hidden:false})}>显示所选</button>
-        <button role="menuitem" onClick={()=>edit(pickedRows.map(item=>item.id),{hidden:true})}>隐藏所选</button>
-        <button role="menuitem" onClick={()=>setPicked([])}>清空选择</button>
       </div>
     </>}
     <div className="var-head"><strong>Variables</strong>
-      <span className="var-help" title="Select your *.elf file to import or update the variables.">?</span>
+      <span className="var-help" title="Select your *.elf file in the Options->Acqusition Settings to import or update the variables.">?</span>
     </div>
     <div className="var-actions">
-      <button disabled={!sources.length} onClick={()=>setEditor({kind:"New"})}>Add variable</button>
-      <SymbolImport project={project} commit={changes=>{
+      <button disabled={!sources.length} onClick={()=>addVariable(undefined,false)}>Add variable</button>
+      <SymbolImport ref={symbols} project={project} refreshOnElf={refreshOnElf} stopOnElf={stopOnElf} onElfChange={onElfChange}
+        commit={changes=>{
         patch(changes);setPicked([]);anchor.current=undefined;setPage(0);setQuery("");
       }}/>
     </div>
@@ -95,7 +108,7 @@ export function Variables({project,sources,remove,addToPlot,rows,draggedChannel,
           e.preventDefault();
           if (!selected.has(item.id)) {setPicked([item.id]);anchor.current=item.id;}
           setMenu({x:Math.max(0,Math.min(e.clientX,window.innerWidth-190)),
-            y:Math.max(0,Math.min(e.clientY,window.innerHeight-338))});
+            y:Math.max(0,Math.min(e.clientY,window.innerHeight-160))});
         }}
         onDragOver={e=>{if(draggedChannel.current) {e.preventDefault();e.dataTransfer.dropEffect="move";}}}
         onDrop={e=>{

@@ -67,7 +67,7 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
             </select>
           </p>
           <p>当前采集走仿真器，不连接探针。</p></>}
-          <button type="submit">Done</button>
+          <button type="submit" className="mcu-done">Done</button>
         </form>
       </dialog>
       <dialog className="mcu-dialog" ref={preferencesRef} aria-label="Preferences">

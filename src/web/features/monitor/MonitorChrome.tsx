@@ -13,7 +13,7 @@ export function MonitorChrome({monitor}: {monitor: LiveMonitor}) {
   const streaming = monitor.status?.stream === "streaming";
   return (
     <div className="monitor-chrome" role="group" aria-label="监视控制">
-      <button type="button" disabled={monitor.busy || streaming} onClick={monitor.startAcquisition}>
+      <button type="button" disabled={monitor.busy || streaming} onClick={() => monitor.startAcquisition()}>
         开始采集
       </button>
       <button type="button" disabled={monitor.busy || !streaming} onClick={monitor.stopAcquisition}>

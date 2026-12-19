@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from "react";
-import type {VariableRow} from "./variableModel";
+import {foundAddress,type VariableRow} from "./variableModel";
 
 interface Props {
   rows: readonly VariableRow[];
@@ -23,10 +23,10 @@ export function AxisVariablePicker({rows,selected,choose,dismiss}: Props) {
     choose(value);
     dialog.current?.close();
   }
-  return <dialog ref={dialog} aria-label="Select Variable" className="mcu-dialog axis-picker" onClose={dismiss}>
+  return <dialog ref={dialog} aria-label="Select Variables" className="mcu-dialog axis-picker" onClose={dismiss}>
     <form onSubmit={e=>{e.preventDefault(); if (match) accept(match.id);}}>
-      <h2>Select Variable</h2>
-      <label>Search <input type="search" value={query} placeholder="名称、别名或地址"
+      <h2>Select Variables</h2>
+      <label>search <input type="search" value={query}
         onChange={e=>setQuery(e.target.value)}/></label>
       <div className="axis-results">
         <table>
@@ -35,13 +35,12 @@ export function AxisVariablePicker({rows,selected,choose,dismiss}: Props) {
             onClick={()=>setId(row.id)} onDoubleClick={()=>accept(row.id)}>
             <td><button type="button" aria-pressed={match?.id===row.id} title={row.original}
               onClick={()=>setId(row.id)}>{row.name}</button></td>
-            <td>{row.address === "—" ? "NOT FOUND!" : row.address}</td>
+            <td>{foundAddress(row)}</td>
           </tr>)}</tbody>
         </table>
         {!shown.length && <p>没有匹配的可用通道</p>}
       </div>
-      <footer><button type="button" onClick={()=>dialog.current?.close()}>取消</button>
-        <button disabled={!match} type="submit">Done</button></footer>
+      <footer><button disabled={!match} type="submit">Done</button></footer>
     </form>
   </dialog>;
 }

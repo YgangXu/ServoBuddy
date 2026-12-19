@@ -17,6 +17,7 @@ from uuid import uuid4
 from . import outbox
 from .analysis_job import JobError
 from .display import MAX_MESSAGE_BYTES
+from .probes import list_probes, read_target_name
 from .errors import AppError
 from .dataset import default_workspace_path
 from .monitor_application import MonitorApplication
@@ -286,6 +287,11 @@ class Handler(BaseHTTPRequestHandler):
                 result = app.variables()
             elif path == "/api/v1/monitor/status":
                 result = app.status()
+            elif path == "/api/v1/probes":
+                result = list_probes(parse_qs(route.query).get("kind", ["STLINK"])[0])
+            elif path == "/api/v1/probes/target":
+                query = parse_qs(route.query)
+                result = read_target_name(query.get("kind", ["JLINK"])[0], query.get("serial", [""])[0])
             elif app.stream and path == f"/api/v1/streams/{app.stream.id}":
                 result = app.status()
             elif path == "/api/v1/monitor/frame":
@@ -376,7 +382,8 @@ class Handler(BaseHTTPRequestHandler):
             # Import registers raw bytes as base64 JSON; allow up to ~64 MiB decoded
             # (~89 MiB base64) plus a small JSON wrapper.
             large = path in (import_source_path,)
-            body = self.body(max_bytes=96 * 1024 * 1024 if large else 16384)
+            stream_start = path == f"{source}/streams"
+            body = self.body(max_bytes=96 * 1024 * 1024 if large else 512 * 1024 if stream_start else 16384)
             if path == "/api/v1/events/tickets":
                 project_id = body.get("project_id") or app.project_id
                 self.respond(200, server.issue_ticket(session, project_id))
@@ -466,7 +473,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == f"{source}/disconnect":
                 app.disconnect()
             elif path == f"{source}/streams":
-                app.start_stream()
+                app.start_stream(body)
             elif match := re.fullmatch(rf"/api/v1/streams/({DATASET_ID})/stop", path):
                 app.stop_stream(match[1])
             elif path == f"{project}/datasets":
