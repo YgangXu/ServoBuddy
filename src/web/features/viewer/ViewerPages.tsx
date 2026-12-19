@@ -7,7 +7,9 @@ import {ViewerSplitter} from "./ViewerSplitter";
 import {CaptureBar} from "./CaptureBar";
 import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
 import {defaults, type Options} from "./plotData";
-import {addSeries, type PlotTree, removeSeries, renameGroup, renamePlot, selectPlot} from "./plotTree";
+import type {ChannelDrag} from "./variableSelection";
+import {ChannelHighlightProvider} from "./ChannelHighlight";
+import {addChannels, type PlotTree, removeSeries, renameGroup, renamePlot, selectPlot} from "./plotTree";
 import {useMeasurement} from "./useMeasurement";
 import {PlotEditor, type EditTarget} from "./PlotEditor";
 import {PlotNavigator} from "./PlotNavigator";
@@ -105,16 +107,20 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     return null;
   };
 
-  const draggedChannel = useRef<string | null>(null);
+  const draggedChannel = useRef<ChannelDrag | null>(null);
+  const assignChannels = (plotName: string, ids: string[]) => {
+    const available = new Set(monitor.variables.map(item => item.id));
+    const channels = ids.filter(id => available.has(id));
+    if (!plotName || !channels.length) return;
+    setSeriesMenu(null);
+    setTree(current => addChannels(selectPlot(current,plotName),plotName,channels,monitor.visibleIds));
+  };
   const dropSeries = (plotName: string, event: DragEvent) => {
     event.preventDefault();
-    const channelId = draggedChannel.current;
-    const payload = event.dataTransfer.getData("text/plain");
+    const drag = draggedChannel.current;
     draggedChannel.current = null;
-    if (payload && payload !== channelId) return;
-    if (!plotName || !channelId || !monitor.variables.some(item => item.id === channelId)) return;
-    setSeriesMenu(null);
-    setTree(current => addSeries(selectPlot(current, plotName), plotName, channelId, monitor.visibleIds));
+    const payload = event.dataTransfer.getData("text/plain");
+    if (drag && (!payload || payload === drag.source)) assignChannels(plotName,drag.ids);
   };
 
   useEffect(() => {
@@ -126,6 +132,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     <section className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
       <ViewerMenu sampling={rate} files={<ProjectFiles project={project} warning={warning}
         rename={name=>patch({name})} replace={replace}/>}/>
+      <ChannelHighlightProvider>
       <div className="mcu-body var-layout">
         <aside className="mcu-side">
           <button
@@ -142,7 +149,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           >
             {streaming ? "RUNNING" : "STOPPED"}
           </button>
-          <Variables rows={rows} data={columns.data} edit={editVariables} patch={patch} focus={monitor.selectChannel} draggedChannel={draggedChannel} />
+          <Variables addToPlot={selected ? ids => assignChannels(selected.name,ids) : undefined} rows={rows} data={columns.data} edit={editVariables} patch={patch} focus={monitor.selectChannel} draggedChannel={draggedChannel} />
           <PlotNavigator tree={tree} setTree={setTree} edit={openEditor} dropSeries={dropSeries}>
             <div className="stack">
               <label>
@@ -219,6 +226,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
           stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement} />
       </div>
+      </ChannelHighlightProvider>
       {editor && <PlotEditor editor={editor} statOptions={statOptions} save={save} close={() => setEditor(null)} />}
     </section>
   );

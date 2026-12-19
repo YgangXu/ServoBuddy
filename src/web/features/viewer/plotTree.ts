@@ -159,19 +159,19 @@ export function addSeries(
   channelId: string,
   followIds: readonly string[] = [],
 ): PlotTree {
-  if (!channelId) return tree;
-  return {
-    ...tree,
-    groups: tree.groups.map(group => ({
-      ...group,
-      plots: group.plots.map(plot => {
-        if (plot.name !== plotName) return plot;
-        const current = plot.seriesIds == null ? [...followIds] : [...plot.seriesIds];
-        if (current.includes(channelId)) return {...plot, seriesIds: current};
-        return {...plot, seriesIds: [...current, channelId]};
-      }),
-    })),
-  };
+  return addChannels(tree, plotName, [channelId], followIds);
+}
+
+export function addChannels(tree: PlotTree, plotName: string, ids: readonly string[], followIds: readonly string[]): PlotTree {
+  const additions = ids.filter(Boolean);
+  if (!additions.length) return tree;
+  return {...tree, groups:tree.groups.map(group => ({
+    ...group, plots:group.plots.map(plot => {
+      if (plot.name !== plotName) return plot;
+      const seriesIds = Array.from(new Set([...(plot.seriesIds ?? followIds), ...additions]));
+      return {...plot, seriesIds};
+    }),
+  }))};
 }
 
 export function removeSeries(

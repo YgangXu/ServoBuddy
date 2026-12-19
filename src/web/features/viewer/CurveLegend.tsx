@@ -1,4 +1,5 @@
-import {useState, type ReactNode} from "react";
+import {ChannelHighlight} from "./ChannelHighlight";
+import {useContext, useState, type ReactNode} from "react";
 import type {WaveformSeries} from "@/services/api/samples";
 import type {CurveStyle, Options} from "./plotData";
 
@@ -11,7 +12,7 @@ interface Props {
 
 /** Plot-local presentation only. Keep point buffers and channel assignments intact. */
 export function CurveLegend({series, options, change, children}: Props) {
-  const [focus, setFocus] = useState<string>();
+  const {id:focus, show:setFocus} = useContext(ChannelHighlight);
   const [editing, setEditing] = useState<string>();
   const styles = new Map<string, CurveStyle>(options.curves?.map(item => [item.id, item] as const));
   const active = series.find(item => item.channelId === editing);
@@ -37,7 +38,7 @@ export function CurveLegend({series, options, change, children}: Props) {
         if (!id) return null;
         const style = styles.get(id);
         const name = item.name || id;
-        return <span key={id} onMouseEnter={() => setFocus(id)} onMouseLeave={() => setFocus(undefined)}>
+        return <span key={id} data-highlight={focus===id} onMouseEnter={() => setFocus(id)} onMouseLeave={() => setFocus(undefined)}>
           <button type="button" aria-label={"显示曲线 " + name} aria-pressed={!style?.hidden}
             onFocus={() => setFocus(id)} onBlur={() => setFocus(undefined)}
             title="单击切换显示，右键编辑样式"

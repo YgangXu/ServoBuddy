@@ -14,7 +14,7 @@ import {
   canvasPlots, reorderPlots, resizePlots,
   addGroup,
   addPlot,
-  addSeries,
+  addSeries, addChannels,
   deleteGroup,
   deletePlot,
   initialPlotTree,
@@ -26,9 +26,27 @@ import {
   setPlotVisible,
   visiblePlots,
 } from "../../src/web/features/viewer/plotTree.ts";
+import {moveVariables, selectVariables} from "../../src/web/features/viewer/variableSelection.ts";
 import {stopServer} from "./stop_server.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
+
+test("range selection follows filtered order; control toggles and block moves preserve order", () => {
+  const ids = ["a","b","c","d"];
+  assert.deepEqual(selectVariables(ids,["c"],"c","a",true,false),["a","b","c"]);
+  assert.deepEqual(selectVariables(ids,["b","c"],"b","b",false,true),["c"]);
+  assert.deepEqual(selectVariables(["a","d"],["a"],"a","d",true,false),["a","d"]);
+  assert.deepEqual(moveVariables(ids,["b","a"],"d"),["c","d","a","b"]);
+  assert.equal(moveVariables(ids,["a","b"],"b"),ids);
+});
+
+test("batch channel assignment keeps followed channels and deduplicates the new series", () => {
+  const tree=addPlot(initialPlotTree());
+  const result=addChannels(tree,"new plot0",["speed","current","speed"],["voltage","speed"]);
+  assert.deepEqual(result.groups[0].plots[0].seriesIds,["voltage","speed","current"]);
+  assert.deepEqual(result.groups[0].plots[1].seriesIds,[]);
+  assert.equal(tree.groups[0].plots[0].seriesIds,null);
+});
 
 test("canvas order keeps hidden slots and independent layout weights", () => {
   const base = addPlot(addPlot(initialPlotTree()));
@@ -172,6 +190,24 @@ test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, as
     const entry = list.getByRole("button", {name: "speed", exact: true});
     await speed.dragTo(list);
     await entry.waitFor({timeout: 5000});
+    const current = page.locator(".mcu-table").getByRole("button",{name:"current",exact:true});
+    const currentEntry = list.getByRole("button",{name:"current",exact:true});
+    await list.evaluate(el => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData("text/plain", "current");
+      el.dispatchEvent(new DragEvent("drop", {bubbles:true, dataTransfer}));
+    });
+    assert.equal(await currentEntry.count(),0);
+    await page.getByLabel("选择 speed",{exact:true}).check();
+    await page.getByLabel("选择 current",{exact:true}).check();
+    await speed.dragTo(list);
+    await currentEntry.waitFor({timeout:5000});
+    assert.equal(await entry.count(),1);
+    await current.click({button:"right"});
+    await page.getByRole("menuitem",{name:"添加到当前图 (2)"}).click();
+    assert.equal(await currentEntry.count(),1);
+    await page.getByLabel("选择 current",{exact:true}).uncheck();
+    await page.getByLabel("选择 speed",{exact:true}).uncheck();
     await speed.dragTo(page.getByLabel("new plot1", {exact: true}));
     assert.equal(await entry.count(), 1);
     await entry.click({button: "right"});
