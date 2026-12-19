@@ -1,5 +1,5 @@
 import {useEffect, useState} from "react";
-import {fetchProbes} from "@/features/monitor/api";
+import {fetchProbes, fetchTargetName} from "@/features/monitor/api";
 import {clampAcquisition, type Acquisition} from "./project";
 import {HelpMark} from "./HelpMark";
 
@@ -108,7 +108,16 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
             onChange={event => setDraft({...draft, targetName: event.target.value})}
             onBlur={() => commit(draft)} />
           <button type="button" aria-label="读取目标名" disabled={locked}
-            onClick={() => setTargetNote(draft.probeSerial ? "探针未连接，无法读取目标名" : "No debug probes found!")}>...</button>
+            onClick={() => {
+              if (!draft.probeSerial) {
+                setTargetNote("No debug probes found!");
+                return;
+              }
+              void fetchTargetName(draft.probeSerial).then(result => {
+                setTargetNote("");
+                commit({...draft, targetName: result.target});
+              }).catch(error => setTargetNote(error instanceof Error ? error.message : "Could not read target name"));
+            }}>...</button>
         </span>
       </label>
       <label className="trace-field"><span>Mode:</span>

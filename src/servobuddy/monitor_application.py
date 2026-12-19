@@ -12,6 +12,7 @@ from .data_engine import Simulator, Stream
 from .dataset import DatasetStore, _dataset_label
 from .display import DisplayHistory, FrameBuffers, WINDOW
 from .probe_source import ProbeSource, parse_sample_vars, reader_for, validate_probe
+from .sampling_rate import MovingAverage
 from .var_value import transform_log
 
 MIN_RATE_HZ = 1
@@ -32,6 +33,10 @@ class MonitorApplication:
         self.connected = False
         self.stream = None
         self.rate_hz = 1000
+        self.sampling_hz = 0.0
+        self.period_filter = MovingAverage(1000)
+        self.sample_clock = 0.0
+        self.last_period = 0.0
         self.max_points = WINDOW
         self.sample_log = None
         self.log_columns = []
@@ -66,6 +71,7 @@ class MonitorApplication:
             "project_id": self.project_id, "source_id": self.source.id,
             "connected": self.connected, "stream_id": stream.id if stream else None,
             "stream": stream.state if stream else "stopped", "rate_hz": self.rate_hz,
+            "sampling_hz": self.sampling_hz,
             "max_points": self.max_points,
             "recording": ("incomplete" if queue.failure else "recording") if queue else "idle",
             "dataset_id": queue.writer.dataset_id if queue else None,
@@ -104,6 +110,7 @@ class MonitorApplication:
                 raise ValueError("采样率超出范围")
             if not MIN_POINTS <= points <= MAX_POINTS:
                 raise ValueError("Max points 超出范围")
+            self.rate_hz = rate
             self._restore_simulator()
             try:
                 if options.get("probe") is not None:
@@ -130,13 +137,17 @@ class MonitorApplication:
             self.max_points = points
             self.sample_log = log
             self.error = None
+            self.period_filter = MovingAverage(1000)
+            self.sample_clock = time.monotonic()
+            self.last_period = 0.0
+            self.sampling_hz = 0.0
 
     def _activate_probe(self, options):
         settings = validate_probe(options.get("probe"))
         variables = parse_sample_vars(options.get("sample_vars"))
         reader = reader_for(settings)
         reader.open(settings)
-        self.source = ProbeSource(reader, variables, settings["kind"])
+        self.source = ProbeSource(reader, variables, settings["kind"], settings["mode"], self.rate_hz)
 
     def _restore_simulator(self):
         source = self.source
@@ -255,6 +266,16 @@ class MonitorApplication:
                     last = time.monotonic()
                     credit = 0.0
                     continue
+                if isinstance(self.source, ProbeSource) and self.source.mode == "HSS":
+                    try:
+                        batch = self.source.read_hss_batch(stream.id, stream.period_ns)
+                        if batch:
+                            stream.submit(batch)
+                            self._note_samples(len(batch.rows))
+                            self.display_ready.set()
+                    except (OSError, ValueError) as exc:
+                        self._sampling_failed(stream, exc)
+                    continue
                 now = time.monotonic()
                 credit += (now - last) * self.rate_hz
                 last = now
@@ -265,22 +286,36 @@ class MonitorApplication:
                 count = min(count, max(1, self.rate_hz))
                 try:
                     stream.step(count)
+                    self._note_samples(count)
                     self.display_ready.set()
                 except (OSError, ValueError) as exc:
-                    reader = getattr(self.source, "reader", None)
-                    detail = reader.error if reader and reader.error else (
-                        str(exc) if isinstance(exc, ValueError) else "storage failure"
-                    )
-                    self.error = detail if isinstance(self.source, ProbeSource) else "Sampling stopped: " + detail
-                    try:
-                        stream.stop()
-                    except (OSError, ValueError):
-                        pass
-                    log, self.sample_log = self.sample_log, None
-                    self.log_views = []
-                    self._restore_simulator()
-                    if log:
-                        log.close()
+                    self._sampling_failed(stream, exc)
+
+    def _note_samples(self, count):
+        now = time.monotonic()
+        period = now - self.sample_clock
+        delta = (period - self.last_period) / max(1, count)
+        self.last_period = period
+        average = 0.0
+        for _ in range(max(1, count)):
+            average = self.period_filter.filter(delta)
+        self.sampling_hz = (1.0 / average) if average > 0 else 0.0
+
+    def _sampling_failed(self, stream, exc):
+        reader = getattr(self.source, "reader", None)
+        detail = reader.error if reader and reader.error else (
+            str(exc) if isinstance(exc, ValueError) else "storage failure"
+        )
+        self.error = detail if isinstance(self.source, ProbeSource) else "Sampling stopped: " + detail
+        try:
+            stream.stop()
+        except (OSError, ValueError):
+            pass
+        log, self.sample_log = self.sample_log, None
+        self.log_views = []
+        self._restore_simulator()
+        if log:
+            log.close()
 
     def _display(self):
         while not self.shutdown_event.is_set():

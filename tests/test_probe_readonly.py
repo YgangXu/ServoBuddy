@@ -44,10 +44,19 @@ class ProbeValueTests(unittest.TestCase):
         self.assertEqual(logged, [5])
 
     def test_hss_and_empty_sample_list_are_rejected(self):
+        self.assertEqual(validate_probe({"kind": "JLINK", "serial": "FAKE123", "mode": "HSS", "swd_khz": 1000})["mode"], "HSS")
         with self.assertRaises(ValueError):
-            validate_probe({"kind": "JLINK", "serial": "FAKE123", "mode": "HSS", "swd_khz": 1000})
+            validate_probe({"kind": "STLINK", "serial": "FAKE123", "mode": "HSS", "swd_khz": 1000})
         with self.assertRaises(ValueError):
             parse_sample_vars([])
+
+    def test_moving_average_matches_mcuviewer_window(self):
+        from servobuddy.sampling_rate import MovingAverage
+        average = MovingAverage(1000)
+        value = 0.0
+        for _ in range(1000):
+            value = average.filter(0.001)
+        self.assertAlmostEqual(value, 0.001)
 
 
 class ProbeMonitorTests(unittest.TestCase):
@@ -104,6 +113,7 @@ class ProbeMonitorTests(unittest.TestCase):
         names = [item["name"] for item in self.app.variables()]
         self.assertEqual(names, ["motor.speed", "motor.current", "motor.flags"])
         self.wait_frame()
+        self.assertGreater(self.app.status()["sampling_hz"], 0)
         _channels, _time, rows = self.app.live_samples(0, 1, ",".join([SPEED, CURRENT, FLAGS]))
         self.assertEqual(rows[0][0][0], 42)
         self.assertAlmostEqual(rows[0][1][0], 2.5)
@@ -140,3 +150,46 @@ class ProbeMonitorTests(unittest.TestCase):
         self.wait_frame()
         self.assertEqual([item["name"] for item in self.app.variables()], ["speed", "current"])
         self.app.stop_stream(self.app.stream.id)
+
+    def test_jlink_target_name_and_hss_read_fake_memory(self):
+        path = Path(self.directory) / "fake-jlink.json"
+        path.write_text(json.dumps({
+            "kind": "JLINK", "serial": "FAKEJ", "target": "GD32G553",
+            "memory": {"0x404010": "2a000000"},
+        }), encoding="utf-8")
+        os.environ["SERVOBUDDY_FAKE_PROBE"] = str(path)
+        from servobuddy.probes import read_target_name
+        self.assertEqual(read_target_name("JLINK", "FAKEJ")["target"], "GD32G553")
+        self.app.connect()
+        self.app.start_stream({
+            "rate_hz": 40,
+            "probe": {"kind": "JLINK", "serial": "FAKEJ", "swd_khz": 100, "mode": "HSS", "target": "GD32G553"},
+            "sample_vars": [
+                {"id": SPEED, "name": "motor.speed", "address": "0x404010", "size": 4, "type": "int32_t"},
+            ],
+        })
+        self.wait_frame()
+        _channels, _time, rows = self.app.live_samples(0, 1, SPEED)
+        self.assertEqual(rows[0][0][0], 42)
+        self.app.stop_stream(self.app.stream.id)
+
+    def test_hss_read_failure_stops_with_reader_error(self):
+        path = Path(self.directory) / "fake-hss-fail.json"
+        path.write_text(json.dumps({
+            "kind": "JLINK", "serial": "FAKEJ", "hss_fail": True, "hss_threshold": 2,
+            "memory": {"0x404010": "2a000000"},
+        }), encoding="utf-8")
+        os.environ["SERVOBUDDY_FAKE_PROBE"] = str(path)
+        self.app.connect()
+        self.app.start_stream({
+            "rate_hz": 40,
+            "probe": {"kind": "JLINK", "serial": "FAKEJ", "swd_khz": 100, "mode": "HSS"},
+            "sample_vars": [
+                {"id": SPEED, "name": "motor.speed", "address": "0x404010", "size": 4, "type": "int32_t"},
+            ],
+        })
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and not self.app.error:
+            time.sleep(0.02)
+        self.assertEqual(self.app.error, "Error reading HSS data!")
+        self.assertEqual(self.app.status()["stream"], "stopped")

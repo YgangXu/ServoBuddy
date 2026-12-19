@@ -67,7 +67,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   const [markerOn, setMarkerOn] = useState<Record<string, {x0: boolean; x1: boolean}>>({});
   const streaming = monitor.status?.stream === "streaming";
 
-  const rate = monitor.status ? `${monitor.status.rate_hz.toFixed(2)} Hz` : "— Hz";
+  const rate = monitor.status ? `${(monitor.status.sampling_hz ?? 0).toFixed(2)} Hz` : "— Hz";
   const selected = plotInGroup(tree,tree.selectedPlot);
   const plotVariables = !selected ? [] : monitor.variables.filter(item => (
     selected?.seriesIds == null
@@ -318,7 +318,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
           stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement}
-          maxViewPoints={project.acquisition.maxViewPoints} rateHz={monitor.status?.rate_hz ?? project.acquisition.sampleHz} />
+          maxViewPoints={project.acquisition.maxViewPoints} rateHz={(monitor.status?.sampling_hz || monitor.status?.rate_hz) ?? project.acquisition.sampleHz} />
       </div>
       </ChannelHighlightProvider>
       {editor && <PlotEditor editor={editor} channels={variables} save={save} close={() => setEditor(null)} />}

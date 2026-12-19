@@ -83,9 +83,9 @@ def validate_probe(settings):
         raise ValueError("未知探针类型")
     if not isinstance(serial, str) or not SERIAL.fullmatch(serial):
         raise ValueError("探针序列号无效")
-    if mode == "HSS":
-        raise ValueError("HSS 尚未接入")
-    if mode != "NORMAL":
+    if mode == "HSS" and kind != "JLINK":
+        raise ValueError("HSS requires J-LINK")
+    if mode not in ("NORMAL", "HSS"):
         raise ValueError("探针模式无效")
     if not isinstance(speed, int) or isinstance(speed, bool) or not 1 <= speed <= 50000:
         raise ValueError("SWD speed 无效")
@@ -109,17 +109,62 @@ def decode_sample(payload, kind):
 
 
 class FakeReader:
-    def __init__(self, memory):
+    def __init__(self, memory, options=None):
         self.memory = {}
         for address, payload in (memory or {}).items():
             self.memory[int(str(address), 0)] = bytes.fromhex(str(payload))
+        self.options = options or {}
         self.error = ""
+        self.hss = False
+        self.hss_rate = 1
+        self.hss_last = 0.0
+        self.empty = 0
+        self.threshold = 1
 
     def open(self, settings):
         self.error = ""
 
     def close(self):
-        return None
+        self.hss = False
+
+    def start_hss(self, variables, rate_hz):
+        if self.options.get("hss") is False:
+            self.error = "Target does not support HSS mode!"
+            raise ValueError(self.error)
+        self.hss = True
+        self.hss_rate = max(1, int(rate_hz))
+        self.hss_last = time.monotonic()
+        self.empty = 0
+        override = self.options.get("hss_threshold")
+        self.threshold = int(override) if isinstance(override, int) and override > 0 else max(
+            1, int(1.0 / (1e-6 * self.hss_rate) * 1_000_000)
+        )
+        self.variables = tuple(variables)
+
+    def read_hss(self, variables):
+        if not self.hss:
+            self.error = "Error reading HSS data!"
+            raise ValueError(self.error)
+        if self.options.get("hss_fail"):
+            self.empty += 1
+            if self.empty > self.threshold:
+                self.error = "Error reading HSS data!"
+                raise ValueError(self.error)
+            return []
+        now = time.monotonic()
+        due = int((now - self.hss_last) * self.hss_rate)
+        if due < 1:
+            return []
+        due = min(due, 1024)
+        self.hss_last += due / self.hss_rate
+        self.empty = 0
+        entries = []
+        for _ in range(due):
+            entry = {}
+            for item in variables:
+                entry[int(item["address"])] = self.read(int(item["address"]), int(item["size"]))
+            entries.append(entry)
+        return entries
 
     def read(self, address, size):
         for start, payload in self.memory.items():
@@ -258,6 +303,9 @@ class JLinkReader:
         self.error = ""
 
     def open(self, settings):
+        if settings.get("mode") == "HSS":
+            self.error = ""
+            return
         binary = shutil.which("JLinkExe") or shutil.which("JLinkExe.exe") or shutil.which("JLink")
         if not binary:
             self.error = "JLinkExe not installed"
@@ -284,6 +332,25 @@ class JLinkReader:
                 self.proc.kill()
         self.proc = None
 
+    def start_hss(self, variables, rate_hz):
+        library = _jlink_library()
+        if library is None:
+            self.error = "J-Link library not installed"
+            raise ValueError(self.error)
+        try:
+            import ctypes
+            self.library = ctypes.CDLL(library)
+            start = self.library.JLINK_HSS_Start
+        except (OSError, AttributeError) as exc:
+            self.error = "J-Link HSS is unavailable"
+            raise ValueError(self.error) from exc
+        self.error = "J-Link HSS is unavailable"
+        raise ValueError(self.error)
+
+    def read_hss(self, variables):
+        self.error = self.error or "Error reading HSS data!"
+        raise ValueError(self.error)
+
     def read(self, address, size):
         if not self.proc or not self.proc.stdin or not self.proc.stdout or self.proc.poll() is not None:
             self.error = "Could not connect to the target!"
@@ -305,12 +372,21 @@ class JLinkReader:
         raise ValueError(self.error)
 
 
+def _jlink_library():
+    import ctypes.util
+    for name in ("jlinkarm", "libjlinkarm", "JLinkARM"):
+        found = ctypes.util.find_library(name)
+        if found:
+            return found
+    return None
+
+
 def reader_for(settings):
     fake = fake_probe()
     if fake and settings.get("serial") == str(fake.get("serial")):
         if fake.get("kind", "STLINK") != settings.get("kind"):
             raise ValueError("假探针类型不匹配")
-        return FakeReader(fake.get("memory") or {})
+        return FakeReader(fake.get("memory") or {}, fake)
     if settings.get("kind") == "JLINK":
         return JLinkReader()
     return OpenOcdReader()
@@ -320,10 +396,12 @@ class ProbeSource:
     version = "probe-readonly-v0"
     clock_domain = "probe"
 
-    def __init__(self, reader, variables, kind):
+    def __init__(self, reader, variables, kind, mode="NORMAL", rate_hz=1000):
         self.reader = reader
         self.variables = tuple(variables)
         self.probe_kind = kind
+        self.mode = mode
+        self.rate_hz = rate_hz
         self.channels = tuple((item["id"], item["name"], item.get("unit") or "") for item in self.variables)
         self.id = str(uuid5(NAMESPACE_URL, "servobuddy:probe:" + kind + ":" + ",".join(item["id"] for item in self.variables)))
         self.running = False
@@ -332,6 +410,11 @@ class ProbeSource:
     def start(self):
         if self.running:
             raise ValueError("Probe source is already running")
+        if self.mode == "HSS":
+            start = getattr(self.reader, "start_hss", None)
+            if start is None:
+                raise ValueError("HSS requires J-LINK")
+            start(self.variables, self.rate_hz)
         self.running = True
         self.index = 0
 
@@ -352,6 +435,30 @@ class ProbeSource:
                 row.append((value, 0))
             rows.append(tuple(row))
         self.index += count
+        return Batch(
+            stream_id, self.id, self.version, utc_now(), self.clock_domain, period_ns, first,
+            tuple(channel[0] for channel in self.channels), tuple(rows),
+        )
+
+    def read_hss_batch(self, stream_id, period_ns):
+        if not self.running or self.mode != "HSS":
+            raise ValueError("Unavailable source or invalid batch size")
+        entries = self.reader.read_hss(self.variables)
+        if not entries:
+            return None
+        if len(entries) > 1024:
+            self.reader.error = "HSS FIFO overflow!"
+            raise ValueError(self.reader.error)
+        first = self.index
+        rows = []
+        for entry in entries:
+            row = []
+            for item in self.variables:
+                payload = entry[int(item["address"])]
+                value = float(decode_sample(payload, item.get("type") or "uint32_t"))
+                row.append((value, 0))
+            rows.append(tuple(row))
+        self.index += len(rows)
         return Batch(
             stream_id, self.id, self.version, utc_now(), self.clock_domain, period_ns, first,
             tuple(channel[0] for channel in self.channels), tuple(rows),

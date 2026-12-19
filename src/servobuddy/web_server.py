@@ -17,7 +17,7 @@ from uuid import uuid4
 from . import outbox
 from .analysis_job import JobError
 from .display import MAX_MESSAGE_BYTES
-from .probes import list_probes
+from .probes import list_probes, read_target_name
 from .errors import AppError
 from .dataset import default_workspace_path
 from .monitor_application import MonitorApplication
@@ -289,6 +289,9 @@ class Handler(BaseHTTPRequestHandler):
                 result = app.status()
             elif path == "/api/v1/probes":
                 result = list_probes(parse_qs(route.query).get("kind", ["STLINK"])[0])
+            elif path == "/api/v1/probes/target":
+                query = parse_qs(route.query)
+                result = read_target_name(query.get("kind", ["JLINK"])[0], query.get("serial", [""])[0])
             elif app.stream and path == f"/api/v1/streams/{app.stream.id}":
                 result = app.status()
             elif path == "/api/v1/monitor/frame":

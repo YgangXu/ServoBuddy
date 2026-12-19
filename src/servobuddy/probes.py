@@ -46,6 +46,22 @@ def _serials_from_jlink():
     return devices
 
 
+def read_target_name(kind, serial):
+    if kind != "JLINK":
+        raise ValueError("只有 JLINK 读取目标名")
+    if not isinstance(serial, str) or not serial:
+        raise ValueError("No debug probes found!")
+    fake = fake_probe()
+    if fake and str(fake.get("serial")) == serial and fake.get("kind", "STLINK") == "JLINK":
+        target = fake.get("target") or ""
+        if not target:
+            raise ValueError("Could not read target name")
+        return {"kind": kind, "serial": serial, "target": str(target)}
+    raise ValueError("J-Link library not installed" if not (
+        shutil.which("JLinkExe") or shutil.which("JLinkExe.exe") or shutil.which("JLink")
+    ) else "Could not read target name")
+
+
 def list_probes(kind):
     if kind not in ("STLINK", "JLINK"):
         raise ValueError("未知探针类型")

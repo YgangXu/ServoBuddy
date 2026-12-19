@@ -19,6 +19,7 @@ export interface MonitorStatus {
   stream_id: string | null;
   stream: string;
   rate_hz: number;
+  sampling_hz?: number;
   max_points?: number;
   recording: string;
   dataset_id: string | null;
@@ -61,4 +62,8 @@ export function postStatus(path: string, body: unknown = {}): Promise<MonitorSta
 
 export function fetchProbes(kind: "STLINK" | "JLINK"): Promise<{kind: string; devices: string[]}> {
   return apiRequest("/api/v1/probes?kind=" + kind);
+}
+
+export function fetchTargetName(serial: string): Promise<{kind: string; serial: string; target: string}> {
+  return apiRequest("/api/v1/probes/target?kind=JLINK&serial=" + encodeURIComponent(serial));
 }
