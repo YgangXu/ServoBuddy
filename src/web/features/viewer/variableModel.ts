@@ -7,8 +7,9 @@ export {formatValue} from "./formatValue";
 
 export function sourceRows(monitor:LiveMonitor, project:Project) {
   const live = new Set(monitor.variables.map(item => item.id));
+  const listed = new Set([...project.order, ...Object.keys(project.variables)]);
   const rows=[
-    ...monitor.variables.map(v=>({
+    ...monitor.variables.filter(v => project.fileKind !== "cfg" || listed.has(v.id)).map(v=>({
       ...v,
       address:v.address || "—",
       type:v.type || "float",
