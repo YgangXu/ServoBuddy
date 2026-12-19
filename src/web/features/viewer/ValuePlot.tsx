@@ -1,16 +1,22 @@
+import {useState} from "react";
 import {XYPlot} from "./XYPlot";
-import {formatValue} from "./variableModel";
+import {formatValue} from "./formatValue";
 import type {Project} from "./project";
 import type {WaveformSeries} from "@/services/api/samples";
 import type {Columns} from "@/features/monitor/useColumns";
 import {limits, type Options, numberText} from "./plotData";
 
-export function ValuePlot({options, series, columns, name, formats, catalog}: {
-  catalog: ReadonlyMap<string,{address:string}>;
+export function ValuePlot({options, series, columns, name, formats, catalog, setFormat}: {
+  catalog: ReadonlyMap<string,{address:string; type?:string; config?: Project["variables"][string]}>;
   formats: Project["variables"];
   options: Options; series: WaveformSeries[]; columns: Columns; name: string;
+  setFormat?: (id: string, format: "dec" | "hex" | "bin") => void;
 }) {
-  const format = (id:string | undefined, n:number) => formatValue(n, formats[id ?? ""] ?? {});
+  const [menu, setMenu] = useState<{id: string; x: number; y: number} | null>(null);
+  const format = (id:string | undefined, n:number) => {
+    const row = catalog.get(id ?? "");
+    return formatValue(n, {...(formats[id ?? ""] ?? {}), baseType: formats[id ?? ""]?.baseType || row?.type}, row?.type);
+  };
   const styles = new Map(options.curves?.map(style => [style.id,style] as const));
   const xId = options.mode === "XY" ? options.xId || series[0]?.channelId : undefined;
   const rows = series.flatMap(s => {
@@ -18,7 +24,7 @@ export function ValuePlot({options, series, columns, name, formats, catalog}: {
     if (style?.hidden) return [];
     const values = columns.data.get(s.channelId || "") || [];
     const address = catalog.get(s.channelId ?? "")?.address;
-    return [{...s, address: !address || address === "—" ? "NOT FOUND!" : address,
+    return [{...s, address: address || "NOT FOUND!",
       color:style?.color ?? s.color, values, value:values[values.length-1],
       bounds:options.mode === "Table" ? limits(values) : []}];
   });
@@ -27,9 +33,21 @@ export function ValuePlot({options, series, columns, name, formats, catalog}: {
   if (options.mode === "Table") return <div className="value-scroll"><table aria-label={name}>
     <thead><tr>{["Name", "Address", "Read value", "Write value", "最小值", "最大值"].map(t => <th key={t}>{t}</th>)}</tr></thead>
     <tbody>{rows.map(r => <tr key={r.channelId}><td style={{color:r.color}}>{r.name}</td>
-      <td>{r.address}</td><td>{format(r.channelId,r.value)}</td>
+      <td>{r.address}</td><td onContextMenu={event => {
+        const row = catalog.get(r.channelId ?? "");
+        const kind = formats[r.channelId ?? ""]?.baseType || row?.type;
+        const high = formats[r.channelId ?? ""]?.highLevel;
+        if (!r.channelId || kind === "float" || kind === "f32" || high === "signed fixed point" || high === "unsigned fixed point") return;
+        event.preventDefault();
+        setMenu({id: r.channelId, x: event.clientX, y: event.clientY});
+      }}>{format(r.channelId,r.value)}</td>
       <td title="仿真观察模式不提供硬件写入" aria-disabled="true">—</td><td>{format(r.channelId,r.bounds[0])}</td><td>{format(r.channelId,r.bounds[1])}</td></tr>)}</tbody>
-  </table></div>;
+  </table>{menu && setFormat ? <div className="var-context" role="menu" aria-label="format"
+      style={{left: menu.x, top: menu.y}} onMouseLeave={() => setMenu(null)}>
+      {(["dec","hex","bin"] as const).map(item => <button key={item} type="button" role="menuitemradio"
+        aria-checked={(formats[menu.id]?.format ?? "dec") === item}
+        onClick={() => { setFormat(menu.id, item); setMenu(null); }}>{item}</button>)}
+    </div> : null}</div>;
   if (options.mode === "Bar") {
     const extent = options.barExtent ?? (Math.max(...rows.map(r => Number.isFinite(r.value) ? Math.abs(r.value) : 0)) || 1);
     return <div className="value-scroll bar-chart" aria-label={name}>

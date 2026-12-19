@@ -2,7 +2,7 @@ import {useState, useRef, useEffect, type DragEvent} from "react";
 import type {SymbolImportHandle} from "./SymbolImport";
 import {ProjectFiles,restoreDraft} from "./ProjectFiles";
 import {removeWatches,watchColumns} from "./watchList";
-import {sourceRows,variableRows} from "./variableModel";
+import {foundAddress,sourceRows,variableRows} from "./variableModel";
 import {transformColumns, transformSeries} from "./postprocess";
 import type {Project,VariableConfig} from "./project";
 import {useCapture} from "./useCapture";
@@ -50,13 +50,18 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   const sources=sourceRows(source,project);
   const rows=variableRows(sources,project);
   const byChannel = new Map(source.series.map(series=>[series.channelId,series]));
-  const variables=rows.filter(r=>!r.offline);
-  const catalog=new Map(variables.map(r=>[r.id,r]));
-  const monitor={...source, variables,visibleIds:variables.filter(r=>!r.config.hidden).map(r=>r.id),
-    series:transformSeries(variables, variables.flatMap(r=>{
-      const series=byChannel.get(r.sourceId);
-      return series ? [{...series,channelId:r.id,name:r.name+(r.unit && r.unit!=="1"?" ("+r.unit+")":""),color:r.color}] : [];
-    }))};
+  const sampled=rows.filter(r=>!r.offline);
+  const variables=rows;
+  const catalog=new Map(rows.map(r=>[r.id,{...r,address:foundAddress(r)}]));
+  const followIds=sampled.filter(r=>!r.config.hidden).map(r=>r.id);
+  const monitor={...source, variables,visibleIds:followIds,
+    series:[
+      ...transformSeries(sampled, sampled.flatMap(r=>{
+        const series=byChannel.get(r.sourceId);
+        return series ? [{...series,channelId:r.id,name:r.name+(r.unit && r.unit!=="1"?" ("+r.unit+")":""),color:r.color}] : [];
+      })),
+      ...rows.filter(r=>r.offline).map(r=>({channelId:r.id,name:r.name,color:r.color,points:[]})),
+    ]};
   const [editor, setEditor] = useState<EditTarget | null>(null);
   const [seriesMenu, setSeriesMenu] = useState<string | null>(null);
   const [markerOn, setMarkerOn] = useState<Record<string, {x0: boolean; x1: boolean}>>({});
@@ -89,7 +94,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
 
   const capture = useCapture(source, valueIds);
   const {view} = capture;
-  const columns = {data:transformColumns(variables, watchColumns(variables,capture.columns.data)),error:capture.columns.error};
+  const columns = {data:transformColumns(sampled, watchColumns(sampled,capture.columns.data)),error:capture.columns.error};
   const frame = view?.frame ?? monitor.frame;
   const live = streaming && !view;
   const follow = Boolean(monitor.subscribed && !monitor.paused && live);
@@ -140,7 +145,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   const plotDrag = useRef<string | null>(null);
   const draggedChannel = useRef<ChannelDrag | null>(null);
   const assignChannels = (plotName: string, ids: string[], group?:string) => {
-    const available = new Set(monitor.variables.map(item => item.id));
+    const available = new Set(rows.map(item => item.id));
     const channels = ids.filter(id => available.has(id));
     if (!plotName || !channels.length) return;
     setSeriesMenu(null);
@@ -179,18 +184,31 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
               if (streaming) monitor.stopAcquisition();
               else {
                 capture.reset();
+                const group = project.tree.groups.find(item => item.name === project.tree.activeGroup);
+                const byId = new Map(rows.map(item => [item.id, item]));
+                const logColumns = (group?.plots ?? []).flatMap(plot => {
+                  if (!plot.visible) return [];
+                  return (plot.seriesIds ?? followIds).flatMap(id => {
+                    const row = byId.get(id);
+                    return row ? [{name: row.name, channel_id: row.offline ? "" : row.sourceId}] : [];
+                  });
+                });
                 monitor.startAcquisition({
                   rate_hz: project.acquisition.sampleHz,
                   max_points: project.acquisition.maxPoints,
                   log: project.acquisition.logToFile,
                   log_directory: project.acquisition.logDirectory || "logs",
+                  log_columns: logColumns,
                 });
               }
             }}
           >
             {streaming ? "RUNNING" : "STOPPED"}
           </button>
-          <Variables locked={streaming} project={project} sources={sources} symbols={symbols} remove={ids=>setProject(p=>({...p,...removeWatches(p,ids)}))}
+          <Variables locked={streaming} project={project} sources={sources} symbols={symbols} remove={ids=>setProject(p=>({...p,...removeWatches(p,ids,ids.flatMap(id=>{
+            const row=rows.find(item=>item.id===id);
+            return row ? [row.name,row.original] : [];
+          }))}))}
             refreshOnElf={project.acquisition.refreshOnElf} stopOnElf={project.acquisition.stopOnElf}
             onElfChange={() => { if (streaming) monitor.stopAcquisition(); }}
             rows={rows} edit={editVariables} patch={patch} focus={(id,multi)=>{const row=catalog.get(id); if(row) source.selectChannel(row.sourceId,multi);}} draggedChannel={draggedChannel} />
@@ -270,8 +288,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                   </li>
                 ))}
               </ul>
-              <PlotExport name={tree.selectedPlot} frame={frame} channels={statOptions} streaming={live}
-                captured={view ? columns.data : undefined} views={variables} />
+              <PlotExport name={tree.selectedPlot} frame={frame} channels={statOptions.filter(item => !item.offline)} streaming={live}
+                captured={view ? columns.data : undefined} views={sampled} />
             </div>
           </PlotNavigator>
           </div>

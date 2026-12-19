@@ -39,7 +39,7 @@ export interface LiveMonitor {
   startRecording: () => void;
   stopRecording: () => void;
   togglePaused: () => void;
-  startAcquisition: (settings?: {rate_hz: number; max_points: number; log?: boolean; log_directory?: string}) => void;
+  startAcquisition: (settings?: {rate_hz: number; max_points: number; log?: boolean; log_directory?: string; log_columns?: {name: string; channel_id: string}[]}) => void;
   stopAcquisition: () => void;
   startDisplay: () => void;
   stopDisplay: () => void;

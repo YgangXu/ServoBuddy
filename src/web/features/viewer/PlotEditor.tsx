@@ -61,7 +61,12 @@ export function PlotEditor({editor, channels, save, close}: Props) {
             <option value="XY">XY</option>
           </select></label>
           {options.mode === "XY" && <label>X-axis variable:
-            <input aria-label="X-axis variable" readOnly value={channels.find(item => item.id === options.xId)?.name ?? ""} />
+            <input aria-label="X-axis variable" value={channels.find(item => item.id === options.xId)?.name ?? options.xId}
+              onChange={event => {
+                const name = event.target.value;
+                const match = channels.find(item => item.name === name || item.original === name);
+                setOptions(old => ({...old, xId: match?.id ?? name}));
+              }} />
           </label>}
           {options.mode === "XY" && <button type="button" onClick={()=>setPicking(true)}>select...</button>}
         </div>}

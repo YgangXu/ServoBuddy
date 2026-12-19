@@ -3,6 +3,7 @@ import type {Project,SymbolInfo} from "./project";
 import {applySymbols,planSymbols,symbolId} from "./symbolUpdate";
 import {inspectObjects} from "../firmware/elf";
 import {HelpMark} from "./HelpMark";
+import {loadElf, saveElf} from "./elfCache";
 
 interface Props {
   project:Project;
@@ -18,6 +19,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
 }, ref) {
   const file=useRef<HTMLInputElement>(null);
   const chosen=useRef<File | null>(null);
+  const handle=useRef<FileSystemFileHandle | null>(null);
   const stamp=useRef(0);
   const worker=useRef<Worker | null>(null);
   const sequence=useRef(0);
@@ -27,7 +29,48 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
   const [objects,setObjects]=useState<SymbolInfo[]>([]);
   const [stale,setStale]=useState(false);
   const [spin,setSpin]=useState(0);
-  useImperativeHandle(ref, () => ({choose: () => file.current?.click()}));
+  useImperativeHandle(ref, () => ({choose: () => { void chooseFile(); }}));
+  async function chooseFile() {
+    const picker = (window as Window & {showOpenFilePicker?: (options: unknown) => Promise<FileSystemFileHandle[]>}).showOpenFilePicker;
+    if (!picker) { file.current?.click(); return; }
+    try {
+      const [picked] = await picker({types:[{description:"ELF", accept:{"application/octet-stream":[".elf",".axf"]}}]});
+      await accept(await picked.getFile(), picked);
+    } catch (error) {
+      if ((error as {name?: string}).name !== "AbortError") setStatus(String(error));
+    }
+  }
+  async function accept(input: File, picked?: FileSystemFileHandle) {
+    chosen.current = input;
+    handle.current = picked ?? null;
+    stamp.current = input.lastModified;
+    commit({elfName: input.name});
+    try { await saveElf(input.name, await input.arrayBuffer(), picked); }
+    catch { setStatus("无法记住 *.elf，重新打开工程后需要再选一次"); }
+    if (open) void refreshList();
+  }
+  useEffect(() => {
+    if (chosen.current || !project.elfName) return;
+    let cancel = false;
+    void loadElf(project.elfName).then(async stored => {
+      if (cancel || !stored || chosen.current) return;
+      if (stored.handle) {
+        try {
+          const permission = await (stored.handle as FileSystemFileHandle & {queryPermission?: (desc: {mode: "read"}) => Promise<PermissionState>}).queryPermission?.({mode:"read"});
+          if (permission === "granted") {
+            const latest = await stored.handle.getFile();
+            chosen.current = latest;
+            handle.current = stored.handle;
+            stamp.current = latest.lastModified;
+            return;
+          }
+        } catch { /* fall back to the saved bytes */ }
+      }
+      chosen.current = new File([stored.data], stored.name);
+      stamp.current = chosen.current.lastModified;
+    }).catch(() => undefined);
+    return () => { cancel = true; };
+  }, [project.elfName]);
   function abort() {
     sequence.current++;
     worker.current?.terminate();
@@ -50,7 +93,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     }
   }
   async function refreshList() {
-    if (!chosen.current) { file.current?.click(); return; }
+    if (!chosen.current) { void chooseFile(); return; }
     const result = await parse(chosen.current);
     if (result) setObjects(result.objects);
   }
@@ -64,14 +107,25 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     setStatus("已更新 " + changes.length + " 个地址");
   }
   useEffect(() => {
-    if (!chosen.current) return;
     const timer = window.setInterval(() => {
-      const current = chosen.current;
-      if (!current || current.lastModified === stamp.current) return;
-      stamp.current = current.lastModified;
-      setStale(true);
-      if (stopOnElf) onElfChange?.();
-      if (refreshOnElf) void updateAddresses();
+      void (async () => {
+        if (handle.current) {
+          try {
+            const latest = await handle.current.getFile();
+            if (latest.lastModified === stamp.current) return;
+            chosen.current = latest;
+            stamp.current = latest.lastModified;
+            void saveElf(latest.name, await latest.arrayBuffer(), handle.current);
+          } catch { return; }
+        } else {
+          const current = chosen.current;
+          if (!current || current.lastModified === stamp.current) return;
+          stamp.current = current.lastModified;
+        }
+        setStale(true);
+        if (stopOnElf) onElfChange?.();
+        if (refreshOnElf) void updateAddresses();
+      })();
     }, 1000);
     return () => window.clearInterval(timer);
   }, [refreshOnElf, stopOnElf, project]);
@@ -90,10 +144,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     <input ref={file} type="file" hidden accept=".elf,.axf" aria-label="ELF 文件" onChange={e=>{
       const input=e.target.files?.[0]; e.target.value="";
       if (!input) return;
-      chosen.current = input;
-      stamp.current = input.lastModified;
-      commit({elfName: input.name});
-      if (open) void refreshList();
+      void accept(input);
     }}/>
     {busy && <small role="status">Refresh</small>}
     {status && <small role="status">{status}</small>}

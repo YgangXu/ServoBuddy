@@ -10,7 +10,9 @@ import {removeWatches,watchColumns} from "../../src/web/features/viewer/watchLis
 import {newProject,readProject} from "../../src/web/features/viewer/project.ts";
 import {applySymbols,planSymbols,symbolId} from "../../src/web/features/viewer/symbolUpdate.ts";
 import {transformSample,transformColumns} from "../../src/web/features/viewer/postprocess.ts";
+import {formatValue} from "../../src/web/features/viewer/formatValue.ts";
 import {readObjects} from "../../src/web/features/firmware/elf.ts";
+import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {mkdtemp, rm} from "node:fs/promises";
@@ -166,7 +168,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
       await dialog.getByLabel("type").selectOption(mode);
       if (mode === "XY") {
         await dialog.getByRole("button",{name:"select...",exact:true}).click();
-        const picker = page.getByRole("dialog",{name:"Select Variable"});
+        const picker = page.getByRole("dialog",{name:"Select Variables"});
         await picker.getByRole("searchbox").fill("CURRENT");
         await picker.getByRole("button",{name:"current",exact:true}).dblclick();
         await picker.waitFor({state:"hidden"});
@@ -288,6 +290,27 @@ test("ELF32 object reader ignores undefined symbols and rejects truncated tables
   assert.throws(()=>readObjects(bytes.buffer.slice(0,193)));
 });
 
+test("DWARF import keeps MCUViewer types and expands struct members",()=>{
+  const bytes = Buffer.from(readFileSync(new URL("./dwarf_demo.b64", import.meta.url), "utf8"), "base64");
+  const objects = readObjects(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  const picked = Object.fromEntries(objects.filter(item => ["mode","torque","motor.speed","motor.current","motor.flags"].includes(item.name)).map(item => [item.name, item]));
+  assert.equal(picked.mode.type, "uint8_t");
+  assert.equal(picked.torque.type, "int16_t");
+  assert.equal(picked["motor.speed"].type, "int32_t");
+  assert.equal(picked["motor.current"].type, "float");
+  assert.equal(picked["motor.flags"].type, "uint16_t");
+  assert.equal(picked["motor.current"].address, "0x404014");
+  assert.equal(picked["motor.flags"].size, 2);
+});
+
+test("table values follow MCUViewer dec hex and bin strings",()=>{
+  assert.equal(formatValue(2.5, {}, "float"), "2.500000");
+  assert.equal(formatValue(-2, {format:"hex"}, "int32_t"), "0xfffffffffffffffe");
+  assert.equal(formatValue(255, {format:"hex"}, "uint8_t"), "0xff");
+  assert.equal(formatValue(5, {format:"bin"}, "uint8_t"), "0b00000101");
+  assert.equal(formatValue(-2, {}, "int16_t"), "-2");
+});
+
 test("switching plot types stores XY axes separately from time bounds", () => {
   const curve = {mode:"Curve", grid:true, xId:"", xRange:[0,5], width:1.5};
   const xy = switchMode(curve,"XY");
@@ -338,6 +361,10 @@ test("deleting a watch cleans plot bindings without deleting the source or its s
   const removed=removeWatches(loaded,["speed"]);
   assert.equal(removed.variables.speed.removed,true);
   assert.equal(removed.variables[id].sourceId,"speed");
+  loaded.variables.current = {trackedName:"speed", base:"speed"};
+  const repaired = removeWatches(loaded, ["speed"], ["speed"]);
+  assert.equal(repaired.variables.current.trackedName, undefined);
+  assert.equal(repaired.variables.current.base, "1");
 });
 
 test("confirmed offline moves retain aliases, watch references and order",()=>{
@@ -361,12 +388,16 @@ test("confirmed offline moves retain aliases, watch references and order",()=>{
   assert.equal(planSymbols(project,[before],false,false)[0].allowed,false);
 });
 
-test("missing, ambiguous, resized, truncated and conflicting symbols cannot replace existing metadata",()=>{
+test("missing symbols become not found; ambiguous, resized, truncated and conflicting symbols stay",()=>{
   const project=newProject();
   const before={name:"speed",address:"0x1000",size:4};
   const after={...before,address:"0x2000"};
   project.symbols=[before];
-  for (const [incoming,truncated] of [[[],false],[[after,{...after,address:"0x3000"}],false],
+  const missing=planSymbols(project,[],true,false);
+  assert.equal(missing[0].allowed,true);
+  assert.equal(missing[0].reason,"缺失");
+  assert.deepEqual(applySymbols(project,missing).symbols,[{...before,found:false}]);
+  for (const [incoming,truncated] of [[[after,{...after,address:"0x3000"}],false],
     [[{...after,size:8}],false],[[after],true]]) {
     const plan=planSymbols(project,incoming,true,truncated);
     assert.equal(plan[0].allowed,false);

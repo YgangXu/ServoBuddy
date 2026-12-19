@@ -3,22 +3,14 @@ import {sizeType} from "./postprocess";
 import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
 import type {Project,VariableConfig} from "./project";
 import {COLORS} from "@/services/api/samples";
-
-export function formatValue(value:number, config:VariableConfig) {
-  if(!Number.isFinite(value)) return "—";
-  if(config.format==="hex" || config.format==="bin") {
-    const n=Math.trunc(value);
-    return (n<0?"-":"")+(config.format==="hex"?"0x":"0b")+Math.abs(n).toString(config.format==="hex"?16:2).toUpperCase();
-  }
-  return value.toFixed(config.precision??3);
-}
+export {formatValue} from "./formatValue";
 
 export function sourceRows(monitor:LiveMonitor, project:Project) {
 
   const rows=[
-    ...monitor.variables.map(v=>({...v,address:"—",type:"float",offline:false})),
+    ...monitor.variables.map(v=>({...v,address:"—",type:"float",offline:false,found:false})),
     ...project.symbols.map(s=>({id:symbolId(s),name:s.name,unit:"",source:"ELF",
-      address:s.address,type:sizeType(s.size),offline:true})),
+      address:s.address,type:s.type || sizeType(s.size),offline:true,found:s.found!==false})),
   ];
   return rows;
 }
@@ -33,15 +25,25 @@ export function variableRows(sources: SourceRow[], project:Project) {
     const source=catalog.get(config.sourceId);
     rows.push(source ? {...source,id,sourceId:source.id} : {
       id,sourceId:config.sourceId,name:config.sourceId,unit:"",source:"Unavailable",
-      address:"—",type:"—",offline:true,
+      address:"—",type:"—",offline:true,found:false,
     });
   }
   return rows.map((item,i)=>{
     const config=project.variables[item.id] ?? {};
     const address = config.address || item.address;
     return {...item,original:item.name,name:config.alias||item.name,unit:config.unit??item.unit,
-      address, type:config.baseType || item.type,
+      address, type:config.baseType || item.type, found:item.found!==false,
       color:config.color||COLORS[i%COLORS.length],config};
   }).filter(item=>!item.config.removed).sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity));
 }
 export type VariableRow=ReturnType<typeof variableRows>[number];
+
+export function foundAddress(item: {address:string; found?:boolean; config?: VariableConfig}) {
+  if (item.config?.updateFromElf === false) {
+    if (item.config.address) return item.config.address;
+    if (item.address && item.address !== "—" && item.address !== "NOT FOUND!") return item.address;
+    return "0x0";
+  }
+  if (item.found === false || !item.address || item.address === "—" || item.address === "NOT FOUND!") return "NOT FOUND!";
+  return item.address;
+}

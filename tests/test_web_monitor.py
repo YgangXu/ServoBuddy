@@ -291,10 +291,19 @@ class LocalHTTPMonitorTests(unittest.TestCase):
         frame = self.wait_for(lambda: self.json("/api/v1/monitor/frame"), bool)
         self.assertLessEqual(frame["last_sample_index"] - frame["first_sample_index"] + 1, 400)
         self.json(f"/api/v1/streams/{started['stream_id']}/stop", "POST")
-        log = self.server.app.store.workspace / "logs" / "variables.csv"
+        log = self.server.app.store.workspace / "logs" / "logfile.csv"
         self.assertTrue(log.is_file())
-        self.assertTrue(log.read_text(encoding="utf-8").startswith("time [s],speed,current,"))
+        self.assertTrue(log.read_text(encoding="utf-8").startswith("time,speed,current,"))
         self.json(source + "/streams", "POST", {"log": True, "log_directory": "../outside"}, expected=422)
+        started = self.json(source + "/streams", "POST", {
+            "log": True, "log_directory": "logs",
+            "log_columns": [{"name": "current", "channel_id": "current"}, {"name": "motor.speed", "channel_id": ""}],
+        })
+        frame = self.wait_for(lambda: self.json("/api/v1/monitor/frame"), bool)
+        self.json(f"/api/v1/streams/{started['stream_id']}/stop", "POST")
+        text = log.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("time,current,motor.speed,"))
+        self.assertRegex(text.splitlines()[1], r"^[0-9.]+,-?[0-9.]+,,$")
 
     def test_sb_m0_sec_001_and_002_local_session_and_origin(self):
         self.json("/api/v1/monitor/status", expected=401)

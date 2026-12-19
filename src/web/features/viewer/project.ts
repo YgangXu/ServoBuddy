@@ -15,7 +15,7 @@ export interface Acquisition {
   targetName: string; probeMode: "NORMAL" | "HSS";
   logToFile: boolean; logDirectory: string; gdbCommand: string;
 }
-export interface SymbolInfo {name:string; address:string; size:number}
+export interface SymbolInfo {name:string; address:string; size:number; type?:string; found?:boolean}
 export interface Project {
   version:1; name:string; tree:PlotTree; layout:string; linked:boolean; refreshMs:number;
   trigger:{channel:string; edge:"rising"|"falling"; level:string; post:number};
@@ -93,7 +93,9 @@ export function readProject(text:string): Project {
   requireValid(str(acquisition.targetName) && ["NORMAL","HSS"].includes(acquisition.probeMode));
   requireValid(typeof acquisition.logToFile==="boolean" && str(acquisition.logDirectory) && str(acquisition.gdbCommand));
   requireValid(Array.isArray(p.symbols) && p.symbols.length <= 2000 && p.symbols.every(s =>
-    s && str(s.name) && str(s.address) && /^0x[0-9a-f]{1,16}$/i.test(s.address) && Number.isSafeInteger(s.size) && s.size>=0));
+    s && str(s.name) && str(s.address) && /^0x[0-9a-f]{1,16}$/i.test(s.address) && Number.isSafeInteger(s.size) && s.size>=0 &&
+    (s.type===undefined || ["unknown","uint8_t","int8_t","uint16_t","int16_t","uint32_t","int32_t","float"].includes(s.type)) &&
+    flag(s.found)));
   requireValid(p.elfName === undefined || str(p.elfName));
   const {groups,activeGroup,selectedPlot} = p.tree;
   requireValid(Array.isArray(groups) && groups.length <= 100 && ids(groups.map(g=>g.name)));

@@ -1,3 +1,5 @@
+import {readDebugSymbols} from "./dwarf";
+
 /** Offline symbol metadata only. No probe, memory reads or executable loading. */
 export function readObjects(buffer:ArrayBuffer) {
   return inspectObjects(buffer).objects;
@@ -49,5 +51,12 @@ export function inspectObjects(buffer:ArrayBuffer) {
     }
   }
   if(!objects.length) throw new Error("未找到已定义的对象符号，请使用含符号表的 ELF");
+  const known=new Map(objects.map(item=>[item.name,item]));
+  for (const item of readDebugSymbols(buffer, objects)) {
+    const current=known.get(item.name);
+    if (current) { current.size=item.size; (current as {type?:string}).type=item.type; }
+    else if (objects.length<2000) { objects.push(item); known.set(item.name,item); }
+    else return {objects,truncated:true};
+  }
   return {objects,truncated:false};
 }

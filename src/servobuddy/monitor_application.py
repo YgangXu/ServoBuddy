@@ -32,6 +32,7 @@ class MonitorApplication:
         self.rate_hz = 1000
         self.max_points = WINDOW
         self.sample_log = None
+        self.log_columns = []
         self.history = DisplayHistory()
         self.frames = FrameBuffers()
         self.commands = Lock()
@@ -116,10 +117,32 @@ class MonitorApplication:
         if target != root and root not in target.parents:
             raise ValueError("日志目录必须位于工作区内")
         target.mkdir(parents=True, exist_ok=True)
-        path = target / "variables.csv"
+        path = target / "logfile.csv"
         handle = path.open("w", encoding="utf-8", newline="")
-        names = [name for _id, name, _unit in self.source.channels]
-        handle.write("time [s]," + "".join(name + "," for name in names) + "\n")
+        columns = options.get("log_columns")
+        index = {}
+        for position, (channel_id, channel_name, _unit) in enumerate(self.source.channels):
+            index[channel_id] = position
+            index[channel_name] = position
+        if columns is None:
+            self.log_columns = [(name, position) for position, (_id, name, _unit) in enumerate(self.source.channels)]
+        else:
+            if not isinstance(columns, list) or len(columns) > 500:
+                handle.close()
+                raise ValueError("日志序列无效")
+            parsed = []
+            for item in columns:
+                if not isinstance(item, dict):
+                    handle.close()
+                    raise ValueError("日志序列无效")
+                name = item.get("name")
+                channel_id = item.get("channel_id") or ""
+                if not isinstance(name, str) or not name.strip() or len(name) > 128 or not isinstance(channel_id, str):
+                    handle.close()
+                    raise ValueError("日志序列无效")
+                parsed.append((name, index.get(channel_id)))
+            self.log_columns = parsed
+        handle.write("time," + "".join(name + "," for name, _position in self.log_columns) + "\n")
         return handle
 
     def _stop_stream(self):
@@ -211,8 +234,11 @@ class MonitorApplication:
                 log = self.sample_log
                 if log:
                     for _index, stamp, row in samples:
-                        values = "".join(f"{value}," for value, _quality in row)
-                        log.write(f"{stamp / 1e9},{values}\n")
+                        values = "".join(
+                            (f"{float(row[position][0]):.6f}," if position is not None else ",")
+                            for _name, position in self.log_columns
+                        )
+                        log.write(f"{stamp / 1e9:.6f},{values}\n")
             if not subscription.frames.empty():
                 self.display_ready.set()
 

@@ -35,7 +35,17 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
   useEffect(() => {
     try { localStorage.setItem(draft, JSON.stringify(project)); }
     catch { setStatus("无法自动保存，请下载工程文件"); }
+    saved.current = false;
   },[project]);
+  useEffect(() => {
+    const leave = (event: BeforeUnloadEvent) => {
+      if (!dirty() || saved.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", leave);
+    return () => window.removeEventListener("beforeunload", leave);
+  }, [project]);
 
   function rememberBackup() {
     try {
@@ -69,7 +79,7 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
       setTimeout(()=>URL.revokeObjectURL(link.href),1000);
       if (as) rename(name);
       saved.current = true;
-      setStatus("已导出");
+      setStatus("Saving successful!");
       if (menu.current) menu.current.open=false;
       return true;
     } catch (error) { setStatus(String(error)); return false; }

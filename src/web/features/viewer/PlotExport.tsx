@@ -76,8 +76,8 @@ export function PlotExport({name, frame, channels, streaming, captured, views}: 
   return <>
     <button
       type="button"
-      disabled={streaming || exporting || frame == null}
-      title={streaming ? "采集停止后再导出" : "导出当前图的样本，不改 Dataset"}
+      disabled={exporting || frame == null}
+      title="导出当前图的样本，不改 Dataset"
       onClick={() => { void exportStoppedPlot(); }}
     >
       Export plot to *.csv
