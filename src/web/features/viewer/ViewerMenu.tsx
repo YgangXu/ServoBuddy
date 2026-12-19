@@ -1,13 +1,15 @@
+import {useMenuBar} from "./useViewerKeys";
 import {type ReactNode, useRef, useState} from "react";
 
 export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNode}) {
+  const bar = useMenuBar(!!files);
   const [fontScale, setFontScale] = useState(1);
   const aboutRef = useRef<HTMLDialogElement>(null);
   const acquisitionRef = useRef<HTMLDialogElement>(null);
   const preferencesRef = useRef<HTMLDialogElement>(null);
 
   return (
-    <div className="mcu-menu">
+    <div className="mcu-menu" ref={bar}>
       {files}
       <details>
         <summary>Options</summary>
@@ -33,7 +35,7 @@ export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNo
 
       <dialog className="mcu-dialog" ref={acquisitionRef}>
         <form method="dialog">
-          <h2>Acqusition Settings</h2>
+          <h2>Acquisition Settings</h2>
           <p className="mcu-field"><span>elf file</span><input disabled defaultValue="" placeholder="未选择 *.elf" /></p>
           <p className="mcu-field">
             <span>debug probe</span>
@@ -70,6 +72,7 @@ export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNo
       <dialog className="mcu-dialog" ref={aboutRef}>
         <form method="dialog">
           <h2>About</h2>
+          {files && <p>Ctrl+O 打开工程 · Ctrl+S 下载工程 · 空格键启停仿真采集</p>}
           <p>Var Viewer 与 Trace Viewer 按 MCUViewer 1.1.0 的两页布局。分析是 ServoBuddy 自己的页面。</p>
           <button type="submit">Done</button>
         </form>

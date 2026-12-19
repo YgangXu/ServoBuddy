@@ -1,7 +1,7 @@
 import {ChannelHighlight} from "./ChannelHighlight";
 import {useContext, useState, type ReactNode} from "react";
 import type {WaveformSeries} from "@/services/api/samples";
-import type {CurveStyle, Options} from "./plotData";
+import {changeCurve, type CurveStyle, type Options} from "./plotData";
 
 interface Props {
   series: WaveformSeries[];
@@ -18,10 +18,7 @@ export function CurveLegend({series, options, change, children}: Props) {
   const active = series.find(item => item.channelId === editing);
   const current = editing ? styles.get(editing) : undefined;
   function update(id: string, patch?: Partial<Omit<CurveStyle, "id">>) {
-    const next = new Map(styles);
-    if (patch) next.set(id, {...styles.get(id), id, ...patch});
-    else next.delete(id);
-    change({...options, curves: Array.from(next.values())});
+    change(changeCurve(options,id,patch));
   }
   const visible = series.flatMap(item => {
     const style = styles.get(item.channelId ?? "");

@@ -76,8 +76,12 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
           const name=window.prompt("新建工程","Untitled")?.trim();
           if (name && name.length<=128) { remember(project); replace(newProject(name)); }
         }}>New</button>
-        <button onClick={()=>file.current?.click()}>Open</button>
-        <button onClick={()=>save(false)}>Save</button>
+        <button data-viewer-action="open" aria-keyshortcuts="Control+O Meta+O" onClick={()=>file.current?.click()}>
+          Open <kbd aria-hidden="true">Ctrl+O</kbd>
+        </button>
+        <button data-viewer-action="save" aria-keyshortcuts="Control+S Meta+S" onClick={()=>save(false)}>
+          Save <kbd aria-hidden="true">Ctrl+S</kbd>
+        </button>
         <button onClick={()=>save(true)}>Save As…</button>
         {recent.length>0 && <small>最近工程</small>}
         {recent.map(p=><button key={p.name} onClick={()=>open(p)}>{p.name}</button>)}

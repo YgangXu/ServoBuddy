@@ -435,12 +435,11 @@
 .value-scroll thead th {position:sticky; top:0; background:#edf3fb; color:#24466a}
 .value-xy > svg:active {cursor:grabbing !important}
 
-.var-order {display:flex; align-items:center; gap:6px; padding:3px 0}
-.var-order select {flex:1; min-width:0}
-.var-order button {white-space:nowrap}
-.vars tr[data-highlight="true"] td, .vars tr[data-highlight="true"] td:nth-child(2),
-.curve-legend span[data-highlight="true"] {background:#d7ecff; color:#153a67}
-.var-dismiss {position:fixed; inset:0; z-index:1000}
-.var-context {position:fixed; z-index:1001; display:grid; gap:2px; width:180px; padding:4px;
-  background:#fff; border:1px solid #b7cadd; border-radius:5px; box-shadow:0 5px 16px #16305224}
-.vars .var-context button {text-align:left; padding:6px; border:0}
+.mcu-menu-panel kbd {float:right; margin-left:18px; color:#506985; font:inherit}
+.mcu-menu-panel button:focus-visible, .mcu-menu summary:focus-visible {
+  outline:2px solid #337fca; outline-offset:-2px; background:#e4f1ff;
+}
+
+.mcu-series > li {display:flex; align-items:center; gap:5px; min-width:0}
+.mcu-series input[type=color] {width:26px; height:20px; padding:0; cursor:pointer}
+.mcu-series button:first-of-type {min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}

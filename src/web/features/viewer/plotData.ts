@@ -50,3 +50,10 @@ export function pairs(x: number[], y: number[]) {
 export {limits} from "../analysis/limits";
 
 export const numberText = (n?: number) => n != null && Number.isFinite(n) ? String(+n.toPrecision(6)) : "—";
+
+export function changeCurve(options: Options, id: string, patch?: Partial<Omit<CurveStyle,"id">>): Options {
+  const styles = new Map<string,CurveStyle>(options.curves?.map(item => [item.id,item] as const));
+  if (patch) styles.set(id,{...styles.get(id),id,...patch});
+  else styles.delete(id);
+  return {...options,curves:Array.from(styles.values())};
+}

@@ -190,6 +190,12 @@ test("Var Viewer plot tree selects the plot it just added", {timeout: 60000}, as
     const entry = list.getByRole("button", {name: "speed", exact: true});
     await speed.dragTo(list);
     await entry.waitFor({timeout: 5000});
+    const visible = list.getByLabel("曲线可见 speed",{exact:true});
+    await visible.uncheck();
+    await list.getByLabel("序列颜色 speed",{exact:true}).fill("#008877");
+    assert.equal(await visible.isChecked(),false);
+    await visible.check();
+    assert.equal(await list.getByLabel("序列颜色 speed",{exact:true}).inputValue(),"#008877");
     const current = page.locator(".mcu-table").getByRole("button",{name:"current",exact:true});
     const currentEntry = list.getByRole("button",{name:"current",exact:true});
     await list.evaluate(el => {

@@ -6,15 +6,16 @@ import {useCapture} from "./useCapture";
 import {ViewerSplitter} from "./ViewerSplitter";
 import {CaptureBar} from "./CaptureBar";
 import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
-import {defaults, type Options} from "./plotData";
+import {changeCurve, defaults, type CurveStyle, type Options} from "./plotData";
 import type {ChannelDrag} from "./variableSelection";
 import {ChannelHighlightProvider} from "./ChannelHighlight";
-import {addChannels, type PlotTree, removeSeries, renameGroup, renamePlot, selectPlot} from "./plotTree";
+import {updatePlot, addChannels, type PlotTree, removeSeries, renameGroup, renamePlot, selectPlot} from "./plotTree";
 import {useMeasurement} from "./useMeasurement";
 import {PlotEditor, type EditTarget} from "./PlotEditor";
 import {PlotNavigator} from "./PlotNavigator";
 import {PlotCanvas} from "./PlotCanvas";
 import {StatisticsPanel} from "./StatisticsPanel";
+import {useViewerKeys} from "./useViewerKeys";
 import {ViewerMenu} from "./ViewerMenu";
 import {PlotExport} from "./PlotExport";
 import {Variables} from "./Variables";
@@ -30,6 +31,7 @@ export function VarViewer() {
 }
 
 function Workspace({initial,warning,replace}:{initial:Project;warning:string;replace:(p:Project)=>void}) {
+  const viewer = useViewerKeys();
   const [project,setProject]=useState(initial);
   const {tree,refreshMs}=project;
   const patch=(change:Partial<Project>)=>setProject(p=>({...p,...change}));
@@ -65,6 +67,16 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0
   ));
   const mode = selected?.options?.mode ?? "Curve";
+  const styles = new Map(selected?.options?.curves?.map(style => [style.id,style] as const));
+  function editCurve(id: string, patch: Pick<CurveStyle,"hidden"|"color">) {
+    if (!selected) return;
+    const name = selected.name;
+    setTree(current => {
+      const target = current.groups.flatMap(group=>group.plots).find(plot=>plot.name===name);
+      if (!target) return current;
+      return updatePlot(current,name,{options:changeCurve(target.options ?? defaults,id,patch)});
+    });
+  }
   const valueIds = variables.map(r=>r.id);
   const markerKey=project.linked ? "" : tree.selectedPlot;
   const marks = markerOn[markerKey] ?? {x0: false, x1: false};
@@ -129,7 +141,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   }, [live, tree.selectedPlot]);
 
   return (
-    <section className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
+    <section ref={viewer} className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
       <ViewerMenu sampling={rate} files={<ProjectFiles project={project} warning={warning}
         rename={name=>patch({name})} replace={replace}/>}/>
       <ChannelHighlightProvider>
@@ -138,6 +150,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           <button
             type="button"
             className={`mcu-run ${streaming ? "is-running" : "is-stopped"}`}
+            data-viewer-action="run" aria-keyshortcuts="Space" title="空格键切换仿真采集"
             disabled={monitor.busy}
             onClick={() => {
               if (streaming) monitor.stopAcquisition();
@@ -190,6 +203,14 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                 {selected && !statOptions.length ? <li className="mcu-drop-hint">拖入变量添加曲线</li> : null}
                 {statOptions.map(item => (
                   <li key={item.id}>
+                    {mode === "Curve" && <>
+                      <input type="checkbox" aria-label={"曲线可见 " + item.name}
+                        checked={!styles.get(item.id)?.hidden}
+                        onChange={e=>editCurve(item.id,{hidden:!e.target.checked})}/>
+                      <input type="color" aria-label={"序列颜色 " + item.name}
+                        value={styles.get(item.id)?.color ?? item.color}
+                        onChange={e=>editCurve(item.id,{color:e.target.value})}/>
+                    </>}
                     <button
                       type="button"
                       onContextMenu={event => {
