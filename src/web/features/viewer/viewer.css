@@ -191,6 +191,7 @@
   text-align: center;
   font-size: 0.95rem;
   font-weight: 650;
+  position: relative;
 }
 
 .mcu-run {
@@ -898,6 +899,20 @@ ul.mcu-groups {padding: 4px}
   border-top: 1px solid #d5dee8;
 }
 .var-layout .plot-tools > .plot-gesture-hint {color: var(--sb-muted); margin-left: auto}
+.mcu-page .mcu-menu {font-size: calc(0.82rem * var(--mcu-font, 1))}
+.mcu-page .mcu-side h2,
+.mcu-page .mcu-plots h2 {font-size: calc(0.95rem * var(--mcu-font, 1))}
+.mcu-page .trace-field,
+.mcu-page .mcu-field,
+.mcu-page .mcu-indicators,
+.mcu-page .trace-plot figcaption {font-size: calc(0.82rem * var(--mcu-font, 1))}
+.mcu-page .mcu-table {font-size: calc(0.78rem * var(--mcu-font, 1))}
+.mcu-page .acq-mcu h3,
+.mcu-page .variable-editor h3,
+.mcu-page .plot-tree-head h2,
+.mcu-page .var-head strong {font-size: calc(13px * var(--mcu-font, 1))}
+.mcu-page .var-help {font-size: calc(11px * var(--mcu-font, 1))}
+.mcu-page .mcu-empty {font-size: calc(12px * var(--mcu-font, 1))}
 @container (max-width: 740px) {
   .var-layout .plot-tools > .plot-gesture-hint {display: none}
 }

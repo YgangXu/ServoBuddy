@@ -98,12 +98,12 @@ export function ViewerMenu({sampling, files, acquisition, tools, windowTools, lo
               type="range"
               min="0.8"
               max={files ? 2 : 1.6}
-              step="0.05"
+              step={files ? "0.005" : "0.05"}
               value={fontScale}
               onChange={event => applyScale(event.target.valueAsNumber)}
             />
           </label>
-          {files && <div className="scale-tools"><output>{Math.round(fontScale*100)}%</output>
+          {files && <div className="scale-tools"><output>{fontScale.toFixed(2)}</output><output>{Math.round(fontScale*100)}%</output>
             <button type="button" onClick={()=>applyScale(1)}>恢复默认</button></div>}
           {scaleWarning && <p role="status">浏览器无法保存偏好，本次调整仅在当前页面有效。</p>}
           <button type="submit">Done</button>

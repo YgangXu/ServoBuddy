@@ -4,11 +4,20 @@ import struct
 
 
 def _type_size(kind):
-    if kind in ("uint8_t", "int8_t"):
+    if kind in ("uint8_t", "int8_t", "unknown"):
         return 1
     if kind in ("uint16_t", "int16_t"):
         return 2
     return 4
+
+
+def _clamp_bits(value, kind):
+    limit = max(0, _type_size(kind) * 8 - 1)
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(limit, number))
 
 
 def _source_type(kind):
@@ -102,11 +111,14 @@ def transform_sample(value, view, bases=None):
         return value
     config = view.get("config") or {}
     kind = config.get("baseType") or view.get("type") or "uint32_t"
-    shift = max(0, min(63, int(config.get("shift") or 0))) & 31
-    raw = ((_to_raw(value, view.get("type") or kind) & 0xFFFFFFFF) >> shift) & _mask(config)
+    try:
+        shift = max(0, int(config.get("shift") or 0))
+    except (TypeError, ValueError):
+        shift = 0
+    raw = (0 if shift >= 32 else ((_to_raw(value, view.get("type") or kind) & 0xFFFFFFFF) >> shift)) & _mask(config)
     high = config.get("highLevel")
     if high in ("signed fixed point", "unsigned fixed point"):
-        bits = max(0, min(_type_size(kind) * 8 - 1, int(config.get("fractionalBits") or 15)))
+        bits = _clamp_bits(config.get("fractionalBits") if config.get("fractionalBits") is not None else 15, kind)
         integer = _signed_raw(raw, kind) if high == "signed fixed point" else raw & 0xFFFFFFFF
         return (integer / (1 << bits)) * _base_number(config, bases)
     return _from_raw(raw, kind)

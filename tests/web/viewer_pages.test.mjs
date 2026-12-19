@@ -144,8 +144,10 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
       await preferences.waitFor();
     }
     await showPreferences();
+    assert.equal(await preferences.getByRole("slider").getAttribute("step"), "0.005");
     await preferences.getByRole("slider").press("End");
     await preferences.getByText("200%",{exact:true}).waitFor();
+    await preferences.getByText("2.00",{exact:true}).waitFor();
     await preferences.getByRole("button",{name:"Done"}).click();
     await pages.getByRole("tab", {name: "Trace Viewer"}).click();
     assert.equal(await page.getByRole("region", {name: "Var Viewer"}).count(), 0);
@@ -163,6 +165,25 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     assert.equal(await page.getByLabel("statistics").inputValue(), "");
     assert.equal(await page.getByLabel("statistics").isEnabled(), true);
     assert.equal(await page.getByLabel("分析工具库").count(), 0);
+    await page.getByLabel("trace CH0").check();
+    await page.getByLabel("alias").fill("motor");
+    await page.getByLabel("domain").selectOption("analog");
+    await page.getByLabel("type").selectOption("uint16_t");
+    await page.getByLabel("core frequency").fill("168000");
+    await pages.getByRole("tab", {name: "Var Viewer"}).click();
+    await pages.getByRole("tab", {name: "Trace Viewer"}).click();
+    await page.getByLabel("alias").waitFor();
+    assert.equal(await page.getByLabel("alias").inputValue(), "motor");
+    assert.equal(await page.getByLabel("domain").inputValue(), "analog");
+    assert.equal(await page.getByLabel("type").inputValue(), "uint16_t");
+    assert.equal(await page.getByLabel("core frequency").inputValue(), "168000");
+    assert.equal(await page.getByLabel("trace CH0").isChecked(), true);
+    await page.reload();
+    await page.getByText("正在连接本地服务").waitFor({state: "detached", timeout: 15000});
+    await pages.getByRole("tab", {name: "Trace Viewer"}).click();
+    await page.getByLabel("alias").waitFor();
+    assert.equal(await page.getByLabel("alias").inputValue(), "motor");
+    assert.equal(await page.getByLabel("core frequency").inputValue(), "168000");
 
     await pages.getByRole("tab", {name: "Var Viewer"}).click();
     await page.getByRole("button", {name: "Add plot"}).waitFor();

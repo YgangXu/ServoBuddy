@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from "react";
-import {newProject, readProject, type Project} from "./project";
+import {defaultTrace, newProject, readProject, type Project} from "./project";
 
 const draft = "servobuddy.viewer.v1";
 const backupKey = draft + ".previous";
@@ -74,6 +74,7 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
   }
   function dirty() {
     return Boolean(project.elfName || project.symbols.length || Object.keys(project.variables).length
+      || JSON.stringify(project.trace) !== JSON.stringify(defaultTrace())
       || project.tree.groups.some(group => group.name !== "new group0" || group.plots.some(plot => plot.name !== "new plot0")));
   }
   function save(as:boolean) {

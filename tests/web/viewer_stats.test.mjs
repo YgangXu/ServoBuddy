@@ -9,7 +9,7 @@ import {pairs, switchMode, xyPath} from "../../src/web/features/viewer/plotData.
 import {removeWatches,watchColumns} from "../../src/web/features/viewer/watchList.ts";
 import {newProject,readProject} from "../../src/web/features/viewer/project.ts";
 import {applySymbols,planSymbols,symbolId} from "../../src/web/features/viewer/symbolUpdate.ts";
-import {transformSample,transformColumns} from "../../src/web/features/viewer/postprocess.ts";
+import {clampBits,transformSample,transformColumns} from "../../src/web/features/viewer/postprocess.ts";
 import {probeSampleVars} from "../../src/web/features/viewer/sampleList.ts";
 import {formatValue} from "../../src/web/features/viewer/formatValue.ts";
 import {readObjects} from "../../src/web/features/firmware/elf.ts";
@@ -262,6 +262,14 @@ test("curve overrides survive project reload and reject invalid styles", () => {
   }
 });
 
+test("older projects without Trace settings load MCUViewer defaults", () => {
+  const project = newProject();
+  const {trace, ...legacy} = project;
+  assert.equal(trace.coreKHz, 160000);
+  assert.deepEqual(readProject(JSON.stringify(legacy)).trace, project.trace);
+  assert.throws(() => readProject(JSON.stringify({...project, trace: {...project.trace, channels: []}})));
+});
+
 test("project version and bad axes fail closed without replacing defaults",()=>{
   const p=newProject();
   assert.deepEqual(readProject(JSON.stringify(p)),p);
@@ -434,6 +442,10 @@ test("MCUViewer postprocessing shifts, masks and interprets fixed-point samples"
   assert.equal(transformSample(1.5, row), 1.5);
   const shifted = transformSample(16, {id:"n", name:"n", type:"uint32_t", config:{shift:4, mask:"0x0000000F", baseType:"uint32_t"}});
   assert.equal(shifted, 1);
+  assert.equal(transformSample(0x80, {id:"u", name:"u", type:"uint8_t", config:{shift:7, mask:"0xFF", baseType:"uint8_t"}}), 1);
+  assert.equal(clampBits(20, "uint8_t"), 7);
+  assert.equal(clampBits(20, "unknown"), 7);
+  assert.equal(clampBits(20, "uint16_t"), 15);
   const frac = transformSample(0x00018000, {id:"q", name:"q", type:"int32_t",
     config:{baseType:"int32_t", highLevel:"signed fixed point", fractionalBits:15, base:"2"}});
   assert.equal(frac, 6);

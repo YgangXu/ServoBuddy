@@ -2,6 +2,7 @@ import {useEffect, useMemo, useRef, useState} from "react";
 import {fetchProbes, fetchTargetName} from "@/features/monitor/api";
 import {apiRequest} from "@/services/api/client";
 import {ProjectFiles, restoreDraft} from "./ProjectFiles";
+import {clampTrace, defaultTrace, type Project, type TraceSettings} from "./project";
 import {useViewerKeys} from "./useViewerKeys";
 import {ViewerMenu} from "./ViewerMenu";
 import {HelpMark} from "./HelpMark";
@@ -49,16 +50,26 @@ function xOf(time: number, t0: number, t1: number, width: number) {
   return ((time - t0) / Math.max(1e-9, t1 - t0)) * (width - 16) + 8;
 }
 
-function TracePlot({times, points, view, running, viewport, markers, range, trigger, errorTimes, delayedTimes, onMarker, onRange}: {
+function heldSample(visible: {value: number | null; time: number}[], time: number) {
+  for (let index = 0; index < visible.length; index++) {
+    if (index + 1 >= visible.length) return visible[index];
+    if (time >= visible[index].time && time < visible[index + 1].time) return visible[index];
+  }
+  return visible[0];
+}
+
+function TracePlot({times, points, view, running, viewport, markers, range, trigger, errorTimes, delayedTimes, onMarker, onRange, onSelect, onTrigger}: {
   times: number[]; points: Array<number | null>; view: ChannelView; running: boolean; viewport: number;
   markers?: {x0: number; x1: number}; range?: {x0: number; x1: number};
   trigger?: number; errorTimes?: number[]; delayedTimes?: number[];
   onMarker?: (which: "x0" | "x1", time: number) => void;
   onRange?: (which: "x0" | "x1", time: number) => void;
+  onSelect?: () => void;
+  onTrigger?: (level: number) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const spanRef = useRef({t0: 0, t1: 1});
-  const dragRef = useRef<{kind: "marker" | "range"; which: "x0" | "x1"} | null>(null);
+  const spanRef = useRef({t0: 0, t1: 1, low: 0, high: 1});
+  const dragRef = useRef<{kind: "marker" | "range" | "trigger"; which: "x0" | "x1"} | null>(null);
   useEffect(() => {
     const node = canvas.current;
     const context = node?.getContext("2d");
@@ -70,12 +81,12 @@ function TracePlot({times, points, view, running, viewport, markers, range, trig
     let t0 = visible[0].time;
     const t1 = visible[visible.length - 1].time;
     if (running) t0 = t1 - Math.max(1e-9, (t1 - visible[0].time) * viewport / 100);
-    spanRef.current = {t0, t1};
     const windowed = visible.filter(item => item.time >= t0);
     const values = windowed.map(item => Number(item.value));
     const digital = view.domain === "digital";
     const low = digital ? -0.25 : Math.min(...values);
     const high = digital ? 1.25 : Math.max(...values);
+    spanRef.current = {t0, t1, low, high};
     const span = Math.max(1e-9, high - low);
     const yOf = (value: number) => node.height - 8 - ((value - low) / span) * (node.height - 16);
     if (!running && range) {
@@ -90,13 +101,29 @@ function TracePlot({times, points, view, running, viewport, markers, range, trig
       const x = xOf(item.time, t0, t1, node.width);
       const y = yOf(Number(item.value));
       if (index === 0) context.moveTo(x, y);
-      else if (digital) {
+      else {
         context.lineTo(x, yOf(Number(windowed[index - 1].value)));
         context.lineTo(x, y);
-      } else context.lineTo(x, y);
+      }
     });
+    if (windowed.length) {
+      const last = windowed[windowed.length - 1];
+      const baseline = yOf(Math.max(low, Math.min(high, digital ? 0 : low)));
+      context.lineTo(xOf(last.time, t0, t1, node.width), baseline);
+      context.lineTo(xOf(windowed[0].time, t0, t1, node.width), baseline);
+      context.closePath();
+      context.fillStyle = "rgba(29, 79, 145, 0.25)";
+      context.fill();
+    }
     context.stroke();
-    if (!running && trigger != null) {
+    if (running && !digital) {
+      context.fillStyle = "#52667a";
+      context.font = "11px sans-serif";
+      context.textAlign = "left";
+      context.fillText(high.toPrecision(4), 10, 14);
+      context.fillText(low.toPrecision(4), 10, node.height - 10);
+    }
+    if (trigger != null) {
       const y = yOf(trigger);
       context.beginPath();
       context.strokeStyle = "#e0b000";
@@ -123,22 +150,32 @@ function TracePlot({times, points, view, running, viewport, markers, range, trig
       cross(delayedTimes, "#c9a000", 4);
     }
     if (!running && view.markers && markers) {
-      const draw = (mark: number, label: string) => {
+      const draw = (mark: number, label: string, color: string) => {
         const x = xOf(mark, t0, t1, node.width);
         context.beginPath();
-        context.strokeStyle = "#333";
+        context.strokeStyle = color;
         context.moveTo(x, 0);
         context.lineTo(x, node.height);
         context.stroke();
-        context.fillStyle = "#333";
+        context.fillStyle = color;
         context.font = "11px sans-serif";
         context.fillText(label, Math.min(node.width - 72, x + 4), 12);
       };
-      draw(markers.x0, `x0 ${markers.x0.toFixed(5)}`);
+      draw(markers.x0, `x0 ${markers.x0.toFixed(5)}`, "#e23b3b");
       const dx = markers.x1 - markers.x0;
-      draw(markers.x1, `x1 ${markers.x1.toFixed(5)}`);
+      draw(markers.x1, `x1 ${markers.x1.toFixed(5)}`, "#00a3ad");
+      context.fillStyle = "#00a3ad";
       context.fillText(`x1-x0 ${(dx * 1000).toFixed(5)} ms`, Math.min(node.width - 120, xOf(markers.x1, t0, t1, node.width) + 4), 26);
       context.fillText(`1/dt ${dx === 0 ? "—" : (1 / dx).toFixed(1)} Hz`, Math.min(node.width - 90, xOf(markers.x1, t0, t1, node.width) + 4), 40);
+      const held = heldSample(visible, markers.x0);
+      if (held?.value != null) {
+        context.beginPath();
+        context.fillStyle = "#fff";
+        context.strokeStyle = "#1d4f91";
+        context.arc(xOf(markers.x0, t0, t1, node.width), yOf(Number(held.value)), 3.5, 0, Math.PI * 2);
+        context.fill();
+        context.stroke();
+      }
     }
   }, [times, points, view, running, viewport, markers, range, trigger, errorTimes, delayedTimes]);
   function timeAt(clientX: number) {
@@ -152,15 +189,35 @@ function TracePlot({times, points, view, running, viewport, markers, range, trig
   function nearer(time: number, edges: {x0: number; x1: number}) {
     return Math.abs(time - edges.x0) <= Math.abs(time - edges.x1) ? "x0" : "x1";
   }
-  return <figure className="trace-plot">
+  function levelAt(clientY: number) {
+    const node = canvas.current;
+    if (!node) return spanRef.current.low;
+    const box = node.getBoundingClientRect();
+    const scale = node.height / Math.max(1, box.height);
+    const y = (clientY - box.top) * scale;
+    const ratio = Math.max(0, Math.min(1, (node.height - 8 - y) / Math.max(1, node.height - 16)));
+    return spanRef.current.low + ratio * (spanRef.current.high - spanRef.current.low);
+  }
+  return <figure className="trace-plot" onPointerDown={() => onSelect?.()}>
     <figcaption>{view.alias}</figcaption>
     <canvas ref={canvas} width={900} height={140} aria-label={view.alias + " waveform"}
       onPointerDown={event => {
-        if (running) return;
+        onSelect?.();
         const time = timeAt(event.clientX);
-        const markerGap = view.markers && markers ? Math.min(Math.abs(time - markers.x0), Math.abs(time - markers.x1)) : Infinity;
-        const rangeGap = range ? Math.min(Math.abs(time - range.x0), Math.abs(time - range.x1)) : Infinity;
-        if (markerGap === Infinity && rangeGap === Infinity) return;
+        const markerGap = !running && view.markers && markers ? Math.min(Math.abs(time - markers.x0), Math.abs(time - markers.x1)) : Infinity;
+        const rangeGap = !running && range ? Math.min(Math.abs(time - range.x0), Math.abs(time - range.x1)) : Infinity;
+        const node = canvas.current;
+        const triggerY = trigger == null || !node ? Infinity : Math.abs(
+          ((event.clientY - node.getBoundingClientRect().top) * (node.height / Math.max(1, node.getBoundingClientRect().height)))
+          - (node.height - 8 - ((trigger - spanRef.current.low) / Math.max(1e-9, spanRef.current.high - spanRef.current.low)) * (node.height - 16)),
+        );
+        if (trigger != null && triggerY <= 8) {
+          dragRef.current = {kind: "trigger", which: "x0"};
+          event.currentTarget.setPointerCapture(event.pointerId);
+          onTrigger?.(levelAt(event.clientY));
+          return;
+        }
+        if (running || (markerGap === Infinity && rangeGap === Infinity)) return;
         dragRef.current = markerGap <= rangeGap && markers
           ? {kind: "marker", which: nearer(time, markers)}
           : range ? {kind: "range", which: nearer(time, range)} : null;
@@ -171,6 +228,10 @@ function TracePlot({times, points, view, running, viewport, markers, range, trig
       }}
       onPointerMove={event => {
         if (!dragRef.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+        if (dragRef.current.kind === "trigger") {
+          onTrigger?.(levelAt(event.clientY));
+          return;
+        }
         const time = timeAt(event.clientX);
         if (dragRef.current.kind === "marker") onMarker?.(dragRef.current.which, time);
         else onRange?.(dragRef.current.which, time);
@@ -179,35 +240,49 @@ function TracePlot({times, points, view, running, viewport, markers, range, trig
   </figure>;
 }
 
+function channelName(index: number) {
+  return index < 0 ? "OFF" : TRACE_CHANNELS[index] ?? "OFF";
+}
+
 export function TraceViewer() {
-  const viewer = useViewerKeys();
   const [session, setSession] = useState(restoreDraft);
+  const [epoch, setEpoch] = useState(0);
+  return <TraceWorkspace key={epoch} initial={session.project} warning={session.warning} replace={project => {
+    setSession({project, warning: ""});
+    setEpoch(value => value + 1);
+  }} />;
+}
+
+function TraceWorkspace({initial, warning, replace}: {initial: Project; warning: string; replace: (project: Project) => void}) {
+  const viewer = useViewerKeys();
+  const saved = initial.trace ?? defaultTrace();
+  const [project, setProject] = useState(initial);
   const [selected, setSelected] = useState(TRACE_CHANNELS[0]);
-  const [probe, setProbe] = useState<"STLINK" | "JLINK">("STLINK");
-  const [serial, setSerial] = useState("");
+  const [probe, setProbe] = useState<"STLINK" | "JLINK">(saved.probe);
+  const [serial, setSerial] = useState(saved.probeSerial);
   const [devices, setDevices] = useState<string[]>([]);
-  const [speed, setSpeed] = useState(10000);
-  const [target, setTarget] = useState("");
+  const [speed, setSpeed] = useState(saved.swdKHz);
+  const [target, setTarget] = useState(saved.targetName);
   const [targetChoices, setTargetChoices] = useState<string[]>([]);
   const [targetQuery, setTargetQuery] = useState("");
-  const [core, setCore] = useState(160000);
-  const [prescaler, setPrescaler] = useState(10);
-  const [trigger, setTrigger] = useState("OFF");
-  const [level, setLevel] = useState(0.9);
-  const [reset, setReset] = useState(false);
-  const [maxPoints, setMaxPoints] = useState(10000);
-  const [viewport, setViewport] = useState(10);
-  const [timeout, setTimeoutSeconds] = useState(2);
-  const [logToFile, setLogToFile] = useState(false);
-  const [logDirectory, setLogDirectory] = useState("logs");
-  const [views, setViews] = useState<ChannelView[]>(TRACE_CHANNELS.map(name => ({
-    alias: name, domain: "digital", type: "uint32_t", visible: false, markers: false,
+  const [core, setCore] = useState(saved.coreKHz);
+  const [prescaler, setPrescaler] = useState(saved.prescaler);
+  const [trigger, setTrigger] = useState(channelName(saved.triggerChannel));
+  const [level, setLevel] = useState(saved.triggerLevel);
+  const [reset, setReset] = useState(saved.shouldReset);
+  const [maxPoints, setMaxPoints] = useState(saved.maxPoints);
+  const [viewport, setViewport] = useState(saved.viewportPercent);
+  const [timeout, setTimeoutSeconds] = useState(saved.timeout);
+  const [logToFile, setLogToFile] = useState(saved.logToFile);
+  const [logDirectory, setLogDirectory] = useState(saved.logDirectory || "logs");
+  const [views, setViews] = useState<ChannelView[]>(saved.channels.map(channel => ({
+    alias: channel.alias, domain: channel.domain, type: channel.type, visible: channel.visible, markers: false,
   })));
   const [status, setStatus] = useState<TraceStatus | null>(null);
   const [note, setNote] = useState("");
   const [statOn, setStatOn] = useState(false);
   const [selectRange, setSelectRange] = useState(false);
-  const [markerTimes, setMarkerTimes] = useState<{x0: number; x1: number} | null>(null);
+  const [markerTimes, setMarkerTimes] = useState<Record<number, {x0: number; x1: number}>>({});
   const [statRange, setStatRange] = useState<{x0: number; x1: number} | null>(null);
   const running = status?.state === "running";
   const locked = running;
@@ -226,6 +301,15 @@ export function TraceViewer() {
     : null;
   useEffect(() => { if (running) { setStatOn(false); setSelectRange(false); setStatRange(null); } }, [running]);
   useEffect(() => { setStatOn(false); setSelectRange(false); setStatRange(null); }, [selected]);
+  useEffect(() => {
+    const trace: TraceSettings = clampTrace({
+      coreKHz: core, prescaler, triggerChannel: trigger === "OFF" ? -1 : TRACE_CHANNELS.indexOf(trigger),
+      triggerLevel: level, shouldReset: reset, maxPoints, viewportPercent: viewport, timeout,
+      probe, probeSerial: serial, swdKHz: speed, targetName: target, logToFile, logDirectory,
+      channels: views.map(item => ({alias: item.alias, domain: item.domain, type: item.type, visible: item.visible})),
+    });
+    setProject(current => JSON.stringify(current.trace) === JSON.stringify(trace) ? current : {...current, trace});
+  }, [core, prescaler, trigger, level, reset, maxPoints, viewport, timeout, probe, serial, speed, target, logToFile, logDirectory, views]);
   function markerSpan() {
     const times = status?.times ?? [];
     if (times.length < 2) return {x0: 0, x1: 0};
@@ -395,11 +479,11 @@ export function TraceViewer() {
   const plots = views.map((item, index) => ({item, index})).filter(entry => entry.item.visible);
 
   return (
-    <section ref={viewer} className="mcu-page" aria-label="Trace Viewer">
+    <section ref={viewer} className="mcu-page" aria-label="Trace Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
       <ViewerMenu sampling="— Hz" acquisition={acquisition} locked={locked}
-        files={<ProjectFiles project={session.project} warning={session.warning}
-          rename={name => setSession(current => ({...current, project: {...current.project, name}}))}
-          replace={project => setSession({project, warning: ""})} />} />
+        files={<ProjectFiles project={project} warning={warning}
+          rename={name => setProject(current => ({...current, name}))}
+          replace={replace} />} />
       <div className="mcu-body">
         <aside className="mcu-side">
           <button type="button" className={`mcu-run ${running ? "is-running" : status?.error ? "is-error" : "is-stopped"}`}
@@ -485,7 +569,9 @@ export function TraceViewer() {
                 <input type="checkbox" aria-label="trace markers" disabled={locked} checked={view.markers}
                   onChange={event => {
                     patch(selectedIndex, {markers: event.target.checked});
-                    if (event.target.checked && !markerTimes) setMarkerTimes(markerSpan());
+                    if (event.target.checked && !markerTimes[selectedIndex]) {
+                      setMarkerTimes(current => ({...current, [selectedIndex]: markerSpan()}));
+                    }
                   }} />
               </label>
               <label className="trace-field">
@@ -537,11 +623,15 @@ export function TraceViewer() {
           {plots.map(({item, index}) => (
             <TracePlot key={TRACE_CHANNELS[index]} times={status?.times ?? []}
               points={status?.channels[index]?.points ?? []} view={item} running={running} viewport={viewport}
-              markers={index === selectedIndex ? markerTimes ?? undefined : undefined}
+              markers={item.markers ? markerTimes[index] : undefined}
               range={index === selectedIndex && selectRange ? statRange ?? undefined : undefined}
               trigger={trigger === TRACE_CHANNELS[index] ? level : undefined}
               errorTimes={status?.error_times} delayedTimes={status?.delayed3_times}
-              onMarker={index === selectedIndex ? (which, time) => setMarkerTimes(current => ({...(current ?? markerSpan()), [which]: time})) : undefined}
+              onSelect={() => setSelected(TRACE_CHANNELS[index])}
+              onTrigger={trigger === TRACE_CHANNELS[index] ? next => setLevel(next) : undefined}
+              onMarker={item.markers ? (which, time) => setMarkerTimes(current => ({
+                ...current, [index]: {...(current[index] ?? markerSpan()), [which]: time},
+              })) : undefined}
               onRange={index === selectedIndex ? (which, time) => setStatRange(current => ({...(current ?? rangeSpan()), [which]: time})) : undefined} />
           ))}
           {!plots.length && <p className="mcu-empty">没有启用的通道时不画曲线。</p>}

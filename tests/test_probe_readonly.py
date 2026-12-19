@@ -37,6 +37,7 @@ class ProbeValueTests(unittest.TestCase):
         self.assertAlmostEqual(decode_sample(bytes.fromhex("00002040"), "float"), 2.5)
         shifted = transform_sample(0x1234, {"type": "uint16_t", "config": {"shift": 4, "mask": "0x000F"}})
         self.assertEqual(shifted, 3)
+        self.assertEqual(transform_sample(0x80, {"type": "uint8_t", "config": {"shift": 7, "mask": "0xFF"}}), 1)
         logged = transform_log(
             [{"name": "motor.flags", "type": "uint16_t", "config": {"shift": 0, "mask": "0x000F"}}],
             [0x15],

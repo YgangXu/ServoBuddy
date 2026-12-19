@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {VariableConfig} from "./project";
 import type {SourceRow,VariableRow} from "./variableModel";
+import {clampBits} from "./postprocess";
 import {AxisVariablePicker} from "./AxisVariablePicker";
 import {HelpMark} from "./HelpMark";
 
@@ -77,7 +78,7 @@ export function VariableEditor({request,rows,sources,save,close}:Props) {
     </select></label>
     <h3>Postprocessing <HelpMark text="Applies transformation [(value >> shift) & mask] after sampling and before interpretation."/></h3>
     <label>shift right:<input aria-label="shift right" inputMode="numeric" value={config.shift ?? 0}
-      onChange={e=>setConfig({...config, shift: Math.max(0, Number(e.target.value) || 0)})}/></label>
+      onChange={e=>setConfig({...config, shift: clampBits(Number(e.target.value) || 0, config.baseType || row.type)})}/></label>
     <label>mask:<input aria-label="mask" value={config.mask ?? "0xFFFFFFFF"}
       onChange={e=>setConfig({...config, mask: e.target.value})}/></label>
     <h3>Interpretation <HelpMark text="Interpret integer numbers as fixed point variables."/></h3>
@@ -87,7 +88,7 @@ export function VariableEditor({request,rows,sources,save,close}:Props) {
     </select></label>
     {(config.highLevel === "signed fixed point" || config.highLevel === "unsigned fixed point") && <>
       <label>fractional bits:<input aria-label="fractional bits" value={config.fractionalBits ?? 15}
-        onChange={e=>setConfig({...config, fractionalBits: Math.max(0, Number(e.target.value) || 0)})}/></label>
+        onChange={e=>setConfig({...config, fractionalBits: clampBits(Number(e.target.value) || 0, config.baseType || row.type)})}/></label>
       <label>base:<span className="acq-elf">
         <input aria-label="base" value={config.base ?? "1"}
           onChange={e=>setConfig({...config, base: e.target.value})}/>
