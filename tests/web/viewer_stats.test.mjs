@@ -198,6 +198,14 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     const tiles = page.locator(".mcu-plot-stack > .plot-canvas");
     const captions = tiles.locator(".plot-caption span");
     const namesBefore = await captions.allTextContents();
+    const dragTrace = [];
+    page.on("pageerror",error=>dragTrace.push(error.message));
+    page.on("console",msg=>{if(msg.text().startsWith("plot drag:")) dragTrace.push(msg.text());});
+    await page.evaluate(()=>{
+      for(const kind of ["mousedown","dragstart","dragover","dragend","drop","mouseup"]) {
+        document.addEventListener(kind,event=>console.debug("plot drag:",kind,event.target.tagName,event.target.className,event.clientX,event.clientY,event.dataTransfer?.types.join(",")),true);
+      }
+    });
     const dragFirstToLast = async () => {
       // Cross the drag threshold and enter the destination before releasing over it.
       await captions.first().hover();
@@ -209,6 +217,9 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
         await page.mouse.move(x, y, {steps:12});
         await page.mouse.move(x + 1, y);
         await page.locator('.plot-canvas[data-reorder="true"]').last().waitFor({timeout:3000});
+      } catch(error) {
+        console.error(dragTrace.slice(-25));
+        throw error;
       } finally {
         await page.mouse.up();
       }

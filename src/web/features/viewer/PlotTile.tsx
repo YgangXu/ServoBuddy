@@ -37,7 +37,12 @@ export function PlotTile({plot,index,children,free,selected,maximized,select,edi
     style={{backgroundColor:plot.options?.background||"#ffffff",...(free?{
       position:"absolute",left:box.x,top:box.y,width:box.w,height:box.h,zIndex:selected?2:1
     }:{})}}
-    onPointerDownCapture={e=>{if(!selected) select();if(menu && !(e.target as HTMLElement).closest(".tile-menu"))setMenu(false);}}
+    onPointerDownCapture={e=>{
+      const target = e.target as HTMLElement;
+      // Selecting a different plot may move its caption before native drag starts.
+      if (!selected && (!target.closest(".plot-caption") || target.closest("button") || free)) select();
+      if (menu && !target.closest(".tile-menu")) setMenu(false);
+    }}
     onContextMenu={e=>{e.preventDefault();select();setMenu(true);}}
     onDragOver={e=>{
       e.preventDefault();
@@ -57,6 +62,7 @@ export function PlotTile({plot,index,children,free,selected,maximized,select,edi
         dragging(plot.name);
       }}
       onDragEnd={()=>dragging(null)}
+      onClick={e=>{if (!selected && !(e.target as HTMLElement).closest("button")) select();}}
       onPointerDown={e=>begin(e,false)} onDoubleClick={edit}>
       <span>{plot.name} · {plot.options?.mode??"Curve"}</span>
       {error}
