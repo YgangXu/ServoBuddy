@@ -31,7 +31,17 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
   const menu = useRef<HTMLDetailsElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const saved = useRef(false);
+  const saveRef = useRef<(as:boolean)=>boolean>(() => false);
   const [status,setStatus] = useState(warning);
+  useEffect(() => {
+    const onAction = (event: Event) => {
+      const action = (event as CustomEvent).detail;
+      if (action === "open") file.current?.click();
+      if (action === "save") saveRef.current(false);
+    };
+    window.addEventListener("servobuddy-viewer-action", onAction);
+    return () => window.removeEventListener("servobuddy-viewer-action", onAction);
+  }, []);
   useEffect(() => {
     try { localStorage.setItem(draft, JSON.stringify(project)); }
     catch { setStatus("无法自动保存，请下载工程文件"); }
@@ -84,6 +94,7 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
       return true;
     } catch (error) { setStatus(String(error)); return false; }
   }
+  saveRef.current = save;
   function askSave() {
     if (!dirty()) return "skip";
     if (window.confirm("Do you want to save the current config?")) return save(false) ? "saved" : "cancel";

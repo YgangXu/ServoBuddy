@@ -18,6 +18,8 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
 }) {
   const [devices, setDevices] = useState<string[]>([]);
   const [targetNote, setTargetNote] = useState("");
+  const [targetChoices, setTargetChoices] = useState<string[]>([]);
+  const [targetQuery, setTargetQuery] = useState("");
   const [draft, setDraft] = useState(acquisition);
   useEffect(() => { setDraft(acquisition); }, [acquisition]);
   function commit(next: Acquisition) {
@@ -115,7 +117,14 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
               }
               void fetchTargetName(draft.probeSerial).then(result => {
                 setTargetNote("");
-                commit({...draft, targetName: result.target});
+                const devices = result.devices?.length ? result.devices : (result.target ? [result.target] : []);
+                if (devices.length === 1) {
+                  setTargetChoices([]);
+                  commit({...draft, targetName: devices[0]});
+                  return;
+                }
+                setTargetQuery("");
+                setTargetChoices(devices);
               }).catch(error => setTargetNote(error instanceof Error ? error.message : "Could not read target name"));
             }}>...</button>
         </span>
@@ -148,6 +157,23 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
     <h3>Advanced</h3>
     {field("GDB command:", draft.gdbCommand, "gdbCommand")}
     {targetNote && <p role="status">{targetNote}</p>}
+    {targetChoices.length > 0 && <dialog className="mcu-dialog" open aria-label="Select target">
+      <form method="dialog" onSubmit={event => { event.preventDefault(); setTargetChoices([]); }}>
+        <h2>Select target</h2>
+        <input aria-label="target search" value={targetQuery} onChange={event => setTargetQuery(event.target.value)} />
+        <ul className="mcu-groups">
+          {targetChoices.filter(name => name.toLowerCase().includes(targetQuery.trim().toLowerCase())).slice(0, 200).map(name => (
+            <li key={name}>
+              <button type="button" onClick={() => {
+                commit({...draft, targetName: name});
+                setTargetChoices([]);
+              }}>{name}</button>
+            </li>
+          ))}
+        </ul>
+        <button type="submit">Done</button>
+      </form>
+    </dialog>}
     <p className="acq-note">未选探针时 STOPPED 仍启动仿真采集。选定序列号后，START 只读采样已有地址的变量。读取失败会停止，按钮显示错误。不写目标内存。日志写到工作区内的 CSV。</p>
   </div>;
 }

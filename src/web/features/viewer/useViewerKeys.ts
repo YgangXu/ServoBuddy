@@ -23,7 +23,12 @@ export function useViewerKeys() {
       const button = root.querySelector<HTMLButtonElement>('[data-viewer-action="' + action + '"]');
       if (!button) return;
       event.preventDefault();
-      if (!event.repeat && !button.disabled) button.click();
+      if (event.repeat || button.disabled) return;
+      if (action === "open" || action === "save") {
+        window.dispatchEvent(new CustomEvent("servobuddy-viewer-action", {detail: action}));
+        return;
+      }
+      button.click();
     }
     document.addEventListener("keydown", handle);
     return () => document.removeEventListener("keydown", handle);

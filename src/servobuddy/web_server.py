@@ -21,6 +21,7 @@ from .probes import list_probes, read_target_name
 from .errors import AppError
 from .dataset import default_workspace_path
 from .monitor_application import MonitorApplication
+from .trace_application import TraceApplication
 from .preview_access import (
     access_password,
     banner_markup,
@@ -90,6 +91,7 @@ class Server(ThreadingHTTPServer):
                 "On Windows this is often an excluded/reserved port; try --port 18080."
             ) from exc
         self.app = MonitorApplication(workspace)
+        self.trace = TraceApplication(workspace)
         self.host_header = f"127.0.0.1:{self.server_port}"
         self.origin = f"http://{self.host_header}"
         self.tokens_lock = threading.Lock()
@@ -175,6 +177,8 @@ class Server(ThreadingHTTPServer):
         super().server_close()
         if self.app is not None:
             self.app.close()
+        if getattr(self, "trace", None) is not None:
+            self.trace.stop()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -292,6 +296,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/v1/probes/target":
                 query = parse_qs(route.query)
                 result = read_target_name(query.get("kind", ["JLINK"])[0], query.get("serial", [""])[0])
+            elif path == "/api/v1/trace/status":
+                self.respond(200, server.trace.status(), limit=8 * 1024 * 1024)
+                return
             elif app.stream and path == f"/api/v1/streams/{app.stream.id}":
                 result = app.status()
             elif path == "/api/v1/monitor/frame":
@@ -472,6 +479,12 @@ class Handler(BaseHTTPRequestHandler):
                 app.connect()
             elif path == f"{source}/disconnect":
                 app.disconnect()
+            elif path == "/api/v1/trace/start":
+                self.respond(200, server.trace.start(body), limit=8 * 1024 * 1024)
+                return
+            elif path == "/api/v1/trace/stop":
+                self.respond(200, server.trace.stop(), limit=8 * 1024 * 1024)
+                return
             elif path == f"{source}/streams":
                 app.start_stream(body)
             elif match := re.fullmatch(rf"/api/v1/streams/({DATASET_ID})/stop", path):

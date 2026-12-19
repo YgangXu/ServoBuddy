@@ -27,6 +27,15 @@ def _serials_from_stlink():
 
 
 def _serials_from_jlink():
+    from .jlink_dll import list_serials, load_library
+    library = load_library()
+    if library is not None:
+        try:
+            found = list_serials(library)
+        except OSError:
+            found = []
+        if found:
+            return found
     binary = shutil.which("JLinkExe") or shutil.which("JLinkExe.exe")
     if not binary:
         return []
@@ -56,10 +65,18 @@ def read_target_name(kind, serial):
         target = fake.get("target") or ""
         if not target:
             raise ValueError("Could not read target name")
-        return {"kind": kind, "serial": serial, "target": str(target)}
-    raise ValueError("J-Link library not installed" if not (
-        shutil.which("JLinkExe") or shutil.which("JLinkExe.exe") or shutil.which("JLink")
-    ) else "Could not read target name")
+        return {"kind": kind, "serial": serial, "target": str(target), "devices": [str(target)]}
+    from .jlink_dll import list_device_names, load_library
+    library = load_library()
+    if library is None:
+        raise ValueError("J-Link library not installed")
+    try:
+        devices = list_device_names(library)
+    except OSError as exc:
+        raise ValueError("Could not read target name") from exc
+    if not devices:
+        raise ValueError("Could not read target name")
+    return {"kind": kind, "serial": serial, "target": "", "devices": devices}
 
 
 def list_probes(kind):

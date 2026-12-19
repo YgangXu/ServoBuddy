@@ -11,7 +11,7 @@ function readScale() {
 }
 
 export function ViewerMenu({sampling, files, acquisition, tools, windowTools, locked}: {sampling: string; files?: ReactNode; acquisition?: ReactNode; tools?: ReactNode; windowTools?: ReactNode; locked?: boolean}) {
-  const bar = useMenuBar(!!files);
+  const bar = useMenuBar(true);
   const [fontScale, setFontScale] = useState(files ? readScale : () => 1);
   const [scaleWarning,setScaleWarning] = useState(false);
   useEffect(()=>{

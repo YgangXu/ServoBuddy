@@ -64,6 +64,6 @@ export function fetchProbes(kind: "STLINK" | "JLINK"): Promise<{kind: string; de
   return apiRequest("/api/v1/probes?kind=" + kind);
 }
 
-export function fetchTargetName(serial: string): Promise<{kind: string; serial: string; target: string}> {
+export function fetchTargetName(serial: string): Promise<{kind: string; serial: string; target: string; devices?: string[]}> {
   return apiRequest("/api/v1/probes/target?kind=JLINK&serial=" + encodeURIComponent(serial));
 }
