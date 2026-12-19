@@ -91,7 +91,12 @@ export const WaveformHost = forwardRef<WaveformHostHandle, Props>(function Wavef
 
   useEffect(() => {
     const chart = chartRef.current;
-    if (!chart || !frame) return;
+    if (!chart) return;
+    if (!frame) {
+      chart.setView("follow");
+      chart.update(null, []);
+      return;
+    }
     chart.highlight = highlight;
     chart.markerControls = markers;
     chart.playhead = playhead;

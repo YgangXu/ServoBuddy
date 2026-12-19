@@ -3,6 +3,11 @@
  * RUNNING clears it back to OFF. The numbers use the analog interval already
  * shared with the analysis page.
  */
+import {digital} from "../../src/web/features/analysis/digitalInterval.ts";
+import {decodeColumns} from "../../src/web/features/monitor/decodeColumns.ts";
+import {pairs} from "../../src/web/features/viewer/plotData.ts";
+import {newProject,readProject} from "../../src/web/features/viewer/project.ts";
+import {readObjects} from "../../src/web/features/firmware/elf.ts";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {mkdtemp, rm} from "node:fs/promises";
@@ -15,7 +20,7 @@ import {chromium} from "playwright";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
-test("stopped Var Viewer shows analog statistics and clears them while running", {timeout: 60000}, async () => {
+test("Var Viewer measures stopped samples, switches four modes and lays out multiple plots", {timeout: 60000}, async () => {
   const workspace = await mkdtemp(resolve(tmpdir(), "servobuddy-stats-"));
   const server = spawn(process.env.SERVOBUDDY_TEST_PYTHON || "python",
     ["-m", "servobuddy.web_server", "--port", "0", "--workspace", workspace], {
@@ -48,8 +53,20 @@ test("stopped Var Viewer shows analog statistics and clears them while running",
     await page.getByRole("button", {name: "RUNNING"}).waitFor();
     assert.equal(await statistics.isDisabled(), true);
     await page.getByLabel("plot series").getByText("current").waitFor();
+    await page.locator(".mcu-plot-stack[data-last-sample]").waitFor();
+    await page.getByRole("button", {name:"冻结窗口"}).click();
+    await page.getByText("已冻结", {exact:true}).waitFor();
+    assert.equal(await statistics.isEnabled(), true);
+    await page.getByRole("button", {name:"恢复实时"}).click();
     await page.getByRole("button", {name: "RUNNING"}).click();
     await page.getByRole("button", {name: "STOPPED"}).waitFor();
+    const filter = page.locator(".mcu-side input[type='search']");
+    const speed = page.locator(".mcu-table tr").filter({hasText:"speed"});
+    const color = () => speed.locator("[style]").first().evaluate(el => el.style.background);
+    const before = await color();
+    await filter.fill("speed");
+    assert.equal(await color(), before);
+    await filter.fill("");
     await statistics.selectOption({label: "current"});
     const panel = page.getByLabel("Statistics");
     await panel.getByText("min:", {exact: false}).waitFor();
@@ -57,9 +74,99 @@ test("stopped Var Viewer shows analog statistics and clears them while running",
     await panel.getByText("t1-t0:", {exact: false}).waitFor();
     await panel.getByLabel("select range").check();
     assert.equal(await panel.getByLabel("select range").isChecked(), true);
+    const canvas = page.locator(".curve-body canvas");
+    await page.waitForFunction(() => document.querySelector(".curve-body canvas")?.dataset.statsX0);
+    await panel.getByLabel("信号类型").selectOption("D");
+    await panel.getByText(/上升沿/).waitFor();
+    await panel.getByLabel("select range").uncheck();
+    await page.getByLabel("x0 marker").check();
+    await page.getByLabel("x1 marker").check();
+    await page.locator(".plot-tools output").waitFor();
+    await page.getByLabel("游标测量").getByText(/current.*Δ -?[0-9]/).waitFor();
+    await canvas.hover();
+    await page.mouse.wheel(0, -120);
+    await page.waitForFunction(() => Number(document.querySelector(".curve-body canvas")?.dataset.zoom) > 1);
+    await page.getByRole("button", {name:"适应窗口"}).click();
+    assert.equal(await canvas.getAttribute("data-zoom"), "1");
+    for (const mode of ["Bar", "Table", "XY", "Curve"]) {
+      await page.getByRole("button", {name:"图形属性"}).click();
+      const dialog = page.getByRole("dialog", {name:"Plot Edit"});
+      await dialog.getByLabel("图形类型").selectOption(mode);
+      if (mode === "XY") await dialog.getByLabel("X 轴").selectOption({label:"current"});
+      await dialog.getByRole("button", {name:"Done"}).click();
+      await dialog.waitFor({state:"hidden"});
+      if (mode === "Bar") await page.locator(".value-bar b").first().filter({hasText:/[0-9]/}).waitFor();
+      if (mode === "Table") await page.locator(".value-scroll tbody td").nth(1).filter({hasText:/[0-9]/}).waitFor();
+      if (mode === "XY") await page.locator(".value-xy [data-pairs]").first().waitFor({state:"attached"});
+      if (mode === "Curve") await canvas.waitFor();
+    }
+    await page.getByRole("button", {name:"Add plot"}).click();
+    await page.getByLabel("多图布局").selectOption("grid");
+    const boxes = await page.locator(".mcu-plot-stack > .plot-canvas").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().x));
+    assert.ok(boxes[1] > boxes[0]);
+    await page.getByRole("button",{name:"speed",exact:true}).first().click();
+    await page.getByLabel("别名").fill("Rotor");
+    await page.getByLabel("多图布局").selectOption("free");
+    await page.getByLabel("时间轴与游标联动").check();
+    await page.getByLabel("触发阈值").fill("2.5");
+    await page.getByRole("button",{name:"图形菜单"}).last().click();
+    const [image]=await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"导出 PNG"}).click()]);
+    assert.match(image.suggestedFilename(),/\.png$/);
+    await page.getByText("File",{exact:true}).first().click();
+    const [saved] = await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"Save",exact:true}).click()]);
+    assert.match(saved.suggestedFilename(),/servo\.json$/);
+    await page.getByLabel("多图布局").selectOption("row");
+    await page.getByLabel("打开工程文件").setInputFiles(await saved.path());
+    await page.waitForFunction(()=>document.querySelector(".mcu-plot-stack")?.dataset.layout==="free");
+    assert.equal(await page.getByLabel("触发阈值").inputValue(),"2.5");
+    assert.equal(await page.getByLabel("时间轴与游标联动").isChecked(),true);
+    await page.locator(".mcu-table").getByText("Rotor",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"图形菜单"}).last().click();
+    await page.getByRole("button",{name:"复制图形"}).click();
+    assert.equal(await page.locator(".mcu-plot-stack > .plot-canvas").count(),3);
   } finally {
     await browser?.close();
     await stopServer(server);
     await rm(workspace, {recursive: true, force: true});
   }
+});
+
+test("digital pulse limits exclude partial pulses and do not cross quality gaps", () => {
+  const samples = [0,1,1,0,0,0,1,1,0].map((value,time) => ({value,time}));
+  const result = digital(samples, 1, 0.5);
+  assert.deepEqual(result, {high:[2,2], low:[3,3], hz:[0.2,0.2], rising:2, falling:2});
+  assert.deepEqual(digital(samples.filter(s => s.time !== 4),1,0.5).hz, []);
+  assert.deepEqual(digital(samples,1,0.5,[8,3]).high,[2,2]);
+  assert.deepEqual(digital(samples,1,1).high,[]);
+});
+
+test("XY retains row alignment when one channel has bad quality", () => {
+  const bytes = new ArrayBuffer(30);
+  const view = new DataView(bytes);
+  [1,10,2,20,3,30].forEach((v,i) => view.setFloat32(i*5,v,true));
+  view.setUint8(14,1);
+  const columns = decodeColumns(bytes,["a","b"],3);
+  assert.deepEqual(pairs(columns.get("a"),columns.get("b")),[[1,10],[3,30]]);
+  assert.throws(() => decodeColumns(bytes,["a"],3));
+});
+
+test("project version and bad axes fail closed without replacing defaults",()=>{
+  const p=newProject();
+  assert.deepEqual(readProject(JSON.stringify(p)),p);
+  assert.throws(()=>readProject(JSON.stringify({...p,version:99})));
+  p.tree.groups[0].plots[0].options={mode:"Curve",grid:true,xId:"",yRange:[2,1]};
+  assert.throws(()=>readProject(JSON.stringify(p)));
+});
+
+test("ELF32 object reader ignores undefined symbols and rejects truncated tables",()=>{
+  const bytes=new Uint8Array(240), d=new DataView(bytes.buffer);
+  bytes.set([127,69,76,70,1,1,1]);
+  const word=(at,value)=>d.setUint32(at,value,true);
+  word(32,52);d.setUint16(46,40,true);d.setUint16(48,3,true);
+  word(96,2);word(108,172);word(112,32);word(116,2);word(128,16);
+  word(136,3);word(148,204);word(152,8);
+  word(188,1);word(192,4096);word(196,4);bytes[200]=17;bytes[202]=1;
+  bytes.set(new TextEncoder().encode("speed"),205);
+  assert.deepEqual(readObjects(bytes.buffer),[{name:"speed",address:"0x1000",size:4}]);
+  assert.throws(()=>readObjects(bytes.buffer.slice(0,193)));
 });

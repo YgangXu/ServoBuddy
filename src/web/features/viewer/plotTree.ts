@@ -1,6 +1,10 @@
 /** MCUViewer 1.1.0 plot groups. Names are unique and listed in std::map order. */
 
+import type {Options} from "./plotData";
+
 export interface ViewerPlot {
+  options?: Options;
+  box?: {x:number; y:number; w:number; h:number};
   name: string;
   visible: boolean;
   /** Null follows the live visible channels. A list is this plot's own series. */
@@ -109,6 +113,81 @@ export function deletePlot(tree: PlotTree, name: string): PlotTree {
   return {...tree, groups, selectedPlot};
 }
 
+export function renamePlot(tree: PlotTree, oldName: string, newName: string): {tree: PlotTree; error: string | null} {
+  if (!tree.groups.some(group => group.plots.some(plot => plot.name === oldName))) {
+    return {tree, error: null};
+  }
+  if (!newName || newName === oldName) return {tree, error: null};
+  if (plotNames(tree).has(newName)) return {tree, error: "Plot already exists!"};
+  return {
+    error: null,
+    tree: {
+      ...tree,
+      selectedPlot: tree.selectedPlot === oldName ? newName : tree.selectedPlot,
+      groups: tree.groups.map(group => ({
+        ...group,
+        plots: group.plots.map(plot => (plot.name === oldName ? {...plot, name: newName} : plot)),
+      })),
+    },
+  };
+}
+
+export function renameGroup(tree: PlotTree, oldName: string, newName: string): {tree: PlotTree; error: string | null} {
+  if (!tree.groups.some(group => group.name === oldName)) return {tree, error: null};
+  if (!newName || newName === oldName) return {tree, error: null};
+  if (tree.groups.some(group => group.name === newName)) {
+    return {tree, error: "Group already exists!"};
+  }
+  return {
+    error: null,
+    tree: {
+      ...tree,
+      activeGroup: tree.activeGroup === oldName ? newName : tree.activeGroup,
+      groups: tree.groups.map(group => (group.name === oldName ? {...group, name: newName} : group)),
+    },
+  };
+}
+
+export function addSeries(
+  tree: PlotTree,
+  plotName: string,
+  channelId: string,
+  followIds: readonly string[] = [],
+): PlotTree {
+  if (!channelId) return tree;
+  return {
+    ...tree,
+    groups: tree.groups.map(group => ({
+      ...group,
+      plots: group.plots.map(plot => {
+        if (plot.name !== plotName) return plot;
+        const current = plot.seriesIds == null ? [...followIds] : [...plot.seriesIds];
+        if (current.includes(channelId)) return {...plot, seriesIds: current};
+        return {...plot, seriesIds: [...current, channelId]};
+      }),
+    })),
+  };
+}
+
+export function removeSeries(
+  tree: PlotTree,
+  plotName: string,
+  channelId: string,
+  followIds: readonly string[] = [],
+): PlotTree {
+  return {
+    ...tree,
+    groups: tree.groups.map(group => ({
+      ...group,
+      plots: group.plots.map(plot => {
+        if (plot.name !== plotName) return plot;
+        const current = plot.seriesIds == null ? [...followIds] : [...plot.seriesIds];
+        return {...plot, seriesIds: current.filter(id => id !== channelId)};
+      }),
+    })),
+  };
+}
+
 export function deleteGroup(tree: PlotTree, name: string): PlotTree {
   let groups = tree.groups.filter(group => group.name !== name);
   if (groups.length === 0) groups = [{name: "new group0", plots: []}];
@@ -116,4 +195,30 @@ export function deleteGroup(tree: PlotTree, name: string): PlotTree {
   const selectedStillThere = groups.some(group => group.plots.some(plot => plot.name === tree.selectedPlot));
   const selectedPlot = selectedStillThere ? tree.selectedPlot : firstPlot(groups, activeGroup);
   return {...tree, groups, activeGroup, selectedPlot};
+}
+
+// Filter the same display frame independently for each plot. An empty list
+// is an explicit selection, while null follows the variable checkboxes.
+export function seriesForPlot<T extends {channelId?: string}>(
+  plot: ViewerPlot,
+  series: readonly T[],
+  visibleIds: readonly string[],
+): T[] {
+  const ids = new Set(plot.seriesIds ?? visibleIds);
+  return series.filter(item => item.channelId != null && ids.has(item.channelId));
+}
+
+export function updatePlot(tree: PlotTree, name: string, change: Partial<Pick<ViewerPlot,"box"|"options">>): PlotTree {
+  return {...tree, groups:tree.groups.map(g => ({...g, plots:g.plots.map(p =>
+    p.name === name ? {...p,...change} : p)}))};
+}
+
+export function duplicatePlot(tree: PlotTree, name: string): PlotTree {
+  const source = tree.groups.flatMap(g => g.plots).find(p => p.name === name);
+  if (!source) return tree;
+  const target = addPlot(selectPlot(tree, name));
+  const box = source.box;
+  return {...target, groups:target.groups.map(g => ({...g, plots:g.plots.map(p =>
+    p.name !== target.selectedPlot ? p : {...source, name:p.name, visible:true,
+      box:box && {...box,x:box.x+24,y:box.y+24}})}))};
 }

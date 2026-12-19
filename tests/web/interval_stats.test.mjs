@@ -9,6 +9,7 @@ import {tmpdir} from "node:os";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import test from "node:test";
+import {stopServer} from "./stop_server.mjs";
 import {openAnalysisPage} from "./pages.mjs";
 import {chromium} from "playwright";
 import {analogInterval, indexFromTime, readSampleValues} from "../../src/web/features/analysis/intervalStats.ts";
@@ -163,7 +164,7 @@ test("replay chart reports raw interval statistics and a draggable range", {time
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
-    server.kill();
+    await stopServer(server);
     await rm(workspace, {recursive: true, force: true});
   }
 });

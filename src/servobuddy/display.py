@@ -1,8 +1,9 @@
 """Bounded DisplayFrame projection shared by live acquisition and replay."""
 
-from collections import deque
 from threading import Lock
 from uuid import uuid4
+
+from .sample_ring import SampleRing
 
 
 WINDOW = 2048
@@ -13,23 +14,22 @@ MAX_MESSAGE_BYTES = 96 * 1024
 class DisplayHistory:
     def __init__(self):
         self.lock = Lock()
-        self.samples = deque(maxlen=WINDOW)
+        self._ring = SampleRing(WINDOW)
         self.sequence = 0
         self.coalesced_samples = 0
 
     def append(self, samples):
         with self.lock:
-            self.coalesced_samples += max(0, len(self.samples) + len(samples) - WINDOW)
-            self.samples.extend(samples)
+            self.coalesced_samples += self._ring.extend(samples)
             self.sequence += 1
 
     def snapshot(self):
         with self.lock:
-            return self.sequence, tuple(self.samples)
+            return self.sequence, self._ring.snapshot()
 
     def exact(self, index):
         with self.lock:
-            return next((sample for sample in self.samples if sample[0] == index), None)
+            return self._ring.exact(index)
 
 
 def display_frame(stream_id, sequence, channel_ids, samples, values_ref, *, accepted=(0,)):

@@ -97,16 +97,21 @@ test("stopped Var Viewer exports the plot csv without writing a Dataset", {timeo
     await page.getByRole("button", {name: "RUNNING"}).waitFor();
     await page.getByLabel("plot series").getByText("speed").waitFor();
     assert.equal(await button.isEnabled(), false);
+    // The variable catalog can arrive before the first display frame.
+    await page.locator(".mcu-plot-stack[data-last-sample]").waitFor();
     await page.getByRole("button", {name: "RUNNING"}).click();
     await page.getByRole("button", {name: "STOPPED"}).waitFor();
     await page.waitForFunction(() => {
-      const item = document.querySelector("button");
       return [...document.querySelectorAll("button")].some(node => node.textContent === "Export plot to *.csv" && !node.disabled);
     });
-    const [download] = await Promise.all([
+    const last = Number(await page.locator(".mcu-plot-stack").getAttribute("data-last-sample"));
+    const [download, samples] = await Promise.all([
       page.waitForEvent("download"),
+      page.waitForRequest(request => request.url().includes("/monitor/samples?")),
       button.click(),
     ]);
+    const query = new URL(samples.url()).searchParams;
+    assert.equal(Number(query.get("from_sample_index")) + Number(query.get("sample_count")) - 1, last);
     assert.equal(download.suggestedFilename(), "new plot0.csv");
     const csv = await readFile(await download.path(), "utf8");
     assert.match(csv, /^time \[s\],current,speed,\n/);

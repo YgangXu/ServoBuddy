@@ -1,3 +1,5 @@
+import {projectFrame, drawTraces} from "./waveformProjection.js";
+
 export class Waveform {
   constructor(canvas, onCursor, axisLabel = null) {
     this.canvas = canvas;
@@ -17,17 +19,29 @@ export class Waveform {
     this.series = [];
     this.viewMode = "fit";
     this.inspect = true;
+    this.pendingDraw = null;
     this.observer = new ResizeObserver(() => this.draw());
     this.observer.observe(canvas);
     this.events = new AbortController();
     const listen = (name, handler, options = {}) => canvas.addEventListener(name, handler,
       {...options, signal: this.events.signal});
+    listen("waveform-apply", event => {
+      if (!this.inspect || !this.frame) return;
+      const {zoom, offset, x0, x1} = event.detail;
+      this.zoom=zoom;
+      this.offset=offset;
+      this.markerX0=x0;
+      this.markerX1=x1;
+      this.draw();
+    });
     listen("wheel", event => {
       event.preventDefault();
       if (!this.inspect) return;
+      const anchor = 1 - Math.min(1, Math.max(0, this.plotFraction(event.clientX)));
+      const previousSpan = 1 / this.zoom;
       this.zoom = Math.min(64, Math.max(1, this.zoom * (event.deltaY < 0 ? 1.25 : .8)));
-      this.offset = Math.min(this.offset, 1 - 1 / this.zoom);
-      this.draw();
+      this.offset = Math.max(0, Math.min(this.offset + anchor * (previousSpan - 1 / this.zoom), 1 - 1 / this.zoom));
+      this.draw(); this.publish();
     }, {passive: false});
     const placeCursor = (clientX) => {
       if (!this.frame || typeof this.onCursor !== "function") return;
@@ -68,6 +82,7 @@ export class Waveform {
       if (!this.drag) return;
       const delta = (event.clientX - this.drag.x) / canvas.clientWidth / this.zoom;
       this.offset = Math.min(1 - 1 / this.zoom, Math.max(0, this.drag.offset + delta));
+      this.publish();
       this.draw();
     });
     listen("pointercancel", () => { this.drag = null; this.markerDrag = null; this.statsDrag = null; });
@@ -129,7 +144,14 @@ export class Waveform {
     this.draw();
   }
 
+  publish() {
+    if (!this.inspect) return;
+    this.canvas.dispatchEvent(new CustomEvent("waveform-view",{bubbles:true,
+      detail:{zoom:this.zoom,offset:this.offset,x0:this.markerX0,x1:this.markerX1}}));
+  }
+
   emitMarkers() {
+    this.publish();
     if (typeof this.onMarkers === "function") {
       this.onMarkers({x0: this.markerX0, x1: this.markerX1});
     }
@@ -256,18 +278,28 @@ export class Waveform {
     return seconds.toFixed(5);
   }
 
-  fit() { this.zoom = 1; this.offset = 0; this.draw(); }
+  fit() { this.zoom = 1; this.offset = 0; this.draw(); this.publish(); }
 
   update(frame, series) { this.frame = frame; this.series = series; this.draw(); }
 
   bounds() {
     const span = Math.max(1, this.frame.last_sample_index - this.frame.first_sample_index);
+    const axis = this.canvas.parentElement?.dataset;
+    if (axis?.xMin && axis?.xMax && this.frame.time_end_ns>this.frame.time_start_ns) {
+      const index = seconds => this.frame.first_sample_index +
+        (Number(seconds)*1e9-this.frame.time_start_ns)*span/(this.frame.time_end_ns-this.frame.time_start_ns);
+      const lo=index(axis.xMin), hi=index(axis.xMax);
+      if (Number.isFinite(hi-lo) && hi>lo) {
+        const end=hi-(hi-lo)*this.offset;
+        return {first:end-(hi-lo)/this.zoom,last:end};
+      }
+    }
     const last = this.frame.last_sample_index - span * this.offset;
     return {first: last - span / this.zoom, last};
   }
 
   draw() {
-    const {canvas: c, context: g} = this;
+    const c = this.canvas;
     c.dataset.view = this.viewMode;
     c.dataset.zoom = String(this.zoom);
     c.dataset.offset = String(this.offset);
@@ -277,6 +309,15 @@ export class Waveform {
     c.dataset.statsX0 = this.statsX0 == null ? "" : String(this.statsX0);
     c.dataset.statsX1 = this.statsX1 == null ? "" : String(this.statsX1);
     c.dataset.playhead = this.playhead == null ? "" : String(this.playhead);
+    if (this.pendingDraw !== null) return;
+    this.pendingDraw = requestAnimationFrame(() => {
+      this.pendingDraw = null;
+      this.paint();
+    });
+  }
+
+  paint() {
+    const {canvas: c, context: g} = this;
     const width = c.clientWidth, height = c.clientHeight;
     if (!width || !height) return;
     const scale = devicePixelRatio || 1;
@@ -288,18 +329,18 @@ export class Waveform {
     if (w <= 0 || h <= 0) return;
     const {first, last} = this.frame ? this.bounds() : {first: 0, last: 1};
     const x = index => left + (index - first) / (last - first) * w;
-    const visible = this.series.flatMap(series => series.points.filter(
-      p => p.sample_index >= first && p.sample_index <= last && p.min !== null));
-    let ymin = visible.length ? Infinity : -1;
-    let ymax = visible.length ? -Infinity : 1;
-    for (const point of visible) {
-      ymin = Math.min(ymin, point.min);
-      ymax = Math.max(ymax, point.max);
-    }
+    const decimation = this.frame?.decimation || {};
+    const stride = Math.max(1, Math.ceil((decimation.source_samples || 128) / (decimation.display_points || 128)));
+    const projected = projectFrame(this.series, first, last, w * scale, stride);
+    let {min: ymin, max: ymax} = projected;
     const pad = Math.max((ymax - ymin) * .1, Math.abs(ymax) * 1e-6, 1e-12);
     ymin -= pad; ymax += pad;
+    const style = c.parentElement?.dataset;
+    if (style?.yMin && style?.yMax && Number(style.yMax)>Number(style.yMin)) {
+      ymin=Number(style.yMin); ymax=Number(style.yMax);
+    }
     const y = value => top + (ymax - value) / (ymax - ymin) * h;
-    g.strokeStyle = "#e4ebf3"; g.fillStyle = "#52667a";
+    g.strokeStyle = c.parentElement?.dataset?.grid === "false" ? "transparent" : "#e4ebf3"; g.fillStyle = "#52667a";
     g.font = "11px system-ui";
     for (let i = 0; i <= 8; i++) {
       const px = left + i * w / 8;
@@ -331,42 +372,10 @@ export class Waveform {
       g.beginPath(); g.moveTo(from, top); g.lineTo(from, top + h); g.moveTo(to, top); g.lineTo(to, top + h); g.stroke();
       g.setLineDash([]);
     }
-    const decimation = this.frame?.decimation || {};
-    const bucket = Math.max(1, Math.ceil((decimation.source_samples || 128) / (decimation.display_points || 128)));
-    for (const series of this.series) {
-      const runs = [];
-      let run = [];
-      for (const point of series.points) {
-        const previous = run[run.length - 1];
-        if (point.min === null || (previous && point.sample_index - previous.sample_index > bucket)) {
-          if (run.length) runs.push(run);
-          run = point.min === null ? [] : [point];
-        } else {
-          run.push(point);
-        }
-      }
-      if (run.length) runs.push(run);
-      // Min/max envelope: a filled band reads correctly for both slow and fast content.
-      g.fillStyle = series.color; g.strokeStyle = series.color; g.lineWidth = 1.2;
-      for (const part of runs) {
-        if (part.length === 1) {
-          const px = x(part[0].sample_index);
-          g.beginPath(); g.moveTo(px, y(part[0].min)); g.lineTo(px, y(part[0].max) - .6); g.stroke();
-          continue;
-        }
-        g.beginPath();
-        part.forEach((point, i) => (i ? g.lineTo : g.moveTo).call(g, x(point.sample_index), y(point.max)));
-        for (let i = part.length - 1; i >= 0; i--) g.lineTo(x(part[i].sample_index), y(part[i].min));
-        g.closePath();
-        g.globalAlpha = .3; g.fill(); g.globalAlpha = 1;
-        g.beginPath();
-        part.forEach((point, i) => (i ? g.lineTo : g.moveTo).call(g, x(point.sample_index), y(point.max)));
-        g.stroke();
-        g.beginPath();
-        part.forEach((point, i) => (i ? g.lineTo : g.moveTo).call(g, x(point.sample_index), y(point.min)));
-        g.stroke();
-      }
-    }
+    g.save();
+    if (style?.dash==="true") g.setLineDash([6,4]);
+    drawTraces(g, projected.traces, x, y, Number(style?.width)||1.2);
+    g.restore();
     if (this.statsX0 != null && this.statsX1 != null && this.frame) {
       const leftEdge = x(Math.min(this.statsX0, this.statsX1));
       const rightEdge = x(Math.max(this.statsX0, this.statsX1));
@@ -387,7 +396,8 @@ export class Waveform {
       g.beginPath(); g.moveTo(px, top); g.lineTo(px, top + h); g.stroke();
       g.setLineDash([]);
       g.fillStyle = "#c47b00"; g.textAlign = "left";
-      g.fillText(`回放 ${this.markerTime(this.playhead)}`, px + 6, top + h - 8);
+      const label = c.parentElement?.dataset?.playheadLabel || "回放";
+      g.fillText(`${label} ${this.markerTime(this.playhead)}`, px + 6, top + h - 8);
     }
     const drawMarker = (index, color, text, align, yOffset) => {
       if (index == null) return;
@@ -404,24 +414,23 @@ export class Waveform {
       g.fillStyle = "#00a3ad"; g.textAlign = "left";
       g.fillText(`x1-x0 ${delta}`, x(this.markerX1) + 6, top + 28);
     }
-    if (this.markerX0 != null) {
+    for (const index of [this.markerX0, this.markerX1]) {
+      if (index == null) continue;
       for (const series of this.series) {
-        let best = null;
-        let distance = Infinity;
-        for (const point of series.points) {
-          if (point.min == null || point.max == null) continue;
-          const next = Math.abs(point.sample_index - this.markerX0);
-          if (next < distance) { best = point; distance = next; }
-        }
-        if (!best) continue;
-        g.fillStyle = "#ffffff"; g.strokeStyle = series.color; g.lineWidth = 1.5;
+        const point = series.points.find(p => p.sample_index === index);
+        if (!point || point.min == null || point.min !== point.max) continue;
+        g.fillStyle = "#fff"; g.strokeStyle = series.color; g.lineWidth = 1.5;
         g.beginPath();
-        g.arc(x(this.markerX0), y((best.min + best.max) / 2), 3.5, 0, Math.PI * 2);
+        g.arc(x(index), y(point.min), 3.5, 0, Math.PI * 2);
         g.fill(); g.stroke();
       }
     }
     g.restore();
   }
 
-  close() { this.events.abort(); this.observer.disconnect(); }
+  close() {
+    this.events.abort();
+    this.observer.disconnect();
+    if (this.pendingDraw !== null) cancelAnimationFrame(this.pendingDraw);
+  }
 }

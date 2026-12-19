@@ -1,3 +1,6 @@
+import {projectFrame, projectRuns} from "../../src/web/waveformProjection.js";
+import {refreshDelay, sameFrame} from "../../src/web/features/monitor/refresh.ts";
+import {crossing, windowOf} from "../../src/web/features/viewer/capture.ts";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
@@ -38,6 +41,19 @@ test("browser records, replays, and redirects classic /analysis to /workbench/",
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(origin);
+    const paints = await page.evaluate(async () => {
+      const {Waveform} = await import("/waveform.js");
+      const chart = new Waveform(document.createElement("canvas"), () => {});
+      const seen = [];
+      chart.paint = () => seen.push(chart.frame.last_sample_index);
+      for (let i = 1; i <= 10; i++) chart.update({last_sample_index:i}, []);
+      await new Promise(requestAnimationFrame);
+      chart.update({last_sample_index:11}, []);
+      chart.close();
+      await new Promise(requestAnimationFrame);
+      return seen;
+    });
+    assert.deepEqual(paints, [10]);
     await page.getByText("本地服务在线").waitFor();
     await page.getByRole("button", {name: "连接模拟器"}).click();
     await page.getByRole("button", {name: "开始数据流"}).click();
@@ -107,4 +123,41 @@ test("browser records, replays, and redirects classic /analysis to /workbench/",
     }
     await rm(workspace, {recursive: true, force: true, maxRetries: 3});
   }
+});
+
+test("SB-M0-MON-001 pixel projection preserves peak order and breaks at invalid samples", () => {
+  const points = [0, 12, -7, 2, 1, null, 8, 9].map((value, sample_index) =>
+    ({sample_index, min:value, max:value}));
+  points.push({sample_index:11, min:1, max:6});
+  const runs = projectRuns(points, 0, 11, 1, 1);
+  assert.deepEqual(runs.map(run => run.map(p => p.sample_index)), [[0,1,2,4],[6,7],[11]]);
+  const frame = projectFrame([{points}], 0, 11, 1, 1);
+  assert.equal(frame.min, -7);
+  assert.equal(frame.max, 12);
+  const waveform = Array.from({length:2048}, (_, i) => ({sample_index:i, min:-i, max:i}));
+  const [compressed] = projectRuns(waveform, 0, 2047, 100, 1);
+  assert.ok(compressed.length <= 404);
+  assert.deepEqual(projectRuns(waveform, 100, 105, 400, 1)[0], waveform.slice(99,107));
+});
+
+test("refresh skips missed deadlines and distinguishes streams with equal frame ids", () => {
+  assert.equal(refreshDelay(10, 30, 100), 80);
+  assert.equal(refreshDelay(10, 360, 100), 50);
+  const current = {stream_id:"a", frame_id:2};
+  assert.equal(sameFrame(current, {...current}), true);
+  assert.equal(sameFrame(current, {stream_id:"b", frame_id:2}), false);
+  assert.equal(sameFrame(current, {stream_id:"a", frame_id:3}), false);
+  assert.equal(sameFrame(undefined, current), false);
+});
+
+test("trigger ignores prior crossings and quality gaps, history moves every channel together", () => {
+  const trigger = {id:"a", edge:"rising", level:0, after:11};
+  const a = [-2,1,-1,NaN,2,-2,1];
+  assert.equal(crossing(a,10,trigger),16);
+  assert.equal(crossing(a,10,{...trigger,edge:"falling"}),12);
+  const frame = {first_sample_index:10,last_sample_index:16,time_start_ns:100,time_end_ns:160};
+  const view = windowOf({frame, data:new Map([["a",a],["b",a.map(x => 2*x)]]),hit:16}, 99, 2);
+  assert.deepEqual(view.data.get("b"),[-4,2]);
+  assert.equal(view.frame.time_start_ns,150);
+  assert.equal(view.frame.last_sample_index,16);
 });

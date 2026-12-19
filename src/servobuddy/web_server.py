@@ -36,6 +36,7 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 WORKBENCH_DIST = WEB / "dist"
 STATIC = {"/": ("index.html", "text/html"), "/monitor.css": ("monitor.css", "text/css"),
           "/monitor.js": ("monitor.js", "text/javascript"),
+          "/waveformProjection.js": ("waveformProjection.js", "text/javascript"),
           "/waveform.js": ("waveform.js", "text/javascript"),
           "/task-center.js": ("task-center.js", "text/javascript"),
           "/task-center.css": ("task-center.css", "text/css")}

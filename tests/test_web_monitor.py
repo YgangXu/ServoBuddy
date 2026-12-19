@@ -32,6 +32,31 @@ class DisplayFrameTests(unittest.TestCase):
         self.assertEqual(history.coalesced_samples, WINDOW)
 
 
+    def test_ring_matches_linear_history_with_wrap_gaps_and_large_batches(self):
+        history = DisplayHistory()
+        expected = []
+        cursor = 0
+        for sequence, count in enumerate((1, WINDOW - 4, 7, 11, WINDOW + 13, 3), 1):
+            cursor += 2
+            rows = [(i, i * 1000, ((i, 0),)) for i in range(cursor, cursor + count)]
+            previous = tuple(expected[-WINDOW:])
+            frozen = history.snapshot()[1]
+            history.append(rows)
+            expected.extend(rows)
+            cursor += count
+            seq, snapshot = history.snapshot()
+            self.assertEqual(seq, sequence)
+            self.assertEqual(frozen, previous)
+            self.assertEqual(snapshot, tuple(expected[-WINDOW:]))
+            self.assertIs(snapshot, history.snapshot()[1])
+            self.assertEqual(history.coalesced_samples, max(0, len(expected) - WINDOW))
+            for row in (snapshot[0], snapshot[len(snapshot) // 2], snapshot[-1]):
+                self.assertEqual(history.exact(row[0]), row)
+            self.assertIsNone(history.exact(rows[0][0] - 1))
+            self.assertIsNone(history.exact(snapshot[0][0] - 1))
+            self.assertIsNone(history.exact(cursor))
+
+
 class LocalHTTPMonitorTests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())

@@ -1,0 +1,57 @@
+import {useRef,useState,type PointerEvent,type ReactNode,type DragEvent} from "react";
+import type {ViewerPlot} from "./plotTree";
+import {exportImage} from "./plotImage";
+
+type Box=NonNullable<ViewerPlot["box"]>;
+interface Props {
+  plot:ViewerPlot; index:number; children:ReactNode;
+  free:boolean; selected:boolean; maximized:boolean;
+  select:()=>void; edit:()=>void; duplicate:()=>void; maximize:()=>void;
+  move:(box:Box)=>void; drop:(e:DragEvent)=>void;
+}
+
+export function PlotTile({plot,index,children,free,selected,maximized,select,edit,duplicate,maximize,move,drop}:Props) {
+  const ref=useRef<HTMLDivElement>(null);
+  const [menu,setMenu]=useState(false);
+  const [error,setError]=useState("");
+  const box=plot.box??{x:10+index*28,y:10+index*42,w:490,h:290};
+  function begin(event:PointerEvent<HTMLElement>,resize:boolean) {
+    if(!free || event.button!==0 || (event.target as HTMLElement).closest("button")) return;
+    event.preventDefault();
+    const handle=event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
+    let next=box;
+    handle.onpointermove=e=>{
+      const dx=e.clientX-event.clientX,dy=e.clientY-event.clientY;
+      next=resize ? {...box,w:Math.max(220,box.w+dx),h:Math.max(150,box.h+dy)}
+        : {...box,x:Math.max(0,box.x+dx),y:Math.max(0,box.y+dy)};
+      if(ref.current) Object.assign(ref.current.style,{left:next.x+"px",top:next.y+"px",width:next.w+"px",height:next.h+"px"});
+    };
+    handle.onlostpointercapture=()=>{
+      handle.onpointermove=null; handle.onlostpointercapture=null; move(next);
+    };
+  }
+  const image=()=>{ if(ref.current) void exportImage(ref.current,plot.name).catch(()=>setError("导出失败")); };
+  return <div className="plot-canvas" ref={ref} data-selected={selected}
+    style={{backgroundColor:plot.options?.background||"#ffffff",...(free?{
+      position:"absolute",left:box.x,top:box.y,width:box.w,height:box.h,zIndex:selected?2:1
+    }:{})}}
+    onPointerDownCapture={e=>{if(!selected) select();if(menu && !(e.target as HTMLElement).closest(".tile-menu"))setMenu(false);}}
+    onContextMenu={e=>{e.preventDefault();select();setMenu(true);}}
+    onDragOver={e=>e.preventDefault()} onDrop={drop}>
+    <div className="plot-caption" onPointerDown={e=>begin(e,false)} onDoubleClick={edit}>
+      <span>{plot.name} · {plot.options?.mode??"Curve"}</span>
+      {error}
+      <button onClick={maximize}>{maximized?"还原":"最大化"}</button>
+      <button aria-label="图形菜单" onClick={()=>setMenu(true)}>•••</button>
+    </div>
+    {menu && <div onPointerDownCapture={e=>e.stopPropagation()} className="tile-menu" role="menu">
+      <button onClick={()=>{edit();setMenu(false);}}>属性</button>
+      <button onClick={()=>{duplicate();setMenu(false);}}>复制图形</button>
+      <button onClick={()=>{image();setMenu(false);}}>导出 PNG</button>
+      <button onClick={()=>setMenu(false)}>关闭</button>
+    </div>}
+    {children}
+    {free && <span className="tile-resize" title="调整尺寸" onPointerDown={e=>begin(e,true)}/>}
+  </div>;
+}
