@@ -10,14 +10,16 @@ export function useViewerKeys() {
       if (!root || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
-      if (target !== document.body && !root.contains(target)) return;
-      if (target.isContentEditable || target.closest("input,textarea,select,[role=textbox]")) return;
-      if (document.querySelector("dialog[open]") || root.querySelector('[role="menu"], .mcu-menu details[open]')) return;
       const key = event.key.toLowerCase();
       const command = event.ctrlKey || event.metaKey;
       const action = command && key === "o" ? "open" : command && key === "s" ? "save" :
         !command && key === " " ? "run" : null;
       if (!action) return;
+      const shortcut = action === "open" || action === "save";
+      if (!shortcut && target !== document.body && !root.contains(target)) return;
+      if (target.isContentEditable || target.closest("input,textarea,select,[role=textbox]")) return;
+      if (document.querySelector("dialog[open]")) return;
+      if (!shortcut && root.querySelector('[role="menu"], .mcu-menu details[open]')) return;
       if (action === "run" && target.closest("button,summary,a,[role=separator]") &&
           !target.closest('[data-viewer-action="run"]')) return;
       const button = root.querySelector<HTMLButtonElement>('[data-viewer-action="' + action + '"]');

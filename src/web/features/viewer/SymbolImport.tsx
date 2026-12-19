@@ -2,6 +2,7 @@ import {forwardRef,useEffect,useImperativeHandle,useMemo,useRef,useState} from "
 import type {Project,SymbolInfo} from "./project";
 import {applySymbols,planSymbols,symbolId} from "./symbolUpdate";
 import {inspectObjects} from "../firmware/elf";
+import {ApiError, apiRequest} from "@/services/api/client";
 import {HelpMark} from "./HelpMark";
 import {loadElf, saveElf} from "./elfCache";
 
@@ -23,6 +24,7 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
   const stamp=useRef(0);
   const worker=useRef<Worker | null>(null);
   const sequence=useRef(0);
+  const gdbNote=useRef("");
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [open,setOpen]=useState(false);
@@ -77,14 +79,17 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
     worker.current=null;
   }
   useEffect(()=>()=>abort(),[]);
-  async function parse(input:File) {
+  async function parse(input:File, names?:string[]) {
     const id=++sequence.current;
-    setStatus(""); setBusy(true);
+    setStatus(""); gdbNote.current=""; setBusy(true);
     try {
       if (input.size>64*1024*1024) throw new Error("文件超过 64 MiB");
       const data=await input.arrayBuffer();
       if (id!==sequence.current) return null;
-      const result=inspectObjects(data);
+      const result=await readSymbols(data, project.acquisition.gdbCommand, note => {
+        gdbNote.current=note;
+        if (id===sequence.current) setStatus(note);
+      }, names);
       abort(); setBusy(false);
       return result;
     } catch (error) {
@@ -99,12 +104,16 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
   }
   async function updateAddresses() {
     if (!chosen.current) { setStatus("请先选择 *.elf"); return; }
-    const result = await parse(chosen.current);
+    const names = [...new Set([
+      ...project.symbols.map(item => item.name),
+      ...Object.values(project.variables).flatMap(item => item.trackedName ? [item.trackedName] : []),
+    ])];
+    const result = await parse(chosen.current, names);
     if (!result) return;
     const changes = planSymbols(project, result.objects, true, result.truncated).filter(item => item.allowed);
     commit({...applySymbols(project, changes), elfName: chosen.current.name});
     setStale(false);
-    setStatus("已更新 " + changes.length + " 个地址");
+    setStatus(gdbNote.current || ("已更新 " + changes.length + " 个地址"));
   }
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -160,6 +169,28 @@ export const SymbolImport = forwardRef<SymbolImportHandle, Props>(function Symbo
       }}/>}
   </>;
 });
+
+function bytesToBase64(buffer: ArrayBuffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function readSymbols(data: ArrayBuffer, gdbCommand: string, note: (text: string) => void, names?: string[]) {
+  try {
+    const remote = await apiRequest<{objects: SymbolInfo[]; truncated: boolean}>("/api/v1/elf/symbols", {
+      method: "POST",
+      body: {gdb_command: gdbCommand, elf_base64: bytesToBase64(data), ...(names ? {names} : {})},
+    });
+    if (remote.objects.length) return remote;
+  } catch (error) {
+    if (error instanceof ApiError && error.message.includes("GDB executable error")) note(error.message);
+  }
+  return inspectObjects(data);
+}
 
 function ImportVariables({objects, project, busy, mark, refresh, dismiss, apply}:{
   objects:SymbolInfo[]; project:Project; busy:boolean; mark:string; refresh:()=>void; dismiss:()=>void;
