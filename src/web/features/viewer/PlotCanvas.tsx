@@ -125,7 +125,8 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
               <ValuePlot name={plot.name} options={plot.options} columns={columns}
                 series={seriesForPlot(plot, monitor.series, monitor.visibleIds)} />
             ) : plot ? (
-              <div className="curve-body" data-playhead-label="触发" data-x-min={plot.options?.xRange?.[0]} data-x-max={plot.options?.xRange?.[1]}
+              <div className="curve-body" data-time-zoom={follow ? undefined : "enabled"}
+                title={follow ? undefined : "滚轮缩放 · 拖动平移 · Shift + 左键框选时间段 · Esc 取消 · 双击复位"} data-playhead-label="触发" data-x-min={plot.options?.xRange?.[0]} data-x-max={plot.options?.xRange?.[1]}
                 data-y-min={plot.options?.yRange?.[0]} data-y-max={plot.options?.yRange?.[1]}
                 data-width={plot.options?.width} data-dash={plot.options?.dash} data-grid={plot.options?.grid ?? true}>
               <WaveformHost

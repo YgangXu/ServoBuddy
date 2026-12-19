@@ -88,6 +88,23 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.waitForFunction(() => Number(document.querySelector(".curve-body canvas")?.dataset.zoom) > 1);
     await page.getByRole("button", {name:"适应窗口"}).click();
     assert.equal(await canvas.getAttribute("data-zoom"), "1");
+    const box = await canvas.boundingBox();
+    const dragTime = async (from, to, cancel = false) => {
+      const x = f => box.x + 52 + (box.width - 65) * f;
+      const y = box.y + box.height / 2;
+      await page.keyboard.down("Shift");
+      await page.mouse.move(x(from), y);
+      await page.mouse.down();
+      await page.mouse.move(x(to), y, {steps: 5});
+      if (cancel) await page.keyboard.press("Escape");
+      await page.mouse.up();
+      await page.keyboard.up("Shift");
+    };
+    await dragTime(.25, .75, true);
+    assert.equal(await canvas.getAttribute("data-zoom"), "1");
+    await dragTime(.75, .25);
+    await page.waitForFunction(() => Math.abs(Number(document.querySelector(".curve-body canvas")?.dataset.zoom) - 2) < .05);
+    await page.getByRole("button", {name:"适应窗口"}).click();
     for (const mode of ["Bar", "Table", "XY", "Curve"]) {
       await page.getByRole("button", {name:"图形属性"}).click();
       const dialog = page.getByRole("dialog", {name:"Plot Edit"});
@@ -108,7 +125,6 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.getByLabel("别名").fill("Rotor");
     await page.getByLabel("多图布局").selectOption("free");
     await page.getByLabel("时间轴与游标联动").check();
-    await page.getByLabel("触发阈值").fill("2.5");
     await page.getByRole("button",{name:"图形菜单"}).last().click();
     const [image]=await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"导出 PNG"}).click()]);
     assert.match(image.suggestedFilename(),/\.png$/);
@@ -118,7 +134,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.getByLabel("多图布局").selectOption("row");
     await page.getByLabel("打开工程文件").setInputFiles(await saved.path());
     await page.waitForFunction(()=>document.querySelector(".mcu-plot-stack")?.dataset.layout==="free");
-    assert.equal(await page.getByLabel("触发阈值").inputValue(),"2.5");
+    assert.equal(await page.getByLabel("触发阈值").count(), 0);
     assert.equal(await page.getByLabel("时间轴与游标联动").isChecked(),true);
     await page.locator(".mcu-table").getByText("Rotor",{exact:true}).waitFor();
     await page.getByRole("button",{name:"图形菜单"}).last().click();

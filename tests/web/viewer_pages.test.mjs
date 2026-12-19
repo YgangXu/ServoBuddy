@@ -50,13 +50,21 @@ test("Var Viewer and Trace Viewer are separate from analysis", {timeout: 60000},
     await page.getByRole("button", {name: "Add plot"}).waitFor();
     assert.equal(await page.getByLabel("分析工具库").count(), 0);
 
+    assert.equal(await page.getByRole("region", {name: "Trace Viewer"}).count(), 0);
+    assert.equal(await page.getByLabel("触发阈值").count(), 0);
     await pages.getByRole("tab", {name: "Trace Viewer"}).click();
+    assert.equal(await page.getByRole("region", {name: "Var Viewer"}).count(), 0);
+    assert.equal(await page.getByRole("button", {name: "Add plot"}).count(), 0);
+    assert.ok(await page.getByLabel("trigger level").isDisabled());
     await page.getByLabel("core frequency").waitFor();
     await page.getByLabel("trace prescaler").waitFor();
     await page.getByText("frames total:", {exact: true}).waitFor();
     await page.getByRole("region", {name: "Trace Plots"}).waitFor();
     assert.equal(await page.getByLabel("分析工具库").count(), 0);
 
+    await pages.getByRole("tab", {name: "Var Viewer"}).click();
+    await page.getByRole("button", {name: "Add plot"}).waitFor();
+    assert.equal(await page.getByRole("region", {name: "Trace Plots"}).count(), 0);
     await pages.getByRole("tab", {name: "分析", exact: true}).click();
     await page.getByLabel("分析工具库").waitFor();
     assert.equal(await page.getByRole("button", {name: "STOPPED"}).count(), 0);

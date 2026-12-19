@@ -211,7 +211,7 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           </PlotNavigator>
         </aside>
         <PlotCanvas layout={project.layout} linked={project.linked} patch={patch}
-          controls={<CaptureBar trigger={project.trigger} updateTrigger={trigger=>patch({trigger})}
+          controls={<CaptureBar
           refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})} monitor={monitor} capture={capture} />} trigger={view?.hit}
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}

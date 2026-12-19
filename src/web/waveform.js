@@ -36,7 +36,7 @@ export class Waveform {
     });
     listen("wheel", event => {
       event.preventDefault();
-      if (!this.inspect) return;
+      if (!this.inspect || this.zoomBox) return;
       const anchor = 1 - Math.min(1, Math.max(0, this.plotFraction(event.clientX)));
       const previousSpan = 1 / this.zoom;
       this.zoom = Math.min(64, Math.max(1, this.zoom * (event.deltaY < 0 ? 1.25 : .8)));
@@ -53,8 +53,25 @@ export class Waveform {
       this.onCursor(this.cursor);
       this.draw();
     };
+    const cancelZoom = () => {
+      if (!this.zoomBox) return;
+      this.zoomBox = null;
+      this.draw();
+    };
+    listen("keydown", event => { if (event.key === "Escape") cancelZoom(); });
+    listen("lostpointercapture", cancelZoom);
     listen("pointerdown", event => {
       if (!this.inspect) return;
+      if (this.zoomBox) return;
+      if (event.shiftKey && event.button === 0 && canvas.closest("[data-time-zoom]")) {
+        const start = this.plotFraction(event.clientX);
+        if (!this.frame || start < 0 || start > 1) return;
+        event.preventDefault();
+        canvas.focus({preventScroll: true});
+        canvas.setPointerCapture(event.pointerId);
+        this.zoomBox = {id: event.pointerId, start, end: start};
+        return;
+      }
       const hit = this.hitMarker(event.clientX);
       if (hit) {
         this.markerDrag = hit;
@@ -71,6 +88,12 @@ export class Waveform {
       try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
     });
     listen("pointermove", event => {
+      if (this.zoomBox) {
+        if (this.zoomBox.id !== event.pointerId) return;
+        this.zoomBox.end = Math.max(0, Math.min(1, this.plotFraction(event.clientX)));
+        this.draw();
+        return;
+      }
       if (this.markerDrag) {
         this.moveMarker(this.markerDrag, event.clientX);
         return;
@@ -85,8 +108,24 @@ export class Waveform {
       this.publish();
       this.draw();
     });
-    listen("pointercancel", () => { this.drag = null; this.markerDrag = null; this.statsDrag = null; });
+    listen("pointercancel", () => { cancelZoom(); this.drag = null; this.markerDrag = null; this.statsDrag = null; });
     listen("pointerup", event => {
+      if (this.zoomBox) {
+        const {id, start} = this.zoomBox;
+        if (id !== event.pointerId) return;
+        this.zoomBox = null;
+        const end = Math.max(0, Math.min(1, this.plotFraction(event.clientX)));
+        const width = Math.abs(end - start);
+        if (width * (canvas.clientWidth - 65) >= 5) {
+          // Offset measures distance from the right edge in full-window units.
+          const center = this.offset + (1 - (start + end) / 2) / this.zoom;
+          this.zoom = Math.min(64, this.zoom / width);
+          this.offset = Math.max(0, Math.min(1 - 1 / this.zoom, center - .5 / this.zoom));
+          this.publish();
+        }
+        this.draw();
+        return;
+      }
       if (this.markerDrag) {
         this.moveMarker(this.markerDrag, event.clientX);
         this.markerDrag = null;
@@ -102,7 +141,7 @@ export class Waveform {
       this.draw();
     });
     listen("click", event => {
-      if (!this.inspect || this.markerControls) return;
+      if (!this.inspect || this.markerControls || (event.shiftKey && canvas.closest("[data-time-zoom]"))) return;
       placeCursor(event.clientX);
     });
     listen("dblclick", () => {
@@ -115,6 +154,7 @@ export class Waveform {
     this.viewMode = mode;
     this.inspect = mode !== "follow";
     if (!this.inspect) {
+      this.zoomBox = null;
       this.zoom = 1;
       this.offset = 0;
       this.cursor = null;
@@ -278,7 +318,7 @@ export class Waveform {
     return seconds.toFixed(5);
   }
 
-  fit() { this.zoom = 1; this.offset = 0; this.draw(); this.publish(); }
+  fit() { this.zoomBox = null; this.zoom = 1; this.offset = 0; this.draw(); this.publish(); }
 
   update(frame, series) { this.frame = frame; this.series = series; this.draw(); }
 
@@ -424,6 +464,16 @@ export class Waveform {
         g.arc(x(index), y(point.min), 3.5, 0, Math.PI * 2);
         g.fill(); g.stroke();
       }
+    }
+    if (this.zoomBox) {
+      const {start, end} = this.zoomBox;
+      const x0 = left + Math.min(start, end) * w;
+      const span = Math.abs(end - start) * w;
+      g.fillStyle = "rgba(40,125,225,.18)";
+      g.strokeStyle = "#287de1";
+      g.lineWidth = 1;
+      g.fillRect(x0, top, span, h);
+      g.strokeRect(x0, top, span, h);
     }
     g.restore();
   }
