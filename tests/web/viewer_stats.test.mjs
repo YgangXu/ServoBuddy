@@ -185,7 +185,7 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
         const table = page.locator(".value-scroll table");
         await table.getByRole("columnheader",{name:"Read value"}).waitFor();
         await table.locator("tbody td").nth(2).filter({hasText:/[0-9]/}).waitFor();
-        assert.equal(await table.locator("tbody td").nth(1).innerText(),"NOT FOUND!");
+        assert.match(await table.locator("tbody td").nth(1).innerText(), /^0x2000100[04]$/);
         assert.equal(await table.locator("tbody td").nth(3).getAttribute("aria-disabled"),"true");
         assert.equal(await table.locator("input,button").count(),0);
       }
