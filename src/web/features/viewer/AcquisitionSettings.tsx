@@ -1,7 +1,25 @@
 import {useEffect, useState} from "react";
+import {apiRequest} from "@/services/api/client";
 import {fetchProbes, fetchTargetName} from "@/features/monitor/api";
 import {clampAcquisition, type Acquisition} from "./project";
 import {HelpMark} from "./HelpMark";
+
+function probeBody(draft: Acquisition) {
+  return {
+    kind: draft.probe, serial: draft.probeSerial, swd_khz: draft.swdKHz,
+    target: draft.targetName, mode: draft.probeMode,
+  };
+}
+
+async function fileBase64(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let text = "";
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    text += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(text);
+}
 
 export function RefreshSelect({refreshMs,setRefreshMs,label}:{
   refreshMs:number; setRefreshMs:(ms:number)=>void; label:string;
@@ -21,6 +39,9 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
   const [targetChoices, setTargetChoices] = useState<string[]>([]);
   const [targetQuery, setTargetQuery] = useState("");
   const [draft, setDraft] = useState(acquisition);
+  const [flashNote, setFlashNote] = useState("");
+  const [flashAddress, setFlashAddress] = useState("0x08000000");
+  const [firmware, setFirmware] = useState<File | null>(null);
   useEffect(() => { setDraft(acquisition); }, [acquisition]);
   function commit(next: Acquisition) {
     const clamped = clampAcquisition(next);
@@ -154,6 +175,37 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
           }}>...</button>
       </span>
     </label>
+    <h3>Flash</h3>
+    <label className="trace-field"><span>Firmware:</span>
+      <input aria-label="Firmware" type="file" accept=".bin,.hex,.ihex,.elf" disabled={locked || !draft.probeSerial}
+        onChange={event => setFirmware(event.target.files?.[0] ?? null)} />
+    </label>
+    <label className="trace-field"><span>Flash address:</span>
+      <input aria-label="Flash address" disabled={locked || !draft.probeSerial} value={flashAddress}
+        onChange={event => setFlashAddress(event.target.value)} />
+    </label>
+    <label className="trace-field"><span>Erase chip:</span>
+      <button type="button" aria-label="Erase chip" disabled={locked || !draft.probeSerial}
+        onClick={() => {
+          if (!window.confirm("Erase the target flash?")) return;
+          setFlashNote("");
+          void apiRequest("/api/v1/probe/erase", {method: "POST", body: {probe: probeBody(draft)}})
+            .then(() => setFlashNote("Flash erased"))
+            .catch(error => setFlashNote(error instanceof Error ? error.message : "Erase failed"));
+        }}>Erase</button>
+    </label>
+    <label className="trace-field"><span>Download:</span>
+      <button type="button" aria-label="Download firmware" disabled={locked || !draft.probeSerial || !firmware}
+        onClick={() => {
+          if (!firmware || !window.confirm("Download firmware to the target?")) return;
+          setFlashNote("");
+          void fileBase64(firmware).then(content => apiRequest("/api/v1/probe/download", {method: "POST", body: {
+            probe: probeBody(draft), name: firmware.name, content_base64: content, address: flashAddress,
+          }})).then(() => setFlashNote("Firmware downloaded"))
+            .catch(error => setFlashNote(error instanceof Error ? error.message : "Download failed"));
+        }}>Download</button>
+    </label>
+    {flashNote && <p role="status">{flashNote}</p>}
     <h3>Advanced</h3>
     {field("GDB command:", draft.gdbCommand, "gdbCommand")}
     {targetNote && <p role="status">{targetNote}</p>}
@@ -174,6 +226,6 @@ export function AcquisitionSettings({acquisition, elfName, chooseElf, change, lo
         <button type="submit">Done</button>
       </form>
     </dialog>}
-    <p className="acq-note">未选探针时 STOPPED 仍启动仿真采集。选定序列号后，START 只读采样已有地址的变量。读取失败会停止，按钮显示错误。不写目标内存。日志写到工作区内的 CSV。</p>
+    <p className="acq-note">未选探针时 STOPPED 仍启动仿真采集。选定序列号后，START 采样已有地址的变量。RUNNING 时表格 Write value 按回车写入该变量。擦除和下载要先停止采集，并在确认后执行。读取或写入失败会停止或提示错误。日志写到工作区内的 CSV。</p>
   </div>;
 }

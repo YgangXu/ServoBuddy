@@ -18,7 +18,7 @@ interface Props {
   formats: Project["variables"];
   layout:string; linked:boolean; patch:(p:Partial<Project>)=>void;
   catalog: ReadonlyMap<string,{address:string; type?:string}>;
-  monitor: Pick<LiveMonitor, "frame" | "series" | "visibleIds">;
+  monitor: Pick<LiveMonitor, "frame" | "series" | "visibleIds" | "variables">;
   tree: PlotTree;
   select: (plot: string) => void;
   edit: (plot: string) => void;
@@ -137,6 +137,7 @@ export const PlotCanvas = forwardRef<PlotCanvasHandle, Props>(function PlotCanva
             {plot.options && plot.options.mode !== "Curve" ? (
               <ValuePlot catalog={catalog} formats={formats} name={plot.name} options={plot.options} columns={columns}
                 series={seriesForPlot(plot, monitor.series, monitor.visibleIds)}
+                running={!stopped} sampledIds={monitor.variables.map(item => item.id)}
                 setFormat={(id, format) => {
                   patch({tree:updatePlot(tree, plot.name, {options: changeCurve(plot.options ?? defaults, id, {format})})});
                 }} />

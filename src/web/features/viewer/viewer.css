@@ -552,6 +552,7 @@ ul.mcu-groups {
 .mcu-series > li {display:flex; align-items:center; gap:5px; min-width:0}
 .mcu-series fieldset {display:flex; align-items:center; gap:5px; border:0; margin:0; padding:0; min-width:0; flex:1}
 .value-scroll td .mcu-swatch {display:inline-block; margin-right:4px; vertical-align:middle}
+.value-scroll td input {width:100%; border:0; background:transparent; color:inherit; text-align:right; font:inherit}
 .mcu-series input[type=color] {width:26px; height:20px; padding:0; cursor:pointer}
 .mcu-series button:first-of-type {min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 

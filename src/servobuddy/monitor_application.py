@@ -1,5 +1,6 @@
 """Application use cases for a single local Monitor workspace."""
 
+import base64
 import time
 from pathlib import Path
 from queue import Empty
@@ -11,9 +12,12 @@ from .analysis_workbench import AnalysisWorkbench
 from .data_engine import Simulator, Stream
 from .dataset import DatasetStore, _dataset_label
 from .display import DisplayHistory, FrameBuffers, WINDOW
-from .probe_source import ProbeSource, parse_sample_vars, reader_for, validate_probe
+from .probe_source import (
+    FIRMWARE_NAME, ProbeSource, flash_download, flash_erase, parse_address, parse_sample_vars,
+    reader_for, validate_probe,
+)
 from .sampling_rate import MovingAverage
-from .var_value import transform_log
+from .var_value import raw_from_double, transform_log
 
 MIN_RATE_HZ = 1
 MAX_RATE_HZ = 1_000_000
@@ -243,6 +247,63 @@ class MonitorApplication:
             if not self.stream or self.stream.id != stream_id:
                 raise LookupError("Stream unavailable")
             self._stop_stream()
+
+    def write_series(self, body):
+        with self.commands, self.producer_lock:
+            source = self.source
+            if not isinstance(source, ProbeSource) or not source.running:
+                raise ValueError("Write requires a running probe session")
+            address = parse_address(body.get("address") if isinstance(body.get("address"), str) else "")
+            match = next((item for item in source.variables if int(item["address"]) == address), None)
+            if match is None:
+                raise ValueError("Write address is not being sampled")
+            config = body.get("config") if isinstance(body.get("config"), dict) else {}
+            payload = raw_from_double(
+                body.get("value"), match.get("type") or "uint32_t", int(match["size"]),
+                config, body.get("base", 1),
+            )
+            writer = getattr(source.reader, "write", None)
+            if writer is None:
+                raise ValueError("Probe cannot write memory")
+            writer(address, payload)
+            return {"written": True, "address": match["address_text"], "size": int(match["size"])}
+
+    def erase_flash(self, body):
+        with self.commands:
+            if self.stream and self.stream.state == "streaming":
+                raise ValueError("Stop acquisition before erase or download")
+            return flash_erase(body.get("probe"))
+
+    def download_flash(self, body):
+        with self.commands:
+            if self.stream and self.stream.state == "streaming":
+                raise ValueError("Stop acquisition before erase or download")
+            name = body.get("name")
+            encoded = body.get("content_base64")
+            if not isinstance(name, str) or not FIRMWARE_NAME.fullmatch(name):
+                raise ValueError("固件文件名无效")
+            if Path(name).suffix.lower() not in {".bin", ".hex", ".ihex", ".elf"}:
+                raise ValueError("固件文件无效")
+            if not isinstance(encoded, str) or not encoded:
+                raise ValueError("固件内容无效")
+            try:
+                payload = base64.b64decode(encoded, validate=True)
+            except (ValueError, TypeError) as exc:
+                raise ValueError("固件内容无效") from exc
+            if not payload or len(payload) > 16 * 1024 * 1024:
+                raise ValueError("固件大小无效")
+            address_text = body.get("address") or "0x08000000"
+            address = parse_address(address_text if isinstance(address_text, str) else "")
+            root = self.store.workspace.resolve()
+            folder = (root / "firmware").resolve()
+            if folder != root and root not in folder.parents:
+                raise ValueError("固件目录必须位于工作区内")
+            folder.mkdir(parents=True, exist_ok=True)
+            target = (folder / name).resolve()
+            if target.parent != folder:
+                raise ValueError("固件路径无效")
+            target.write_bytes(payload)
+            return flash_download(body.get("probe"), target, address)
 
     def start_recording(self):
         with self.commands, self.producer_lock:

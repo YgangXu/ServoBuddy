@@ -124,6 +124,49 @@ def transform_sample(value, view, bases=None):
     return _from_raw(raw, kind)
 
 
+def raw_from_double(value, kind, size, config=None, base=1):
+    """MCUViewer 1.1.0 Variable::getRawFromDouble. Shift and mask are not reversed."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or value != value:
+        raise ValueError("写入值无效")
+    config = config or {}
+    high = config.get("highLevel")
+    if high in ("signed fixed point", "unsigned fixed point"):
+        try:
+            scale = float(base)
+        except (TypeError, ValueError):
+            scale = 1.0
+        if scale == 0 or scale != scale:
+            raise ValueError("定点 base 无效")
+        bits = _clamp_bits(config.get("fractionalBits") if config.get("fractionalBits") is not None else 15, kind)
+        raw = int((float(value) / scale) * (1 << bits))
+        raw &= 0xFFFFFFFF
+    else:
+        kind = _source_type(kind or "uint32_t")
+        if kind == "float":
+            raw = struct.unpack("<I", struct.pack("<f", float(value)))[0]
+        elif kind == "int8_t":
+            raw = int(value) & 0xFF
+            raw = raw - 256 if raw >= 128 else raw
+            raw &= 0xFFFFFFFF
+        elif kind == "uint8_t" or kind == "unknown":
+            raw = int(value) & 0xFF
+        elif kind == "int16_t":
+            raw = int(value) & 0xFFFF
+            raw = raw - 65536 if raw >= 32768 else raw
+            raw &= 0xFFFFFFFF
+        elif kind == "uint16_t":
+            raw = int(value) & 0xFFFF
+        elif kind == "int32_t":
+            raw = int(value) & 0xFFFFFFFF
+        elif kind == "uint32_t":
+            raw = int(value) & 0xFFFFFFFF
+        else:
+            raw = 0
+    if size not in (1, 2, 4):
+        raise ValueError("写入宽度无效")
+    return int(raw).to_bytes(4, "little")[:size]
+
+
 def transform_log(views, values):
     """Two-pass interpretation so a fractional base can name another logged series."""
     first = [transform_sample(value, view) if value is not None else None for view, value in zip(views, values)]

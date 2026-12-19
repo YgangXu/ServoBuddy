@@ -1,18 +1,36 @@
 import {useState} from "react";
+import {apiRequest} from "@/services/api/client";
 import {XYPlot} from "./XYPlot";
 import {formatValue} from "./formatValue";
-import type {Project} from "./project";
+import type {Project, VariableConfig} from "./project";
 import type {WaveformSeries} from "@/services/api/samples";
 import type {Columns} from "@/features/monitor/useColumns";
 import {limits, type Options, numberText} from "./plotData";
 
-export function ValuePlot({options, series, columns, name, formats, catalog, setFormat}: {
-  catalog: ReadonlyMap<string,{address:string; type?:string; config?: Project["variables"][string]}>;
+function writeBase(config: VariableConfig | undefined, catalog: ReadonlyMap<string, {name?: string}>, columns: Columns): number {
+  const text = config?.base ?? "1";
+  const numeric = Number(text);
+  if (Number.isFinite(numeric) && numeric !== 0) return numeric;
+  for (const [id, row] of catalog) {
+    if (id !== text && row.name !== text) continue;
+    const values = columns.data.get(id);
+    const last = values?.[values.length - 1];
+    if (last != null && Number.isFinite(last) && last !== 0) return last;
+  }
+  return 1;
+}
+
+export function ValuePlot({options, series, columns, name, formats, catalog, setFormat, running, sampledIds}: {
+  catalog: ReadonlyMap<string,{address:string; type?:string; name?: string; config?: Project["variables"][string]}>;
   formats: Project["variables"];
   options: Options; series: WaveformSeries[]; columns: Columns; name: string;
   setFormat?: (id: string, format: "dec" | "hex" | "bin") => void;
+  running?: boolean;
+  sampledIds?: readonly string[];
 }) {
   const [menu, setMenu] = useState<{id: string; x: number; y: number} | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const sampled = new Set(sampledIds ?? []);
   const format = (id:string | undefined, n:number) => {
     const row = catalog.get(id ?? "");
     const seriesFormat = options.curves?.find(item => item.id === id)?.format;
@@ -33,7 +51,10 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
   if (!rows.length && options.mode !== "XY") return <p className="mcu-empty">{series.length ? "Show a series in Plots" : "Drop a variable"}</p>;
   if (options.mode === "Table") return <div className="value-scroll"><table aria-label={name}>
     <thead><tr>{["Name", "Address", "Read value", "Write value", "最小值", "最大值"].map(t => <th key={t}>{t}</th>)}</tr></thead>
-    <tbody>{rows.map(r => <tr key={r.channelId}><td><i className="mcu-swatch" style={{background:r.color}} aria-hidden="true"/>{r.name}</td>
+    <tbody>{rows.map(r => {
+      const id = r.channelId ?? "";
+      const locked = Boolean(running && sampled.size && !sampled.has(id));
+      return <tr key={r.channelId}><td><i className="mcu-swatch" style={{background:r.color}} aria-hidden="true"/>{r.name}</td>
       <td>{r.address}</td><td onContextMenu={event => {
         const row = catalog.get(r.channelId ?? "");
         const kind = formats[r.channelId ?? ""]?.baseType || row?.type;
@@ -42,7 +63,26 @@ export function ValuePlot({options, series, columns, name, formats, catalog, set
         event.preventDefault();
         setMenu({id: r.channelId, x: event.clientX, y: event.clientY});
       }}>{format(r.channelId,r.value)}</td>
-      <td title="仿真观察模式不提供硬件写入" aria-disabled="true">—</td><td>{format(r.channelId,r.bounds[0])}</td><td>{format(r.channelId,r.bounds[1])}</td></tr>)}</tbody>
+      <td><input aria-label={"Write value " + r.name} inputMode="decimal" disabled={locked}
+        value={drafts[id] ?? ""}
+        onChange={event => {
+          const text = event.target.value;
+          if (/[^0-9.+\-]/.test(text)) return;
+          setDrafts(current => ({...current, [id]: text}));
+        }}
+        onKeyDown={event => {
+          if (event.key !== "Enter" || !running) return;
+          const value = Number(drafts[id] ?? "");
+          if (!Number.isFinite(value) || !r.address || r.address === "NOT FOUND!") return;
+          const row = catalog.get(id);
+          const config = formats[id] ?? row?.config ?? {};
+          void apiRequest("/api/v1/probe/write", {method: "POST", body: {
+            address: r.address, value, config, base: writeBase(config, catalog, columns),
+          }}).then(() => setDrafts(current => ({...current, [id]: ""}))).catch(error => {
+            window.alert(error instanceof Error ? error.message : "Error while writing new value!");
+          });
+        }} /></td><td>{format(r.channelId,r.bounds[0])}</td><td>{format(r.channelId,r.bounds[1])}</td></tr>;
+    })}</tbody>
   </table>{menu && setFormat ? <div className="var-context" role="menu" aria-label="format"
       style={{left: menu.x, top: menu.y}} onMouseLeave={() => setMenu(null)}>
       {(["dec","hex","bin"] as const).map(item => <button key={item} type="button" role="menuitemradio"

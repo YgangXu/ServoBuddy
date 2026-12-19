@@ -394,7 +394,7 @@ class Handler(BaseHTTPRequestHandler):
             import_source_path = f"{project}/imports/sources"
             # Import registers raw bytes as base64 JSON; allow up to ~64 MiB decoded
             # (~89 MiB base64) plus a small JSON wrapper.
-            large = path in (import_source_path, "/api/v1/elf/symbols")
+            large = path in (import_source_path, "/api/v1/elf/symbols", "/api/v1/probe/download")
             stream_start = path == f"{source}/streams"
             body = self.body(max_bytes=96 * 1024 * 1024 if large else 512 * 1024 if stream_start else 16384)
             if path == "/api/v1/elf/symbols":
@@ -496,6 +496,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
             elif path == "/api/v1/trace/stop":
                 self.respond(200, server.trace.stop(), limit=8 * 1024 * 1024)
+                return
+            elif path == "/api/v1/probe/write":
+                self.respond(200, app.write_series(body))
+                return
+            elif path == "/api/v1/probe/erase":
+                self.respond(200, app.erase_flash(body))
+                return
+            elif path == "/api/v1/probe/download":
+                self.respond(200, app.download_flash(body))
                 return
             elif path == f"{source}/streams":
                 app.start_stream(body)
@@ -635,6 +644,8 @@ class Handler(BaseHTTPRequestHandler):
             pass
         elif path == "/api/v1/elf/symbols" and self.command == "POST":
             self.connection.settimeout(120)
+        elif path in ("/api/v1/probe/erase", "/api/v1/probe/download") and self.command == "POST":
+            self.connection.settimeout(180)
         else:
             self.connection.settimeout(5)
         try:
