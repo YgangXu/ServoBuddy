@@ -1,17 +1,23 @@
 import {useState, useRef, useEffect, type DragEvent} from "react";
 import {ProjectFiles,restoreDraft} from "./ProjectFiles";
-import {variableRows} from "./variableModel";
+import {removeWatches,watchColumns} from "./watchList";
+import {sourceRows,variableRows} from "./variableModel";
 import type {Project,VariableConfig} from "./project";
 import {useCapture} from "./useCapture";
+import {ViewerSplitter} from "./ViewerSplitter";
+import {AcquisitionSettings} from "./AcquisitionSettings";
 import {CaptureBar} from "./CaptureBar";
 import {useLiveMonitor} from "@/features/monitor/useLiveMonitor";
-import {defaults, type Options} from "./plotData";
-import {addSeries, type PlotTree, removeSeries, renameGroup, renamePlot, selectPlot} from "./plotTree";
+import {changeCurve, defaults, type CurveStyle, type Options} from "./plotData";
+import type {ChannelDrag} from "./variableSelection";
+import {ChannelHighlightProvider} from "./ChannelHighlight";
+import {plotInGroup, updatePlot, addChannels, type PlotTree, removeSeries, renameGroup, renamePlot, selectPlot} from "./plotTree";
 import {useMeasurement} from "./useMeasurement";
 import {PlotEditor, type EditTarget} from "./PlotEditor";
 import {PlotNavigator} from "./PlotNavigator";
 import {PlotCanvas} from "./PlotCanvas";
 import {StatisticsPanel} from "./StatisticsPanel";
+import {useViewerKeys} from "./useViewerKeys";
 import {ViewerMenu} from "./ViewerMenu";
 import {PlotExport} from "./PlotExport";
 import {Variables} from "./Variables";
@@ -27,6 +33,7 @@ export function VarViewer() {
 }
 
 function Workspace({initial,warning,replace}:{initial:Project;warning:string;replace:(p:Project)=>void}) {
+  const viewer = useViewerKeys();
   const [project,setProject]=useState(initial);
   const {tree,refreshMs}=project;
   const patch=(change:Partial<Project>)=>setProject(p=>({...p,...change}));
@@ -38,13 +45,15 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     return {...p,variables};
   });
   const source=useLiveMonitor(true,"all",refreshMs);
-  const rows=variableRows(source,project);
+  const sources=sourceRows(source,project);
+  const rows=variableRows(sources,project);
+  const byChannel = new Map(source.series.map(series=>[series.channelId,series]));
   const variables=rows.filter(r=>!r.offline);
   const catalog=new Map(variables.map(r=>[r.id,r]));
   const monitor={...source, variables,visibleIds:variables.filter(r=>!r.config.hidden).map(r=>r.id),
-    series:source.series.map(s=>{
-      const r=catalog.get(s.channelId||"");
-      return r ? {...s,name:r.name+(r.unit && r.unit!=="1"?" ("+r.unit+")":""),color:r.color}:s;
+    series:variables.flatMap(r=>{
+      const series=byChannel.get(r.sourceId);
+      return series ? [{...series,channelId:r.id,name:r.name+(r.unit && r.unit!=="1"?" ("+r.unit+")":""),color:r.color}] : [];
     })};
   const [editor, setEditor] = useState<EditTarget | null>(null);
   const [seriesMenu, setSeriesMenu] = useState<string | null>(null);
@@ -52,8 +61,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   const streaming = monitor.status?.stream === "streaming";
 
   const rate = monitor.status ? `${monitor.status.rate_hz.toFixed(2)} Hz` : "— Hz";
-  const selected = tree.groups.flatMap(group => group.plots).find(plot => plot.name === tree.selectedPlot);
-  const plotVariables = monitor.variables.filter(item => (
+  const selected = plotInGroup(tree,tree.selectedPlot);
+  const plotVariables = !selected ? [] : monitor.variables.filter(item => (
     selected?.seriesIds == null
       ? monitor.visibleIds.includes(item.id)
       : selected.seriesIds.includes(item.id)
@@ -62,12 +71,23 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0
   ));
   const mode = selected?.options?.mode ?? "Curve";
-  const valueIds = variables.map(r=>r.id);
+  const styles = new Map(selected?.options?.curves?.map(style => [style.id,style] as const));
+  function editCurve(id: string, patch: Pick<CurveStyle,"hidden"|"color">) {
+    if (!selected) return;
+    const name = selected.name;
+    setTree(current => {
+      const target = current.groups.flatMap(group=>group.plots).find(plot=>plot.name===name);
+      if (!target) return current;
+      return updatePlot(current,name,{options:changeCurve(target.options ?? defaults,id,patch)});
+    });
+  }
+  const valueIds = source.variables.map(r=>r.id);
   const markerKey=project.linked ? "" : tree.selectedPlot;
   const marks = markerOn[markerKey] ?? {x0: false, x1: false};
 
-  const capture = useCapture(monitor, valueIds);
-  const {view, columns} = capture;
+  const capture = useCapture(source, valueIds);
+  const {view} = capture;
+  const columns = {data:watchColumns(variables,capture.columns.data),error:capture.columns.error};
   const frame = view?.frame ?? monitor.frame;
   const live = streaming && !view;
   const follow = Boolean(monitor.subscribed && !monitor.paused && live);
@@ -76,7 +96,8 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
 
   const openEditor = (kind: EditTarget["kind"], from: string) => {
     setSeriesMenu(null);
-    setEditor({kind, from, options: selected?.options ?? defaults});
+    const target = kind === "plot" ? tree.groups.flatMap(g=>g.plots).find(p=>p.name===from) : undefined;
+    setEditor({kind, from, options: target?.options ?? defaults});
   };
 
   const save = (draft: string, options: Options) => {
@@ -88,9 +109,17 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
       return applied.error;
     }
     const target = draft || editor.from;
-    setTree(editor.kind === "group" ? applied.tree : {
-      ...applied.tree,
-      groups: applied.tree.groups.map(g => ({...g, plots:g.plots.map(p =>
+    let updated = applied.tree;
+    if (editor.kind === "plot" && options.mode === "XY" && options.xId) {
+      const plot = updated.groups.flatMap(g=>g.plots).find(p=>p.name===target);
+      if (!catalog.has(options.xId)) return "X 轴变量不可用，请重新选择";
+      if (plot && !(plot.seriesIds ?? monitor.visibleIds).includes(options.xId)) {
+        updated = addChannels(updated,target,[options.xId],monitor.visibleIds);
+      }
+    }
+    setTree(editor.kind === "group" ? updated : {
+      ...updated,
+      groups: updated.groups.map(g => ({...g, plots:g.plots.map(p =>
         p.name === target ? {...p, options} : p)})),
     });
     if (editor.kind === "plot" && draft && draft !== editor.from) {
@@ -104,16 +133,21 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
     return null;
   };
 
-  const draggedChannel = useRef<string | null>(null);
-  const dropSeries = (plotName: string, event: DragEvent) => {
-    event.preventDefault();
-    const channelId = draggedChannel.current;
-    const payload = event.dataTransfer.getData("text/plain");
-    draggedChannel.current = null;
-    if (payload && payload !== channelId) return;
-    if (!plotName || !channelId || !monitor.variables.some(item => item.id === channelId)) return;
+  const plotDrag = useRef<string | null>(null);
+  const draggedChannel = useRef<ChannelDrag | null>(null);
+  const assignChannels = (plotName: string, ids: string[], group?:string) => {
+    const available = new Set(monitor.variables.map(item => item.id));
+    const channels = ids.filter(id => available.has(id));
+    if (!plotName || !channels.length) return;
     setSeriesMenu(null);
-    setTree(current => addSeries(selectPlot(current, plotName), plotName, channelId, monitor.visibleIds));
+    setTree(current => addChannels(selectPlot(current,plotName,group),plotName,channels,monitor.visibleIds));
+  };
+  const dropSeries = (plotName: string, event: DragEvent, group?:string) => {
+    event.preventDefault();
+    const drag = draggedChannel.current;
+    draggedChannel.current = null;
+    const payload = event.dataTransfer.getData("text/plain");
+    if (drag && (!payload || payload === drag.source)) assignChannels(plotName,drag.ids,group);
   };
 
   useEffect(() => {
@@ -122,14 +156,19 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
   }, [live, tree.selectedPlot]);
 
   return (
-    <section className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
-      <ViewerMenu sampling={rate} files={<ProjectFiles project={project} warning={warning}
+    <section ref={viewer} className="mcu-page" aria-label="Var Viewer" style={{fontSize: "calc(13px * var(--mcu-font, 1))"}}>
+      <ViewerMenu sampling={rate}
+        acquisition={<AcquisitionSettings monitor={source} symbols={project.symbols.length}
+          refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})}/>}
+        files={<ProjectFiles project={project} warning={warning}
         rename={name=>patch({name})} replace={replace}/>}/>
-      <div className="mcu-body">
+      <ChannelHighlightProvider>
+      <div className="mcu-body var-layout">
         <aside className="mcu-side">
           <button
             type="button"
             className={`mcu-run ${streaming ? "is-running" : "is-stopped"}`}
+            data-viewer-action="run" aria-keyshortcuts="Space" title="空格键切换仿真采集"
             disabled={monitor.busy}
             onClick={() => {
               if (streaming) monitor.stopAcquisition();
@@ -141,35 +180,38 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
           >
             {streaming ? "RUNNING" : "STOPPED"}
           </button>
-          <Variables rows={rows} data={columns.data} edit={editVariables} patch={patch} focus={monitor.selectChannel} draggedChannel={draggedChannel} />
-          <PlotNavigator tree={tree} setTree={setTree} edit={openEditor} dropSeries={dropSeries}>
+          <Variables project={project} sources={sources} remove={ids=>setProject(p=>({...p,...removeWatches(p,ids)}))}
+            addToPlot={selected ? ids => assignChannels(selected.name,ids) : undefined} rows={rows} data={columns.data} edit={editVariables} patch={patch} focus={(id,multi)=>{const row=catalog.get(id); if(row) source.selectChannel(row.sourceId,multi);}} draggedChannel={draggedChannel} />
+          <PlotNavigator plotDrag={plotDrag} tree={tree} setTree={setTree} edit={openEditor} dropSeries={dropSeries}>
             <div className="stack">
-              <label>
-                x0 marker
-                <input
-                  type="checkbox"
-                  aria-label="x0 marker"
-                  disabled={follow || mode !== "Curve"}
-                  checked={marks.x0 && !follow}
-                  onChange={event => {
-                    const enabled = event.target.checked;
-                    setMarkerOn(current => ({...current, [markerKey]: {...marks, x0: enabled}}));
-                  }}
-                />
-              </label>
-              <label>
-                x1 marker
-                <input
-                  type="checkbox"
-                  aria-label="x1 marker"
-                  disabled={follow || mode !== "Curve"}
-                  checked={marks.x1 && !follow}
-                  onChange={event => {
-                    const enabled = event.target.checked;
-                    setMarkerOn(current => ({...current, [markerKey]: {...marks, x1: enabled}}));
-                  }}
-                />
-              </label>
+              <div className="plot-markers">
+                <label>
+                  x0 marker
+                  <input
+                    type="checkbox"
+                    aria-label="x0 marker"
+                    disabled={follow || mode !== "Curve"}
+                    checked={marks.x0 && !follow}
+                    onChange={event => {
+                      const enabled = event.target.checked;
+                      setMarkerOn(current => ({...current, [markerKey]: {...marks, x0: enabled}}));
+                    }}
+                  />
+                </label>
+                <label>
+                  x1 marker
+                  <input
+                    type="checkbox"
+                    aria-label="x1 marker"
+                    disabled={follow || mode !== "Curve"}
+                    checked={marks.x1 && !follow}
+                    onChange={event => {
+                      const enabled = event.target.checked;
+                      setMarkerOn(current => ({...current, [markerKey]: {...marks, x1: enabled}}));
+                    }}
+                  />
+                </label>
+              </div>
               <StatisticsPanel frame={frame} streaming={live} measurement={measurement}
                 mode={mode} statOptions={statOptions} values={columns.data.get(measurement.statSeries)}
                 statError={measurement.statSeries ? columns.error : ""} />
@@ -182,6 +224,14 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                 {selected && !statOptions.length ? <li className="mcu-drop-hint">拖入变量添加曲线</li> : null}
                 {statOptions.map(item => (
                   <li key={item.id}>
+                    {(mode !== "XY" || item.id !== (selected?.options?.xId || plotVariables[0]?.id)) && <>
+                      <input type="checkbox" aria-label={(mode === "Curve" ? "曲线可见 " : "序列可见 ") + item.name}
+                        checked={!styles.get(item.id)?.hidden}
+                        onChange={e=>editCurve(item.id,{hidden:!e.target.checked})}/>
+                      <input type="color" aria-label={"序列颜色 " + item.name}
+                        value={styles.get(item.id)?.color ?? item.color}
+                        onChange={e=>editCurve(item.id,{color:e.target.value})}/>
+                    </>}
                     <button
                       type="button"
                       onContextMenu={event => {
@@ -206,18 +256,20 @@ function Workspace({initial,warning,replace}:{initial:Project;warning:string;rep
                   </li>
                 ))}
               </ul>
-              <PlotExport name={tree.selectedPlot} frame={frame} channels={statOptions} streaming={live} captured={view?.data} />
+              <PlotExport name={tree.selectedPlot} frame={frame} channels={statOptions} streaming={live} captured={view ? columns.data : undefined} />
             </div>
           </PlotNavigator>
         </aside>
-        <PlotCanvas layout={project.layout} linked={project.linked} patch={patch}
-          controls={<CaptureBar trigger={project.trigger} updateTrigger={trigger=>patch({trigger})}
-          refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})} monitor={monitor} capture={capture} />} trigger={view?.hit}
+        <ViewerSplitter />
+        <PlotCanvas moving={plotDrag} catalog={catalog} formats={project.variables} layout={project.layout} linked={project.linked} patch={patch}
+          controls={<CaptureBar
+          refreshMs={refreshMs} setRefreshMs={ms=>patch({refreshMs:ms})} monitor={monitor} capture={capture} />}
           monitor={{frame, series:monitor.series, visibleIds:monitor.visibleIds}} tree={tree} select={name => setTree(current => selectPlot(current,name))}
           edit={name => openEditor("plot",name)} dropSeries={dropSeries} statOptions={statOptions}
           stopped={!live} columns={columns} marks={marks} follow={follow} measuring={measuring} measurement={measurement} />
       </div>
-      {editor && <PlotEditor editor={editor} statOptions={statOptions} save={save} close={() => setEditor(null)} />}
+      </ChannelHighlightProvider>
+      {editor && <PlotEditor editor={editor} channels={variables} save={save} close={() => setEditor(null)} />}
     </section>
   );
 }

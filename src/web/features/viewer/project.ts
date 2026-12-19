@@ -1,6 +1,7 @@
-import {initialPlotTree, type PlotTree} from "./plotTree";
+import {initialPlotTree, selectGroup, type PlotTree} from "./plotTree";
 
 export interface VariableConfig {
+  sourceId?: string; removed?: boolean;
   alias?: string; unit?: string; color?: string; precision?: number;
   format?: "dec" | "hex" | "bin"; favorite?: boolean; group?: string; hidden?: boolean;
 }
@@ -40,6 +41,8 @@ export function readProject(text:string): Project {
   for (const [id,v] of Object.entries(p.variables)) {
     requireValid(str(id) && v && typeof v==="object" && !Array.isArray(v) && color(v.color) &&
       [v.unit,v.alias,v.group].every(x=>x===undefined || str(x)) && flag(v.favorite) && flag(v.hidden));
+    requireValid(flag(v.removed) && (v.sourceId === undefined ||
+      (/^watch:[0-9a-f-]{36}$/i.test(id) && str(v.sourceId) && !!v.sourceId && !v.sourceId.startsWith("watch:"))));
     requireValid(v.precision===undefined || (Number.isInteger(v.precision) && v.precision>=0 && v.precision<=10));
     requireValid(v.format===undefined || ["bin","hex","dec"].includes(v.format));
   }
@@ -48,22 +51,56 @@ export function readProject(text:string): Project {
   const {groups,activeGroup,selectedPlot} = p.tree;
   requireValid(Array.isArray(groups) && groups.length <= 100 && ids(groups.map(g=>g.name)));
   const names = new Set<string>();
+  const shared = new Map<string,string>();
+  const pending = new Set<string>();
   for (const g of groups) {
     requireValid(g.name.trim() && Array.isArray(g.plots));
+    requireValid(g.plots.length<=128 && ids(g.plots.map(plot=>plot.name)));
     for (const plot of g.plots) {
-      requireValid(str(plot.name) && plot.name.trim() && !names.has(plot.name) && names.size<128);
+      requireValid(str(plot.name) && plot.name.trim() && (names.has(plot.name) || names.size<128));
+      requireValid(plot.shared === undefined || plot.shared === true);
+      if (plot.shared) {
+        const definition=JSON.stringify([plot.seriesIds,plot.options]);
+        if (names.has(plot.name)) {
+          requireValid(shared.get(plot.name)===definition);
+          pending.delete(plot.name);
+        } else {
+          shared.set(plot.name,definition);
+          pending.add(plot.name);
+        }
+      } else requireValid(!names.has(plot.name));
       names.add(plot.name);
       requireValid(typeof plot.visible==="boolean" && (plot.seriesIds===null || ids(plot.seriesIds)));
+      if (plot.position !== undefined) requireValid(Number.isInteger(plot.position) && plot.position >= 0 && plot.position < 128);
+      for (const weight of [plot.stackWeight, plot.rowWeight]) {
+        if (weight !== undefined) requireValid(Number.isFinite(weight) && weight > 0 && weight <= 128);
+      }
       const b = plot.box;
       if (b!==undefined) requireValid(b && [b.x,b.y,b.w,b.h].every(n=>Number.isFinite(n)&&n>=0&&n<=100000) && b.w>=220 && b.h>=150);
       const o = plot.options;
+      if (o !== undefined) {
+        requireValid(o && flag(o.trajectory) && (o.barExtent===undefined ||
+          (Number.isFinite(o.barExtent) && o.barExtent>0)));
+        const axes = o.alternateAxes;
+        if (axes !== undefined) requireValid(axes && typeof axes.grid==="boolean" &&
+          range(axes.xRange) && range(axes.yRange) &&
+          (axes.width===undefined || (Number.isFinite(axes.width) && axes.width>=.5 && axes.width<=8)));
+      }
+      if (o?.curves !== undefined) {
+        const curves = o.curves;
+        requireValid(Array.isArray(curves) && curves.length <= 5000 &&
+          curves.every(c => c && str(c.id) && flag(c.hidden) && color(c.color) && flag(c.dash) &&
+            (c.width === undefined || (Number.isFinite(c.width) && c.width >= .5 && c.width <= 8))) &&
+          ids(curves.map(c => c.id)));
+      }
       if (o!==undefined) requireValid(o && ["Curve","Bar","Table","XY"].includes(o.mode) && str(o.xId) &&
         typeof o.grid==="boolean" && flag(o.dash) && color(o.background) && range(o.xRange) && range(o.yRange) &&
         (o.width===undefined || (Number.isFinite(o.width) && o.width>=0.5 && o.width<=8)));
     }
   }
+  requireValid(pending.size===0);
   const active = groups.find(g=>g.name===activeGroup);
   requireValid(active && str(selectedPlot) && (!selectedPlot || names.has(selectedPlot)));
-  return {version:1,name:p.name,tree:p.tree,layout:p.layout,linked:p.linked,refreshMs:p.refreshMs,
+  return {version:1,name:p.name,tree:selectGroup(p.tree, activeGroup),layout:p.layout,linked:p.linked,refreshMs:p.refreshMs,
     trigger:t,variables:p.variables,order:p.order,symbols:p.symbols};
 }

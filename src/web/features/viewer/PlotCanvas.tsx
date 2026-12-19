@@ -1,19 +1,24 @@
-import {useState, useEffect, useRef, type ReactNode, type DragEvent} from "react";
+import {Fragment, useState, useEffect, useRef, type ReactNode, type DragEvent} from "react";
 import {WaveformHost, type WaveformHostHandle} from "@/core/visualization/WaveformHost";
 import type {LiveMonitor} from "@/features/monitor/useLiveMonitor";
 import type {Columns} from "@/features/monitor/useColumns";
+import {PlotDivider, tracks} from "./PlotDivider";
 import {PlotTile} from "./PlotTile";
 import type {Project} from "./project";
 import {duplicatePlot,updatePlot} from "./plotTree";
 import {ValuePlot} from "./ValuePlot";
-import {numberText} from "./plotData";
-import {seriesForPlot, visiblePlots, type PlotTree} from "./plotTree";
-import {indexSeconds, type Measurement} from "./useMeasurement";
+import {SampleReadout} from "./SampleReadout";
+import {CurveLegend} from "./CurveLegend";
+import {defaults, numberText} from "./plotData";
+import {plotInGroup, seriesForPlot, canvasPlots, reorderPlots, resizePlots, type PlotTree} from "./plotTree";
+import type {Measurement} from "./useMeasurement";
 
 interface Props {
+  moving: {current:string|null};
+  formats: Project["variables"];
   controls: ReactNode;
   layout:string; linked:boolean; patch:(p:Partial<Project>)=>void;
-  trigger?: number | null;
+  catalog: ReadonlyMap<string,{address:string}>;
   monitor: Pick<LiveMonitor, "frame" | "series" | "visibleIds">;
   tree: PlotTree;
   select: (plot: string) => void;
@@ -28,13 +33,18 @@ interface Props {
   measurement: Pick<Measurement, "selectRange" | "setStatEdges">;
 }
 
-export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
+export function PlotCanvas({moving,formats,layout,linked,patch,controls, catalog, monitor, tree, select, edit, dropSeries, statOptions, columns, marks, stopped, follow, measuring, measurement}: Props) {
   const {selectRange, setStatEdges} = measurement;
   const hostRef = useRef<WaveformHostHandle>(null);
-  const all = visiblePlots(tree);
+  const all = canvasPlots(tree);
   const [max,setMax]=useState<string|null>(null);
+  useEffect(() => { setMax(null); }, [tree.activeGroup]);
   const expanded=all.find(p=>p.name===max && p.name===tree.selectedPlot);
   const drawn=expanded?[expanded]:all;
+  useEffect(() => { if (max && !expanded) setMax(null); }, [max, expanded]);
+  const axis = expanded || drawn.length < 2 ? null :
+    layout === "stack" ? "stackWeight" : layout === "row" ? "rowWeight" : null;
+  const template = axis ? tracks(axis, drawn.map(plot => plot[axis] ?? 1)) : undefined;
   const stack=useRef<HTMLDivElement>(null);
   const lastLinked=useRef<unknown>(null);
   useEffect(()=>{
@@ -52,7 +62,7 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
     root.addEventListener("waveform-view",broadcast);
     return ()=>root.removeEventListener("waveform-view",broadcast);
   },[linked]);
-  const selected = tree.groups.flatMap(group => group.plots).find(plot => plot.name === tree.selectedPlot);
+  const selected = plotInGroup(tree,tree.selectedPlot);
 
   const [cursors, setCursors] = useState<{x0: number | null; x1: number | null}>({x0:null, x1:null});
   const mode = selected?.options?.mode ?? "Curve";
@@ -84,9 +94,10 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
   useEffect(() => {
     hostRef.current?.setMarker("x1", marks.x1);
   }, [marks.x1, markerTarget, selected?.visible, mode]);
-  const seconds = (index: number) => monitor.frame ? indexSeconds(monitor.frame, index) : 0;
   const cursorDelta = cursors.x0 != null && cursors.x1 != null
-    ? Math.abs(seconds(cursors.x1) - seconds(cursors.x0)) : 0;
+    && monitor.frame ? Math.abs(cursors.x1 - cursors.x0) *
+      Math.abs(monitor.frame.time_end_ns - monitor.frame.time_start_ns) /
+      Math.max(1, monitor.frame.last_sample_index - firstSample) / 1e9 : 0;
   return (
     <section className="mcu-plots" aria-label="Plots">
       {controls}
@@ -99,7 +110,7 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
         {selected && <button onClick={() => edit(selected.name)}>图形属性</button>}
         {mode === "Curve" && <>
           <button disabled={follow} onClick={() => hostRef.current?.fit()}>适应窗口</button>
-          <span>滚轮缩放 · 拖动平移</span>
+          <span className="plot-gesture-hint" title="刻度上滚轮缩放、拖动平移、双击复位该轴 · Shift + 左键框选时间段 · Esc 取消">滚轮缩放 · 拖动平移{stopped && " · 悬停读数"}</span>
           {cursors.x0 != null && cursors.x1 != null && measuring &&
             <output>Δt {numberText(cursorDelta)} s · 1/Δt {numberText(cursorDelta ? 1/cursorDelta : undefined)} Hz</output>}
         </>}
@@ -113,27 +124,41 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
             {marks.x0 && marks.x1 && "　Δ " + numberText(b - a)}</span>;
         })}
       </div>}
-      <div className="mcu-plot-stack" ref={stack} data-layout={expanded?"stack":layout} data-last-sample={monitor.frame?.last_sample_index}>
+      <div className="mcu-plot-stack" ref={stack}
+        style={axis ? {gap:0, gridTemplateColumns:axis==="rowWeight" ? template : undefined,
+          gridTemplateRows:axis==="stackWeight" ? template : undefined} : undefined}
+        data-layout={expanded?"stack":layout} data-last-sample={monitor.frame?.last_sample_index}>
         {drawn.map((plot,index) => (
-          <PlotTile key={plot.name} plot={plot} index={index} free={layout==="free" && !expanded}
+          <Fragment key={plot.name}>
+          <PlotTile plot={plot} index={index} free={layout==="free" && !expanded}
             selected={plot.name===tree.selectedPlot} maximized={!!expanded}
             maximize={()=>setMax(expanded?null:plot.name)} select={()=>select(plot.name)}
-            edit={()=>edit(plot.name)} drop={event=>dropSeries(plot.name,event)}
+            edit={()=>edit(plot.name)}
+            dragging={name => {moving.current = name;}}
+            drop={event => {
+              const source = moving.current;
+              if (!source) return dropSeries(plot.name,event);
+              event.preventDefault();
+              moving.current = null;
+              if (source !== plot.name) patch({tree:reorderPlots(tree,source,plot.name)});
+            }}
             duplicate={()=>patch({tree:duplicatePlot(tree,plot.name)})}
             move={box=>patch({tree:updatePlot(tree,plot.name,{box})})}>
             {plot.options && plot.options.mode !== "Curve" ? (
-              <ValuePlot name={plot.name} options={plot.options} columns={columns}
+              <ValuePlot catalog={catalog} formats={formats} name={plot.name} options={plot.options} columns={columns}
                 series={seriesForPlot(plot, monitor.series, monitor.visibleIds)} />
             ) : plot ? (
-              <div className="curve-body" data-playhead-label="触发" data-x-min={plot.options?.xRange?.[0]} data-x-max={plot.options?.xRange?.[1]}
+              <CurveLegend series={plotSeries(plot)} options={plot.options ?? defaults}
+                change={options => patch({tree:updatePlot(tree, plot.name, {options})})}>
+              {visible => <div className="curve-body" data-time-zoom={follow ? undefined : "enabled"}
+                data-sample-hover={stopped ? "on" : undefined} data-x-min={plot.options?.xRange?.[0]} data-x-max={plot.options?.xRange?.[1]}
                 data-y-min={plot.options?.yRange?.[0]} data-y-max={plot.options?.yRange?.[1]}
                 data-width={plot.options?.width} data-dash={plot.options?.dash} data-grid={plot.options?.grid ?? true}>
               <WaveformHost
-                playhead={trigger}
                 onMarkers={plot.name === tree.selectedPlot ? setCursors : undefined}
                 ref={plot.name === tree.selectedPlot ? hostRef : undefined}
                 frame={monitor.frame}
-                series={plotSeries(plot)}
+                series={visible}
                 view={follow ? "follow" : "inspect"}
                 markers={plot.name === tree.selectedPlot}
                 stats={plot.name === tree.selectedPlot && selectRange && !follow}
@@ -141,9 +166,15 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
                   old?.x0 === edges?.x0 && old?.x1 === edges?.x1 ? old : edges) : undefined}
                 aria-label={plot.name}
               />
-              </div>
+              {stopped && monitor.frame && <SampleReadout frame={monitor.frame} columns={columns} series={visible}
+                linked={linked && measuring && plot.name !== tree.selectedPlot ? cursors : undefined} />}
+              </div>}
+              </CurveLegend>
             ) : null}
           </PlotTile>
+          {axis && index < drawn.length - 1 && <PlotDivider axis={axis} plots={drawn} index={index}
+            save={sizes => patch({tree:resizePlots(tree,axis,sizes)})}/>}
+          </Fragment>
         ))}
       </div>
     </section>

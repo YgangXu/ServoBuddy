@@ -1,13 +1,35 @@
-import {type ReactNode, useRef, useState} from "react";
+import {useMenuBar} from "./useViewerKeys";
+import {useEffect, type ReactNode, useRef, useState} from "react";
 
-export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNode}) {
-  const [fontScale, setFontScale] = useState(1);
+const scaleKey = "servobuddy.viewer.fontScale";
+function readScale() {
+  try {
+    const n = Number(localStorage.getItem(scaleKey));
+    if (n >= .8 && n <= 2) return n;
+  } catch { /* Browser storage may be disabled. */ }
+  return 1;
+}
+
+export function ViewerMenu({sampling, files, acquisition}: {sampling: string; files?: ReactNode; acquisition?: ReactNode}) {
+  const bar = useMenuBar(!!files);
+  const [fontScale, setFontScale] = useState(files ? readScale : () => 1);
+  const [scaleWarning,setScaleWarning] = useState(false);
+  useEffect(()=>{
+    const page = bar.current?.closest<HTMLElement>(".mcu-page");
+    page?.style.setProperty("--mcu-font",String(fontScale));
+  },[fontScale,bar]);
+  function applyScale(scale:number) {
+    setFontScale(scale);
+    if (!files) return;
+    try { localStorage.setItem(scaleKey,String(scale)); setScaleWarning(false); }
+    catch { setScaleWarning(true); }
+  }
   const aboutRef = useRef<HTMLDialogElement>(null);
   const acquisitionRef = useRef<HTMLDialogElement>(null);
   const preferencesRef = useRef<HTMLDialogElement>(null);
 
   return (
-    <div className="mcu-menu">
+    <div className="mcu-menu" ref={bar}>
       {files}
       <details>
         <summary>Options</summary>
@@ -31,10 +53,10 @@ export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNo
       </details>
       <span className="mcu-sampling">sampling: {sampling}</span>
 
-      <dialog className="mcu-dialog" ref={acquisitionRef}>
+      <dialog className="mcu-dialog" ref={acquisitionRef} aria-label="Acquisition Settings" data-simulator={!!acquisition}>
         <form method="dialog">
-          <h2>Acqusition Settings</h2>
-          <p className="mcu-field"><span>elf file</span><input disabled defaultValue="" placeholder="未选择 *.elf" /></p>
+          <h2>Acquisition Settings</h2>
+          {acquisition ?? <><p className="mcu-field"><span>elf file</span><input disabled defaultValue="" placeholder="未选择 *.elf" /></p>
           <p className="mcu-field">
             <span>debug probe</span>
             <select disabled defaultValue="stlink">
@@ -42,11 +64,11 @@ export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNo
               <option value="jlink">JLink</option>
             </select>
           </p>
-          <p>当前采集走仿真器，不连接探针。</p>
+          <p>当前采集走仿真器，不连接探针。</p></>}
           <button type="submit">Done</button>
         </form>
       </dialog>
-      <dialog className="mcu-dialog" ref={preferencesRef}>
+      <dialog className="mcu-dialog" ref={preferencesRef} aria-label="Preferences">
         <form method="dialog">
           <h2>Preferences</h2>
           <label className="mcu-field">
@@ -54,22 +76,22 @@ export function ViewerMenu({sampling, files}: {sampling: string; files?: ReactNo
             <input
               type="range"
               min="0.8"
-              max="1.6"
+              max={files ? 2 : 1.6}
               step="0.05"
               value={fontScale}
-              onChange={event => {
-                const next = Number(event.target.value);
-                setFontScale(next);
-                document.documentElement.style.setProperty("--mcu-font", String(next));
-              }}
+              onChange={event => applyScale(event.target.valueAsNumber)}
             />
           </label>
+          {files && <div className="scale-tools"><output>{Math.round(fontScale*100)}%</output>
+            <button type="button" onClick={()=>applyScale(1)}>恢复默认</button></div>}
+          {scaleWarning && <p role="status">浏览器无法保存偏好，本次调整仅在当前页面有效。</p>}
           <button type="submit">Done</button>
         </form>
       </dialog>
       <dialog className="mcu-dialog" ref={aboutRef}>
         <form method="dialog">
           <h2>About</h2>
+          {files && <p>Ctrl+O 打开工程 · Ctrl+S 下载工程 · 空格键启停仿真采集</p>}
           <p>Var Viewer 与 Trace Viewer 按 MCUViewer 1.1.0 的两页布局。分析是 ServoBuddy 自己的页面。</p>
           <button type="submit">Done</button>
         </form>

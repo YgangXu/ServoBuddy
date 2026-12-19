@@ -2,6 +2,13 @@ import {useEffect, useRef, useState} from "react";
 import {newProject, readProject, type Project} from "./project";
 
 const draft = "servobuddy.viewer.v1";
+const backupKey = draft + ".previous";
+function previousProject() {
+  try {
+    const text = localStorage.getItem(backupKey);
+    return text ? readProject(text) : null;
+  } catch { return null; }
+}
 const historyKey = draft + ".recent";
 
 export function restoreDraft() {
@@ -9,8 +16,8 @@ export function restoreDraft() {
     const text = localStorage.getItem(draft);
     if (text) return {project:readProject(text), warning:""};
   } catch {
-    const previous=recentProjects()[0];
-    if(previous) return {project:previous,warning:"自动草稿损坏，已恢复最近保存的工程"};
+    const previous=previousProject() ?? recentProjects()[0];
+    if(previous) return {project:previous,warning:"自动草稿损坏，已从备份或最近工程恢复"};
     return {project:newProject(), warning:"自动恢复失败，可从 File 打开最近工程或备份"};
   }
   return {project:newProject(), warning:""};
@@ -33,6 +40,7 @@ interface Props {
 export function ProjectFiles({project, warning, replace, rename}:Props) {
   const menu = useRef<HTMLDetailsElement>(null);
   const file = useRef<HTMLInputElement>(null);
+  const [previous] = useState(previousProject);
   const [recent,setRecent] = useState(recentProjects);
   const [status,setStatus] = useState(warning);
   useEffect(() => {
@@ -46,9 +54,16 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
     try { localStorage.setItem(historyKey,JSON.stringify(list)); }
     catch { setStatus("最近工程存储空间不足"); }
   }
-  function open(p:Project) {
+  function open(p:Project, creating=false) {
+    try {
+      const snapshot = JSON.stringify(project);
+      readProject(snapshot);
+      localStorage.setItem(backupKey,snapshot);
+    } catch {
+      if (!window.confirm("无法备份当前工程。继续切换将丢失未导出的修改，是否继续？")) return;
+    }
     if (menu.current) menu.current.open=false;
-    remember(p);
+    remember(creating ? project : p);
     replace(p);
   }
   function save(as:boolean) {
@@ -74,11 +89,16 @@ export function ProjectFiles({project, warning, replace, rename}:Props) {
       <div className="mcu-menu-panel">
         <button onClick={()=>{
           const name=window.prompt("新建工程","Untitled")?.trim();
-          if (name && name.length<=128) { remember(project); replace(newProject(name)); }
+          if (name && name.length<=128) { open(newProject(name),true); }
         }}>New</button>
-        <button onClick={()=>file.current?.click()}>Open</button>
-        <button onClick={()=>save(false)}>Save</button>
+        <button data-viewer-action="open" aria-keyshortcuts="Control+O Meta+O" onClick={()=>file.current?.click()}>
+          Open <kbd aria-hidden="true">Ctrl+O</kbd>
+        </button>
+        <button data-viewer-action="save" aria-keyshortcuts="Control+S Meta+S" onClick={()=>save(false)}>
+          Save <kbd aria-hidden="true">Ctrl+S</kbd>
+        </button>
         <button onClick={()=>save(true)}>Save As…</button>
+        {previous && <button onClick={()=>open(previous)}>恢复切换前工程 · {previous.name}</button>}
         {recent.length>0 && <small>最近工程</small>}
         {recent.map(p=><button key={p.name} onClick={()=>open(p)}>{p.name}</button>)}
       </div>

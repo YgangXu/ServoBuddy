@@ -20,12 +20,14 @@ import {
   type MonitorVariable,
 } from "./api";
 
+type MonitorFrame = DisplayFrame & Pick<LiveFrame, "quality_summary">;
+
 export interface LiveMonitor {
   status: MonitorStatus | null;
   variables: MonitorVariable[];
   visibleIds: string[];
   selectedIds: string[];
-  frame: DisplayFrame | null;
+  frame: MonitorFrame | null;
   series: WaveformSeries[];
   paused: boolean;
   subscribed: boolean;
@@ -50,7 +52,7 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
   const [variables, setVariables] = useState<MonitorVariable[]>([]);
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [frame, setFrame] = useState<DisplayFrame | null>(null);
+  const [frame, setFrame] = useState<MonitorFrame | null>(null);
   const [series, setSeries] = useState<WaveformSeries[]>([]);
   const [paused, setPaused] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
@@ -90,6 +92,7 @@ export function useLiveMonitor(active: boolean, scope: "visible" | "all" = "visi
       time_start_ns: meta.time_start_ns,
       time_end_ns: meta.time_end_ns,
       decimation: meta.decimation,
+      quality_summary: meta.quality_summary,
     });
     setSeries(drawn);
   };
