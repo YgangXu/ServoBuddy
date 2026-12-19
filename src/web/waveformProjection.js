@@ -57,14 +57,16 @@ export function projectFrame(series, first, last, width, stride) {
         max = Math.max(max, p.max);
       }
     }
-    return {color: item.color, runs};
+    return {color: item.color, runs, ...(item.strokeWidth == null ? {} :
+      {strokeWidth: item.strokeWidth, dashed: item.dashed})};
   });
   return {traces, min: min === Infinity ? -1 : min, max: max === -Infinity ? 1 : max};
 }
 
 export function drawTraces(g, traces, x, y, width = 1.2) {
-  for (const {color, runs} of traces) {
-    g.fillStyle = color; g.strokeStyle = color; g.lineWidth = width;
+  for (const {color, runs, strokeWidth, dashed} of traces) {
+    g.fillStyle = color; g.strokeStyle = color; g.lineWidth = strokeWidth ?? width;
+    if (dashed !== undefined) g.setLineDash(dashed ? [6, 4] : []);
     for (const part of runs) {
       if (part.length === 1) {
         const p = part[0];

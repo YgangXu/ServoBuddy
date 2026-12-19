@@ -6,7 +6,8 @@ import {PlotTile} from "./PlotTile";
 import type {Project} from "./project";
 import {duplicatePlot,updatePlot} from "./plotTree";
 import {ValuePlot} from "./ValuePlot";
-import {numberText} from "./plotData";
+import {CurveLegend} from "./CurveLegend";
+import {defaults, numberText} from "./plotData";
 import {seriesForPlot, visiblePlots, type PlotTree} from "./plotTree";
 import {indexSeconds, type Measurement} from "./useMeasurement";
 
@@ -125,7 +126,9 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
               <ValuePlot name={plot.name} options={plot.options} columns={columns}
                 series={seriesForPlot(plot, monitor.series, monitor.visibleIds)} />
             ) : plot ? (
-              <div className="curve-body" data-time-zoom={follow ? undefined : "enabled"}
+              <CurveLegend series={plotSeries(plot)} options={plot.options ?? defaults}
+                change={options => patch({tree:updatePlot(tree, plot.name, {options})})}>
+              {visible => <div className="curve-body" data-time-zoom={follow ? undefined : "enabled"}
                 title={follow ? undefined : "在左侧或底部刻度上滚轮缩放、拖动平移、双击复位该轴 · 图内 Shift + 左键框选时间段 · Esc 取消 · 双击复位双轴"} data-playhead-label="触发" data-x-min={plot.options?.xRange?.[0]} data-x-max={plot.options?.xRange?.[1]}
                 data-y-min={plot.options?.yRange?.[0]} data-y-max={plot.options?.yRange?.[1]}
                 data-width={plot.options?.width} data-dash={plot.options?.dash} data-grid={plot.options?.grid ?? true}>
@@ -134,7 +137,7 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
                 onMarkers={plot.name === tree.selectedPlot ? setCursors : undefined}
                 ref={plot.name === tree.selectedPlot ? hostRef : undefined}
                 frame={monitor.frame}
-                series={plotSeries(plot)}
+                series={visible}
                 view={follow ? "follow" : "inspect"}
                 markers={plot.name === tree.selectedPlot}
                 stats={plot.name === tree.selectedPlot && selectRange && !follow}
@@ -142,7 +145,8 @@ export function PlotCanvas({layout,linked,patch,controls, trigger, monitor, tree
                   old?.x0 === edges?.x0 && old?.x1 === edges?.x1 ? old : edges) : undefined}
                 aria-label={plot.name}
               />
-              </div>
+              </div>}
+              </CurveLegend>
             ) : null}
           </PlotTile>
         ))}

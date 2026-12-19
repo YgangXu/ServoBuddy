@@ -57,6 +57,13 @@ export function readProject(text:string): Project {
       const b = plot.box;
       if (b!==undefined) requireValid(b && [b.x,b.y,b.w,b.h].every(n=>Number.isFinite(n)&&n>=0&&n<=100000) && b.w>=220 && b.h>=150);
       const o = plot.options;
+      if (o?.curves !== undefined) {
+        const curves = o.curves;
+        requireValid(Array.isArray(curves) && curves.length <= 5000 &&
+          curves.every(c => c && str(c.id) && flag(c.hidden) && color(c.color) && flag(c.dash) &&
+            (c.width === undefined || (Number.isFinite(c.width) && c.width >= .5 && c.width <= 8))) &&
+          ids(curves.map(c => c.id)));
+      }
       if (o!==undefined) requireValid(o && ["Curve","Bar","Table","XY"].includes(o.mode) && str(o.xId) &&
         typeof o.grid==="boolean" && flag(o.dash) && color(o.background) && range(o.xRange) && range(o.yRange) &&
         (o.width===undefined || (Number.isFinite(o.width) && o.width>=0.5 && o.width<=8)));

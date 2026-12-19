@@ -411,3 +411,18 @@
 .vars tr[data-picked=true] td:nth-child(2) {background:#eaf4ff}
 .vars .mcu-name button {max-width:135px;overflow:hidden;text-overflow:ellipsis}
 .vars .mcu-name .mcu-swatch {flex-shrink:0}
+
+.curve-legend, .curve-style {
+  display:flex; align-items:center; gap:6px; overflow-x:auto; flex:none;
+  padding:2px 6px; white-space:nowrap; font-size:12px;
+}
+.curve-legend span, .curve-legend button, .curve-style label {
+  display:inline-flex; align-items:center; gap:4px;
+}
+.curve-legend button {background:transparent; color:inherit; border:0; padding:2px 4px; cursor:pointer}
+.curve-legend button:hover, .curve-legend button[aria-expanded=true] {background:#d9eaff; color:#153a67}
+.curve-legend button[aria-pressed=false] {opacity:.55; text-decoration:line-through}
+.curve-legend i {width:20px}
+.curve-style {background:#edf3fb; color:#233950}
+.curve-style input[type=color] {width:30px; height:22px; padding:0}
+.curve-style input[type=range] {width:75px}

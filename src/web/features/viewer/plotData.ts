@@ -1,5 +1,6 @@
 export type Mode = "Curve" | "Bar" | "Table" | "XY";
-export interface Options {mode: Mode; xId: string; grid: boolean; background?: string; width?: number; dash?: boolean; xRange?: [number,number]; yRange?: [number,number]}
+export interface CurveStyle {id: string; hidden?: boolean; color?: string; width?: number; dash?: boolean}
+export interface Options {curves?: CurveStyle[]; mode: Mode; xId: string; grid: boolean; background?: string; width?: number; dash?: boolean; xRange?: [number,number]; yRange?: [number,number]}
 export const defaults: Options = {mode: "Curve", xId: "", grid: true};
 
 export function pairs(x: number[], y: number[]) {

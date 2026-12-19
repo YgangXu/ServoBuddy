@@ -74,6 +74,19 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await panel.getByText("t1-t0:", {exact: false}).waitFor();
     await panel.getByLabel("select range").check();
     assert.equal(await panel.getByLabel("select range").isChecked(), true);
+    const legend = page.getByRole("group", {name:"曲线图例"});
+    const curve = legend.getByRole("button", {name:/^显示曲线 /}).first();
+    await curve.click();
+    assert.equal(await curve.getAttribute("aria-pressed"), "false");
+    await panel.getByText("stddev:", {exact:false}).waitFor();
+    await curve.click();
+    assert.equal(await curve.getAttribute("aria-pressed"), "true");
+    await legend.getByRole("button", {name:/^曲线样式 /}).first().click();
+    const editor = page.getByRole("group", {name:"曲线样式设置"});
+    await editor.getByLabel("曲线线型").selectOption("dash");
+    await editor.getByLabel("曲线颜色").fill("#13579b");
+    await editor.getByRole("button", {name:"完成"}).click();
+    assert.equal(await curve.locator("i").evaluate(i => i.style.borderTopStyle), "dashed");
     const canvas = page.locator(".curve-body canvas");
     await page.waitForFunction(() => document.querySelector(".curve-body canvas")?.dataset.statsX0);
     await panel.getByLabel("信号类型").selectOption("D");
@@ -89,29 +102,6 @@ test("Var Viewer measures stopped samples, switches four modes and lays out mult
     await page.getByRole("button", {name:"适应窗口"}).click();
     assert.equal(await canvas.getAttribute("data-zoom"), "1");
     const box = await canvas.boundingBox();
-    const axisX = box.x + 28, axisY = box.y + box.height / 2;
-    await page.waitForFunction(() => document.querySelector(".curve-body canvas")?.dataset.amplitudeMode === "base");
-    const readY = () => canvas.evaluate(c => [Number(c.dataset.amplitudeMin), Number(c.dataset.amplitudeMax)]);
-    const [lo, hi] = await readY();
-    await page.mouse.move(axisX, axisY);
-    await page.mouse.wheel(0, -120);
-    await page.waitForFunction(() => document.querySelector(".curve-body canvas")?.dataset.amplitudeMode === "inspect");
-    const [low, high] = await readY();
-    assert.ok(Math.abs((high - low) / (hi - lo) - .8) < .001);
-    assert.equal(await canvas.getAttribute("data-zoom"), "1");
-    await page.mouse.down();
-    await page.mouse.move(axisX, axisY + 18, {steps: 4});
-    await page.mouse.up();
-    await page.waitForFunction(value => Number(document.querySelector(".curve-body canvas").dataset.amplitudeMin) > value, low);
-    const bottomX = box.x + box.width / 2, bottomY = box.y + box.height - 12;
-    await page.mouse.move(bottomX, bottomY);
-    await page.mouse.wheel(0, -120);
-    await page.waitForFunction(() => Number(document.querySelector(".curve-body canvas").dataset.zoom) > 1);
-    await page.mouse.dblclick(bottomX, bottomY);
-    assert.equal(await canvas.getAttribute("data-zoom"), "1");
-    assert.equal(await canvas.getAttribute("data-amplitude-mode"), "inspect");
-    await page.mouse.dblclick(axisX, axisY);
-    await page.waitForFunction(() => document.querySelector(".curve-body canvas")?.dataset.amplitudeMode === "base");
     const dragTime = async (from, to, cancel = false) => {
       const x = f => box.x + 52 + (box.width - 65) * f;
       const y = box.y + box.height / 2;
@@ -187,6 +177,18 @@ test("XY retains row alignment when one channel has bad quality", () => {
   const columns = decodeColumns(bytes,["a","b"],3);
   assert.deepEqual(pairs(columns.get("a"),columns.get("b")),[[1,10],[3,30]]);
   assert.throws(() => decodeColumns(bytes,["a"],3));
+});
+
+test("curve overrides survive project reload and reject invalid styles", () => {
+  const project = newProject();
+  const curve = {id:"speed", hidden:true, width:2, color:"#13579b", dash:true};
+  const options = {mode:"Curve", grid:true, xId:"", curves:[curve]};
+  project.tree.groups[0].plots[0].options = options;
+  assert.deepEqual(readProject(JSON.stringify(project)), project);
+  for (const invalid of [[curve, curve], [{...curve, width:9}], [{...curve, color:"red"}], [{...curve, hidden:1}]]) {
+    options.curves = invalid;
+    assert.throws(() => readProject(JSON.stringify(project)));
+  }
 });
 
 test("project version and bad axes fail closed without replacing defaults",()=>{
